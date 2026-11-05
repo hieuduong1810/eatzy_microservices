@@ -2,13 +2,14 @@ package com.eatzy.interaction.controller;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
-import com.eatzy.common.util.SecurityUtils;
 import com.eatzy.interaction.domain.Review;
 import com.eatzy.interaction.dto.request.ReqReviewCreateDTO;
 import com.eatzy.interaction.dto.response.ResReviewDTO;
 import com.eatzy.interaction.service.ReviewService;
 import com.turkraft.springfilter.boot.Filter;
+
 import jakarta.validation.Valid;
+
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.ResponseEntity;
@@ -45,7 +46,8 @@ public class ReviewController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ResReviewDTO> getReviewById(@PathVariable("id") Long id) throws IdInvalidException {
+    public ResponseEntity<ResReviewDTO> getReviewById(@PathVariable("id") Long id)
+            throws IdInvalidException {
         ResReviewDTO review = reviewService.getReviewById(id);
         if (review == null) {
             throw new IdInvalidException("Review not found with id: " + id);
@@ -54,12 +56,14 @@ public class ReviewController {
     }
 
     @GetMapping("/customer/{customerId}")
-    public ResponseEntity<List<ResReviewDTO>> getReviewsByCustomerId(@PathVariable("customerId") Long customerId) {
+    public ResponseEntity<List<ResReviewDTO>> getReviewsByCustomerId(
+            @PathVariable("customerId") Long customerId) throws IdInvalidException {
         return ResponseEntity.ok(reviewService.getReviewsByCustomerId(customerId));
     }
 
     @GetMapping("/order/{orderId}")
-    public ResponseEntity<List<ResReviewDTO>> getReviewsByOrderId(@PathVariable("orderId") Long orderId) {
+    public ResponseEntity<List<ResReviewDTO>> getReviewsByOrderId(
+            @PathVariable("orderId") Long orderId) throws IdInvalidException {
         return ResponseEntity.ok(reviewService.getReviewsByOrderId(orderId));
     }
 
@@ -70,6 +74,32 @@ public class ReviewController {
         return ResponseEntity.ok(reviewService.getReviewsByTarget(reviewTarget, targetName));
     }
 
+    @GetMapping("/target-id")
+    public ResponseEntity<ResultPaginationDTO> getReviewsByTargetId(
+            @RequestParam String reviewTarget, @RequestParam Long targetId, Pageable pageable) {
+        return ResponseEntity.ok(
+                reviewService.getReviewsByTargetId(reviewTarget, targetId, pageable));
+    }
+
+    @GetMapping("/customer/{customerId}/paginated")
+    public ResponseEntity<ResultPaginationDTO> getCustomerPage(
+            @PathVariable Long customerId, Pageable pageable) throws IdInvalidException {
+        return ResponseEntity.ok(reviewService.getReviewsByCustomerPage(customerId, pageable));
+    }
+
+    @GetMapping("/order/{orderId}/paginated")
+    public ResponseEntity<ResultPaginationDTO> getOrderPage(
+            @PathVariable Long orderId, Pageable pageable) throws IdInvalidException {
+        return ResponseEntity.ok(reviewService.getReviewsByOrderPage(orderId, pageable));
+    }
+
+    @GetMapping("/target/paginated")
+    public ResponseEntity<ResultPaginationDTO> getTargetPage(
+            @RequestParam String reviewTarget, @RequestParam String targetName, Pageable pageable) {
+        return ResponseEntity.ok(
+                reviewService.getReviewsByTargetPage(reviewTarget, targetName, pageable));
+    }
+
     @GetMapping("/my-restaurant")
     public ResponseEntity<ResultPaginationDTO> getReviewsByMyRestaurant(
             @Filter Specification<Review> spec, Pageable pageable) throws IdInvalidException {
@@ -77,7 +107,8 @@ public class ReviewController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteReview(@PathVariable("id") Long id) throws IdInvalidException {
+    public ResponseEntity<Void> deleteReview(@PathVariable("id") Long id)
+            throws IdInvalidException {
         reviewService.deleteReview(id);
         return ResponseEntity.noContent().build();
     }

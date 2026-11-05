@@ -1,11 +1,11 @@
 package com.eatzy.order.designpattern.adapter;
 
 import org.springframework.cloud.openfeign.FeignClient;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.PathVariable;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -32,14 +32,22 @@ public interface PaymentServiceClient {
             @RequestParam("amount") BigDecimal amount);
 
     /**
-     * Validate which driver user IDs have wallet balance > 0.
-     * Matches eatzy_backend: balance > 0 check in assignDriver business logic.
+     * Validate which driver user IDs have wallet balance > 0. Matches eatzy_backend: balance > 0
+     * check in assignDriver business logic.
      */
-    @PostMapping("/api/v1/payment/wallets/validate-balance")
+    @PostMapping("/api/v1/payment/internal/wallets/validate-balance")
     List<Long> validateDriverWalletBalances(@RequestBody List<Long> userIds);
 
+    @GetMapping("/api/v1/payment/calculate-commissions")
+    java.util.Map<String, BigDecimal> calculateCommissions(
+            @RequestParam("deliveryFee") BigDecimal deliveryFee,
+            @RequestParam("subtotal") BigDecimal subtotal);
+
     @GetMapping("/api/v1/vouchers/{id}")
-    java.util.Map<String, Object> getVoucherById(@PathVariable("id") Long id);
+    java.util.Map<String, Object> getVoucherById(
+            @PathVariable("id") Long id,
+            @org.springframework.web.bind.annotation.RequestHeader("Authorization")
+                    String authorization);
 
     class CalculateDiscountReq {
         private List<Long> voucherIds;
@@ -48,10 +56,13 @@ public interface PaymentServiceClient {
         private Long customerId;
         private BigDecimal deliveryFee;
 
-        public CalculateDiscountReq() {
-        }
+        public CalculateDiscountReq() {}
 
-        public CalculateDiscountReq(List<Long> voucherIds, BigDecimal subtotal, Long restaurantId, Long customerId,
+        public CalculateDiscountReq(
+                List<Long> voucherIds,
+                BigDecimal subtotal,
+                Long restaurantId,
+                Long customerId,
                 BigDecimal deliveryFee) {
             this.voucherIds = voucherIds;
             this.subtotal = subtotal;
@@ -110,11 +121,16 @@ public interface PaymentServiceClient {
         private String baseUrl;
         private Long driverId;
 
-        public ReqPaymentInitiateDTO() {
-        }
+        public ReqPaymentInitiateDTO() {}
 
-        public ReqPaymentInitiateDTO(Long orderId, Long customerId, BigDecimal amount, String method, String ipAddress,
-                String baseUrl, Long driverId) {
+        public ReqPaymentInitiateDTO(
+                Long orderId,
+                Long customerId,
+                BigDecimal amount,
+                String method,
+                String ipAddress,
+                String baseUrl,
+                Long driverId) {
             this.orderId = orderId;
             this.customerId = customerId;
             this.amount = amount;

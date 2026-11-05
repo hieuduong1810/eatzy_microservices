@@ -1,15 +1,11 @@
 package com.eatzy.auth.controller;
 
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import com.turkraft.springfilter.boot.Filter;
-
 import com.eatzy.auth.domain.Role;
-import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.auth.service.RoleService;
 import com.eatzy.common.annotation.ApiMessage;
+import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.turkraft.springfilter.boot.Filter;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -20,6 +16,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -31,7 +29,8 @@ public class RoleController {
     }
 
     @PostMapping("/roles")
-    public ResponseEntity<Role> createRole(@RequestBody Role role) throws IdInvalidException {
+    public ResponseEntity<Role> createRole(@jakarta.validation.Valid @RequestBody Role role)
+            throws IdInvalidException {
         if (this.roleService.existsByName(role.getName())) {
             throw new IdInvalidException("Role name already exists: " + role.getName());
         }
@@ -76,5 +75,4 @@ public class RoleController {
         }
         return ResponseEntity.ok(role);
     }
-
 }

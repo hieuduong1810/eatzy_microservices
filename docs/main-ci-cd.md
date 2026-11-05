@@ -13,8 +13,8 @@ Source không thể dừng build Jenkins đã chạy hoặc job còn đang dùng
 
 ## Luồng chạy
 
-- Pull request vào main: Java 17 → Gradle test → lưu báo cáo → prepareDockerArtifacts.
-- Push main: các bước trên → build đủ 12 image → push latest và main-<commit> → SCP compose → SSH deploy.
+- Pull request vào main: kiểm chứng migration và test transaction/Redis trên hai job độc lập → Java 17/Gradle test → lưu báo cáo → prepareDockerArtifacts. Job transaction dùng DB/Redis fixture riêng và bật `EATZY_AUDIT_MARIADB`/`EATZY_AUDIT_REDIS`; chưa chạy Kafka/provider E2E trên CI.
+- Push main: các bước trên → build đủ 12 image → push tag release riêng `main-<SHA>-<runId>-<attempt>` → manifest 12 digest → SCP compose/manifest/smoke → SSH deploy.
 - Run workflow thủ công: test và tạo JAR; chỉ nhánh main mới được publish/deploy.
 - Test hoặc build lỗi sẽ dừng các bước publish/deploy tiếp theo.
 - Mỗi nhánh chỉ chạy một workflow cùng lúc; không hủy bản main đang triển khai.
@@ -22,7 +22,9 @@ Source không thể dừng build Jenkins đã chạy hoặc job còn đang dùng
 Task `prepareDockerArtifacts` tạo đúng 11 executable JAR trong `docker-artifacts/` mà Dockerfile Java cần.
 Service AI dùng Dockerfile Python riêng. Gradle tests không kiểm thử hành vi AI.
 Sau triển khai, Compose chờ các healthcheck đã khai báo và workflow gọi health của gateway cổng 8080.
-Đây chưa phải kiểm thử toàn bộ nghiệp vụ hoặc rollback tự động. Production đang dùng tag latest.
+Đây chưa phải kiểm thử toàn bộ nghiệp vụ hoặc rollback tự động. Compose production hiện yêu cầu `EATZY_RELEASE_TAG`; không suy ra server đang chạy source này vì chưa triển khai các thay đổi local.
+
+Migration V1 chỉ dùng cho DB mới. DB production cũ phải có backup/restore đã kiểm chứng, đối soát duplicate/đơn Saga/stock/earnings/review ID và adoption phù hợp trước rollout. Không tự baseline ở version 1 khi schema chưa tương thích. Job CI chỉ chứng minh schema trống/replay/checksum/entity validation trên fixture, không thay cho đối soát DB thật. Auth cần `OTP_DELIVERY_KEY` ổn định ngoài Git; các volume broker phải được adopt từ dữ liệu hiện có như điều kiện của Compose.
 
 ## Chuẩn bị GitHub và server
 

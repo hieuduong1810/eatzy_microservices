@@ -16,7 +16,98 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  schema-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      migration-db:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: audit-schema-root-only
+        ports:
+          - 13318:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Verify fresh migrations and reject unsafe adoption/checksums
+        env:
+          EATZY_AUDIT_SCHEMA: 'true'
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          mkdir -p build/review
+          ./gradlew :eatzy-auth-service:schemaTool :eatzy-restaurant-service:schemaTool \
+            :eatzy-order-service:schemaTool :eatzy-cart-service:schemaTool \
+            :eatzy-payment-service:schemaTool :eatzy-communication-service:schemaTool \
+            :eatzy-interaction-service:schemaTool :eatzy-system-config-service:schemaTool \
+            -PschemaMode=verify --no-parallel --no-daemon | tee build/review/ci-schema.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: schema-verification
+          path: build/review/ci-schema.log
+          retention-days: 30
+
+  transaction-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      transaction-db:
+        image: mariadb:10.11
+        env:
+          MARIADB_DATABASE: eatzy_audit
+          MARIADB_USER: audit
+          MARIADB_PASSWORD: audit-local-only
+          MARIADB_ROOT_PASSWORD: audit-root-local-only
+        ports:
+          - 13317:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+      test-redis:
+        image: redis:7-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Verify transactions and shared Redis behavior
+        env:
+          EATZY_AUDIT_MARIADB: 'true'
+          EATZY_AUDIT_REDIS: 'true'
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          mkdir -p build/review
+          ./gradlew :eatzy-common:test :eatzy-auth-service:test :eatzy-cart-service:test \
+            :eatzy-order-service:test :eatzy-payment-service:test :eatzy-restaurant-service:test \
+            :eatzy-interaction-service:test :eatzy-communication-service:test \
+            --no-parallel --no-daemon | tee build/review/ci-transactions.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transaction-verification
+          path: |
+            build/review/ci-transactions.log
+            **/build/test-results/test/*.xml
+          retention-days: 30
+
   build-and-deploy:
+    needs: [schema-verification, transaction-verification]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -50,6 +141,21 @@ jobs:
       - name: Prepare Java artifacts for Docker
         run: ./gradlew prepareDockerArtifacts --parallel --no-daemon
 
+      - name: Audit resolved Java runtime dependencies
+        run: |
+          set -euo pipefail
+          ./gradlew dependencyInventory --no-daemon
+          python3 scripts/audit-java-dependencies.py
+
+      - name: Preserve Java SBOM and vulnerability audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: java-security-evidence
+          path: build/security/
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Login to Docker Hub
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: docker/login-action@v3
@@ -64,7 +170,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="main-${GITHUB_SHA:0:7}"
+          version="main-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           services=(
             eatzy-discovery-server eatzy-config-server eatzy-api-gateway
             eatzy-auth-service eatzy-restaurant-service eatzy-order-service
@@ -80,6 +186,15 @@ jobs:
             docker push "$DOCKERHUB_USER/$service:$version"
             docker push "$DOCKERHUB_USER/$service:latest"
           done
+          EATZY_RELEASE_TAG="$version" python3 scripts/release-manifest.py > release-manifest.json
+
+      - name: Preserve exact release manifest
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release-manifest.json
+          retention-days: 90
 
       - name: Copy production compose to server
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -89,7 +204,7 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT }}
-          source: docker-compose.prod.yml
+          source: docker-compose.prod.yml,release-manifest.json,scripts/release-smoke.py
           target: /home/${{ secrets.SERVER_USER }}/projects/eatzy-microservices
           overwrite: true
 
@@ -98,21 +213,26 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         env:
           DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+          EATZY_RELEASE_TAG: main-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
         with:
           host: ${{ secrets.SERVER_IP }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT }}
-          envs: DOCKERHUB_USER
+          envs: DOCKERHUB_USER,EATZY_RELEASE_TAG
           command_timeout: 30m
           script: |
             set -eu
             cd "$HOME/projects/eatzy-microservices"
             # Production secrets and the signing keystore stay on the server.
             test -s .env
+            test -s release-manifest.json
             docker compose -f docker-compose.prod.yml config --quiet
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --no-build --wait --wait-timeout 300
             curl --fail --silent --show-error --retry 12 --retry-delay 5 \
               --retry-all-errors --max-time 10 http://localhost:8080/actuator/health
+            python3 scripts/release-smoke.py
+            if test -s .eatzy-release; then cp .eatzy-release .eatzy-previous-release; fi
+            printf '%s\n' "$EATZY_RELEASE_TAG" > .eatzy-release
             docker image prune -f

@@ -8,13 +8,15 @@ WORKDIR /app
 COPY eatzy-ai-service/requirements.txt .
 
 # Cài đặt các thư viện cần thiết
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
+    && useradd --create-home --uid 10001 eatzy
 
 # Copy toàn bộ source code vào container
 COPY eatzy-ai-service/ .
 
 # Mở cổng 8089 (theo cấu hình của service)
 EXPOSE 8089
+USER 10001
 
 # Lệnh chạy ứng dụng khi container khởi động
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8089"]

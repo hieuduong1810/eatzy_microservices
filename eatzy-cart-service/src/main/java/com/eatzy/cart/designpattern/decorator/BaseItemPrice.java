@@ -2,9 +2,7 @@ package com.eatzy.cart.designpattern.decorator;
 
 import java.math.BigDecimal;
 
-/**
- * Concrete Component: Base Dish Price
- */
+/** Concrete Component: Base Dish Price */
 public class BaseItemPrice implements ItemPriceCalculator {
 
     private final BigDecimal basePrice;

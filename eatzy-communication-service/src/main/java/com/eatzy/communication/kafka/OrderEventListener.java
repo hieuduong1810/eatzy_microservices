@@ -120,6 +120,7 @@ public class OrderEventListener {
 
         } catch (Exception e) {
             log.error("Error processing order event: {}", e.getMessage(), e);
+            throw new IllegalStateException("Notification processing must be retried",e);
         }
     }
 

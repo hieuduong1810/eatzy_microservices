@@ -1,7 +1,13 @@
 package com.eatzy.order.dto.request;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -12,26 +18,35 @@ import java.util.List;
 public class ReqOrderDTO {
 
     @NotNull(message = "Customer không được để trống")
+    @Valid
     private Customer customer;
 
     @NotNull(message = "Restaurant không được để trống")
+    @Valid
     private Restaurant restaurant;
 
     private Driver driver;
 
-    private List<Voucher> vouchers;
+    @jakarta.validation.constraints.Size(max = 10)
+    private List<@NotNull @Valid Voucher> vouchers;
 
     private String orderStatus;
 
-    @NotNull(message = "Địa chỉ giao hàng không được để trống")
+    @NotBlank(message = "Địa chỉ giao hàng không được để trống")
+    @jakarta.validation.constraints.Size(max = 2048)
     private String deliveryAddress;
 
     @NotNull(message = "Latitude không được để trống")
+    @jakarta.validation.constraints.DecimalMin("-90")
+    @jakarta.validation.constraints.DecimalMax("90")
     private Double deliveryLatitude;
 
     @NotNull(message = "Longitude không được để trống")
+    @jakarta.validation.constraints.DecimalMin("-180")
+    @jakarta.validation.constraints.DecimalMax("180")
     private Double deliveryLongitude;
 
+    @jakarta.validation.constraints.Size(max = 2000)
     private String specialInstructions;
 
     private BigDecimal subtotal;
@@ -44,8 +59,9 @@ public class ReqOrderDTO {
     private String paymentMethod;
     private String paymentStatus;
 
-    @NotNull(message = "Order items không được để trống")
-    private List<OrderItem> orderItems;
+    @NotEmpty(message = "Order items không được để trống")
+    @jakarta.validation.constraints.Size(max = 100)
+    private List<@NotNull @Valid OrderItem> orderItems;
 
     @Getter
     @Setter
@@ -53,6 +69,7 @@ public class ReqOrderDTO {
     @AllArgsConstructor
     public static class Customer {
         @NotNull(message = "Customer ID không được để trống")
+        @Positive
         private Long id;
     }
 
@@ -62,6 +79,7 @@ public class ReqOrderDTO {
     @AllArgsConstructor
     public static class Restaurant {
         @NotNull(message = "Restaurant ID không được để trống")
+        @Positive
         private Long id;
     }
 
@@ -78,7 +96,7 @@ public class ReqOrderDTO {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class Voucher {
-        private Long id;
+        @NotNull @Positive private Long id;
     }
 
     @Getter
@@ -89,12 +107,16 @@ public class ReqOrderDTO {
         private Long id;
 
         @NotNull(message = "Dish không được để trống")
+        @Valid
         private Dish dish;
 
         @NotNull(message = "Quantity không được để trống")
+        @Positive(message = "Quantity phải lớn hơn 0")
+        @jakarta.validation.constraints.Max(100)
         private Integer quantity;
 
-        private List<OrderItemOption> orderItemOptions;
+        @jakarta.validation.constraints.Size(max = 30)
+        private List<@NotNull @Valid OrderItemOption> orderItemOptions;
 
         @Getter
         @Setter
@@ -102,6 +124,7 @@ public class ReqOrderDTO {
         @AllArgsConstructor
         public static class Dish {
             @NotNull(message = "Dish ID không được để trống")
+            @Positive
             private Long id;
         }
 
@@ -113,6 +136,7 @@ public class ReqOrderDTO {
             private Long id;
 
             @NotNull(message = "Menu Option không được để trống")
+            @Valid
             private MenuOption menuOption;
 
             @Getter
@@ -121,6 +145,7 @@ public class ReqOrderDTO {
             @AllArgsConstructor
             public static class MenuOption {
                 @NotNull(message = "Menu Option ID không được để trống")
+                @Positive
                 private Long id;
             }
         }

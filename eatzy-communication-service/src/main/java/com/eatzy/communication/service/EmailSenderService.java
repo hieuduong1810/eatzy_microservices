@@ -48,10 +48,9 @@ public class EmailSenderService {
             helper.setSubject(email.getSubject());
             helper.setText(email.getHtmlBody(), true);
             mailSender.send(message);
-            log.info("📧 Email sent to: {} | Subject: {}", email.getTo(), email.getSubject());
+            log.debug("Event email accepted by SMTP transport");
         } catch (MessagingException e) {
-            log.error("❌ Failed to send email to {}: {}", email.getTo(), e.getMessage());
-            // Do NOT rethrow — this is async/event-driven, failure should not crash the listener
+            throw new IllegalStateException("Event email delivery must be retried",e);
         }
     }
 }

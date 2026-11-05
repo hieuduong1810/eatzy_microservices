@@ -85,6 +85,7 @@ public class DriverProfileMapper {
         dto.setCriminalRecordStatus(profile.getCriminalRecordStatus());
         dto.setCriminalRecordRejectionReason(profile.getCriminalRecordRejectionReason());
 
+        dto.setKycEligible(com.eatzy.auth.service.DriverKycEligibility.eligible(profile));
         return dto;
     }
 }

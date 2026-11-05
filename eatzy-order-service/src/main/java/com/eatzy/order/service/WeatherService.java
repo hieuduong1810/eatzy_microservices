@@ -2,8 +2,11 @@ package com.eatzy.order.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -11,8 +14,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.math.BigDecimal;
 
 /**
- * Service to fetch weather data from OpenWeatherMap API WITHOUT Redis caching.
- * Used for dynamic pricing - delivery fees increase during bad weather.
+ * Service to fetch weather data from OpenWeatherMap API WITHOUT Redis caching. Used for dynamic
+ * pricing - delivery fees increase during bad weather.
  */
 @Service
 @Slf4j
@@ -27,15 +30,23 @@ public class WeatherService {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
 
-    public WeatherService() {
-        this.restTemplate = new RestTemplate();
+    public WeatherService(
+            @Value("${app.http.weather.connect-timeout-ms:2000}") int connectTimeoutMs,
+            @Value("${app.http.weather.read-timeout-ms:5000}") int readTimeoutMs) {
+        if (connectTimeoutMs <= 0 || readTimeoutMs <= 0) {
+            throw new IllegalArgumentException("Weather timeouts must be positive");
+        }
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(connectTimeoutMs);
+        factory.setReadTimeout(readTimeoutMs);
+        this.restTemplate = new RestTemplate(factory);
         this.objectMapper = new ObjectMapper();
     }
 
     /**
      * Get current weather for a location from OpenWeatherMap API.
-     * 
-     * @param latitude  Location latitude
+     *
+     * @param latitude Location latitude
      * @param longitude Location longitude
      * @return WeatherData object containing weather info, or null if API call fails
      */
@@ -46,13 +57,13 @@ public class WeatherService {
         }
 
         try {
-            String url = UriComponentsBuilder
-                    .fromUriString(baseUrl + "/weather")
-                    .queryParam("lat", latitude)
-                    .queryParam("lon", longitude)
-                    .queryParam("appid", apiKey)
-                    .queryParam("units", "metric") // Temperature in Celsius
-                    .toUriString();
+            String url =
+                    UriComponentsBuilder.fromUriString(baseUrl + "/weather")
+                            .queryParam("lat", latitude)
+                            .queryParam("lon", longitude)
+                            .queryParam("appid", apiKey)
+                            .queryParam("units", "metric") // Temperature in Celsius
+                            .toUriString();
 
             log.debug("Fetching weather from OpenWeatherMap: lat={}, lon={}", latitude, longitude);
             String response = restTemplate.getForObject(url, String.class);
@@ -66,21 +77,26 @@ public class WeatherService {
             JsonNode root = objectMapper.readTree(response);
             WeatherData weatherData = parseWeatherResponse(root);
 
-            log.info("Weather fetched: {} (code: {}) for location ({}, {})",
-                    weatherData.getDescription(), weatherData.getWeatherCode(), latitude, longitude);
+            log.info(
+                    "Weather fetched: {} (code: {}) for location ({}, {})",
+                    weatherData.getDescription(),
+                    weatherData.getWeatherCode(),
+                    latitude,
+                    longitude);
 
             return weatherData;
 
         } catch (Exception e) {
-            log.error("Failed to fetch weather from OpenWeatherMap: {}", e.getMessage(), e);
+            // Do not log URL-bearing exceptions: the query string contains the API key.
+            log.warn("OpenWeatherMap request failed ({})", e.getClass().getSimpleName());
             return null;
         }
     }
 
     /**
      * Get weather-based surge multiplier for delivery fee calculation.
-     * 
-     * @param latitude  Location latitude
+     *
+     * @param latitude Location latitude
      * @param longitude Location longitude
      * @return Surge multiplier (1.0 to 1.5)
      */
@@ -124,9 +140,7 @@ public class WeatherService {
         return multiplier;
     }
 
-    /**
-     * Parse OpenWeatherMap API response into WeatherData object
-     */
+    /** Parse OpenWeatherMap API response into WeatherData object */
     private WeatherData parseWeatherResponse(JsonNode root) {
         WeatherData data = new WeatherData();
 
@@ -155,9 +169,7 @@ public class WeatherService {
         return data;
     }
 
-    /**
-     * Weather data holder class
-     */
+    /** Weather data holder class */
     public static class WeatherData implements java.io.Serializable {
         private static final long serialVersionUID = 1L;
 
@@ -219,12 +231,18 @@ public class WeatherService {
 
         @Override
         public String toString() {
-            return "WeatherData{" +
-                    "code=" + weatherCode +
-                    ", main='" + main + '\'' +
-                    ", desc='" + description + '\'' +
-                    ", temp=" + temperature +
-                    "}";
+            return "WeatherData{"
+                    + "code="
+                    + weatherCode
+                    + ", main='"
+                    + main
+                    + '\''
+                    + ", desc='"
+                    + description
+                    + '\''
+                    + ", temp="
+                    + temperature
+                    + "}";
         }
     }
 }

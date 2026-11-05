@@ -1,6 +1,5 @@
 package com.eatzy.restaurant.designpattern.strategy.ranking;
 
-import com.eatzy.common.service.MapboxService;
 import com.eatzy.restaurant.client.InteractionServiceClient;
 import com.eatzy.restaurant.client.dto.BatchScoreRequestDTO;
 import com.eatzy.restaurant.client.dto.BatchScoreResponseDTO;
@@ -8,8 +7,11 @@ import com.eatzy.restaurant.domain.Restaurant;
 import com.eatzy.restaurant.domain.RestaurantType;
 import com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO;
 import com.eatzy.restaurant.mapper.RestaurantMapper;
-import org.springframework.stereotype.Component;
+import com.eatzy.restaurant.service.DrivingDistanceBatch;
+
 import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.*;
@@ -20,20 +22,22 @@ import java.util.stream.Collectors;
 public class PersonalizedRankingStrategy implements RankingStrategy {
 
     private final RestaurantMapper restaurantMapper;
-    private final MapboxService mapboxService;
+    private final DrivingDistanceBatch distances;
     private final InteractionServiceClient interactionServiceClient;
     private static final BigDecimal MAX_DISTANCE_KM = new BigDecimal("10.0");
 
-    public PersonalizedRankingStrategy(RestaurantMapper restaurantMapper, MapboxService mapboxService,
+    public PersonalizedRankingStrategy(
+            RestaurantMapper restaurantMapper,
+            DrivingDistanceBatch distances,
             InteractionServiceClient interactionServiceClient) {
         this.restaurantMapper = restaurantMapper;
-        this.mapboxService = mapboxService;
+        this.distances = distances;
         this.interactionServiceClient = interactionServiceClient;
     }
 
     @Override
-    public List<ResRestaurantMagazineDTO> calculateAndSort(List<Restaurant> restaurants, BigDecimal userLat,
-            BigDecimal userLng, Long userId) {
+    public List<ResRestaurantMagazineDTO> calculateAndSort(
+            List<Restaurant> restaurants, BigDecimal userLat, BigDecimal userLng, Long userId) {
         List<ResRestaurantMagazineDTO> results = new ArrayList<>();
 
         // 1. Thu thap thong tin cham diem ca nhan hoa
@@ -41,7 +45,8 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
         Map<Long, Integer> typeScores = new HashMap<>();
 
         try {
-            List<Long> resIds = restaurants.stream().map(Restaurant::getId).collect(Collectors.toList());
+            List<Long> resIds =
+                    restaurants.stream().map(Restaurant::getId).collect(Collectors.toList());
 
             Set<Long> allTypeIds = new HashSet<>();
             for (Restaurant r : restaurants) {
@@ -52,37 +57,39 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
                 }
             }
 
-            BatchScoreRequestDTO req = new BatchScoreRequestDTO(userId, resIds, new ArrayList<>(allTypeIds));
+            BatchScoreRequestDTO req =
+                    new BatchScoreRequestDTO(userId, resIds, new ArrayList<>(allTypeIds));
             BatchScoreResponseDTO scoreDTO = interactionServiceClient.getBatchScores(req);
 
             if (scoreDTO != null) {
                 if (scoreDTO.getRestaurantScores() != null) {
-                    scoreDTO.getRestaurantScores().forEach(s -> resScores.put(s.getRestaurantId(), s.getScore()));
+                    scoreDTO.getRestaurantScores()
+                            .forEach(s -> resScores.put(s.getRestaurantId(), s.getScore()));
                 }
                 if (scoreDTO.getTypeScores() != null) {
-                    scoreDTO.getTypeScores().forEach(s -> typeScores.put(s.getTypeId(), s.getScore()));
+                    scoreDTO.getTypeScores()
+                            .forEach(s -> typeScores.put(s.getTypeId(), s.getScore()));
                 }
             }
         } catch (Exception e) {
-            log.warn("Loi khi lay diem thong tin ca nhan (Interaction Service): {}", e.getMessage());
+            log.warn("Personalization lookup unavailable: {}", e.getClass().getSimpleName());
         }
 
         // 2. Tinh toan
+        var routeDistances = distances.lookup(restaurants, userLat, userLng);
+
         for (Restaurant r : restaurants) {
             if (r.getLatitude() == null || r.getLongitude() == null) {
                 continue;
             }
 
-            BigDecimal distance = null;
-            if (userLat != null && userLng != null) {
-                distance = mapboxService.getDrivingDistance(userLat, userLng, r.getLatitude(), r.getLongitude());
-            }
+            BigDecimal distance = routeDistances.get(r.getId());
 
             if (distance == null || distance.compareTo(MAX_DISTANCE_KM) > 0) {
                 continue;
             }
 
-            ResRestaurantMagazineDTO dto = restaurantMapper.convertToMagazineDTO(r);
+            ResRestaurantMagazineDTO dto = restaurantMapper.convertToRankingDTO(r);
             dto.setDistance(distance);
 
             // Tinh S_Type (40%)
@@ -104,11 +111,15 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
             double distanceScore = Math.max(0.0, 100.0 - (distVal * 10.0));
 
             // Tinh S_Ngon (Quality) (10%)
-            double qualityScore = r.getAverageRating() != null ? r.getAverageRating().doubleValue() * 20.0 : 0.0;
+            double qualityScore =
+                    r.getAverageRating() != null ? r.getAverageRating().doubleValue() * 20.0 : 0.0;
 
             // Final Score
-            double finalScore = (typeScore * 0.40) + (loyaltyScore * 0.30) + (distanceScore * 0.20)
-                    + (qualityScore * 0.10);
+            double finalScore =
+                    (typeScore * 0.40)
+                            + (loyaltyScore * 0.30)
+                            + (distanceScore * 0.20)
+                            + (qualityScore * 0.10);
 
             dto.setTypeScore(typeScore);
             dto.setLoyaltyScore(loyaltyScore);
@@ -120,11 +131,16 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
         }
 
         // 3. Sap xep giam dan theo diem final (Diem cao nhat len dau)
-        results.sort(Comparator
-                .comparing(ResRestaurantMagazineDTO::getFinalScore, Comparator.nullsFirst(Comparator.naturalOrder()))
-                .reversed());
+        results.sort(
+                Comparator.comparing(
+                                ResRestaurantMagazineDTO::getFinalScore,
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .reversed());
 
-        log.info("PersonalizedRankingStrategy: processed {} restaurants for user {}", results.size(), userId);
+        log.info(
+                "PersonalizedRankingStrategy: processed {} restaurants for user {}",
+                results.size(),
+                userId);
         return results;
     }
 }

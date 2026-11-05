@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 public class FeignAutoConfiguration {
 
     @Bean
-    public feign.RequestInterceptor feignClientInterceptor() {
-        return new FeignClientInterceptor();
+    public feign.RequestInterceptor feignClientInterceptor(org.springframework.core.env.Environment environment) {
+        return new FeignClientInterceptor(environment);
     }
 }

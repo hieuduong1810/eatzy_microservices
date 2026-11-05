@@ -18,7 +18,10 @@ public class Voucher {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(unique = true, nullable = false, length = 100)
     private String code;
+
+    @Version private Long version;
 
     @Column(columnDefinition = "TEXT")
     private String description;
@@ -41,6 +44,7 @@ public class Voucher {
     private Integer remainingQuantity;
 
     @Column(name = "active")
+    @Builder.Default
     private Boolean active = true;
 
     // Cross-domain mapping: store restaurant IDs 

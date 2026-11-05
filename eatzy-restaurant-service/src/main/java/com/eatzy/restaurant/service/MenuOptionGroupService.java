@@ -1,26 +1,27 @@
 package com.eatzy.restaurant.service;
 
-import java.util.List;
-import java.util.Optional;
+import com.eatzy.common.dto.ResultPaginationDTO;
+import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.restaurant.domain.Dish;
+import com.eatzy.restaurant.domain.MenuOptionGroup;
+import com.eatzy.restaurant.repository.DishRepository;
+import com.eatzy.restaurant.repository.MenuOptionGroupRepository;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
-import com.eatzy.restaurant.domain.MenuOptionGroup;
-import com.eatzy.restaurant.domain.Dish;
-import com.eatzy.common.dto.ResultPaginationDTO;
-import com.eatzy.restaurant.repository.MenuOptionGroupRepository;
-import com.eatzy.restaurant.repository.DishRepository;
-import com.eatzy.common.exception.IdInvalidException;
+import java.util.List;
+import java.util.Optional;
 
 @Service
 public class MenuOptionGroupService {
     private final MenuOptionGroupRepository menuOptionGroupRepository;
     private final DishRepository dishRepository;
 
-    public MenuOptionGroupService(MenuOptionGroupRepository menuOptionGroupRepository, DishRepository dishRepository) {
+    public MenuOptionGroupService(
+            MenuOptionGroupRepository menuOptionGroupRepository, DishRepository dishRepository) {
         this.menuOptionGroupRepository = menuOptionGroupRepository;
         this.dishRepository = dishRepository;
     }
@@ -34,14 +35,22 @@ public class MenuOptionGroupService {
         return this.menuOptionGroupRepository.findByDishId(dishId);
     }
 
-    public MenuOptionGroup createMenuOptionGroup(MenuOptionGroup menuOptionGroup) throws IdInvalidException {
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public MenuOptionGroup createMenuOptionGroup(MenuOptionGroup menuOptionGroup)
+            throws IdInvalidException {
+        CatalogAccess.createId(menuOptionGroup.getId());
+        CatalogValidation.name(menuOptionGroup.getGroupName(), true);
+        validateChoices(menuOptionGroup.getMinChoices(), menuOptionGroup.getMaxChoices());
         // check dish exists
         if (menuOptionGroup.getDish() != null) {
-            Dish dish = this.dishRepository.findById(menuOptionGroup.getDish().getId()).orElse(null);
+            Dish dish =
+                    this.dishRepository.findById(menuOptionGroup.getDish().getId()).orElse(null);
             if (dish == null) {
-                throw new IdInvalidException("Dish not found with id: " + menuOptionGroup.getDish().getId());
+                throw new IdInvalidException(
+                        "Dish not found with id: " + menuOptionGroup.getDish().getId());
             }
             menuOptionGroup.setDish(dish);
+            CatalogAccess.owner(dish.getRestaurant());
         } else {
             throw new IdInvalidException("Dish is required");
         }
@@ -49,13 +58,25 @@ public class MenuOptionGroupService {
         return menuOptionGroupRepository.save(menuOptionGroup);
     }
 
-    public MenuOptionGroup updateMenuOptionGroup(MenuOptionGroup menuOptionGroup) throws IdInvalidException {
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public MenuOptionGroup updateMenuOptionGroup(MenuOptionGroup menuOptionGroup)
+            throws IdInvalidException {
+        CatalogValidation.name(menuOptionGroup.getGroupName(), false);
         // check id
         MenuOptionGroup currentMenuOptionGroup = getMenuOptionGroupById(menuOptionGroup.getId());
         if (currentMenuOptionGroup == null) {
-            throw new IdInvalidException("Menu option group not found with id: " + menuOptionGroup.getId());
+            throw new IdInvalidException(
+                    "Menu option group not found with id: " + menuOptionGroup.getId());
         }
 
+        CatalogAccess.owner(currentMenuOptionGroup.getDish().getRestaurant());
+        validateChoices(
+                menuOptionGroup.getMinChoices() == null
+                        ? currentMenuOptionGroup.getMinChoices()
+                        : menuOptionGroup.getMinChoices(),
+                menuOptionGroup.getMaxChoices() == null
+                        ? currentMenuOptionGroup.getMaxChoices()
+                        : menuOptionGroup.getMaxChoices());
         if (menuOptionGroup.getGroupName() != null) {
             currentMenuOptionGroup.setGroupName(menuOptionGroup.getGroupName());
         }
@@ -66,17 +87,21 @@ public class MenuOptionGroupService {
             currentMenuOptionGroup.setMaxChoices(menuOptionGroup.getMaxChoices());
         }
         if (menuOptionGroup.getDish() != null) {
-            Dish dish = this.dishRepository.findById(menuOptionGroup.getDish().getId()).orElse(null);
+            Dish dish =
+                    this.dishRepository.findById(menuOptionGroup.getDish().getId()).orElse(null);
             if (dish == null) {
-                throw new IdInvalidException("Dish not found with id: " + menuOptionGroup.getDish().getId());
+                throw new IdInvalidException(
+                        "Dish not found with id: " + menuOptionGroup.getDish().getId());
             }
             currentMenuOptionGroup.setDish(dish);
+            CatalogAccess.owner(dish.getRestaurant());
         }
 
         return menuOptionGroupRepository.save(currentMenuOptionGroup);
     }
 
-    public ResultPaginationDTO getAllMenuOptionGroups(Specification<MenuOptionGroup> spec, Pageable pageable) {
+    public ResultPaginationDTO getAllMenuOptionGroups(
+            Specification<MenuOptionGroup> spec, Pageable pageable) {
         Page<MenuOptionGroup> page = this.menuOptionGroupRepository.findAll(spec, pageable);
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
@@ -90,6 +115,15 @@ public class MenuOptionGroupService {
     }
 
     public void deleteMenuOptionGroup(Long id) {
+        MenuOptionGroup group = getMenuOptionGroupById(id);
+        CatalogAccess.owner(group == null ? null : group.getDish().getRestaurant());
         this.menuOptionGroupRepository.deleteById(id);
+    }
+
+    static void validateChoices(Integer min, Integer max) {
+        if (min != null && min < 0
+                || max != null && (max < 0 || max > 30)
+                || min != null && max != null && min > max)
+            throw new IllegalArgumentException("Invalid menu group choice range");
     }
 }

@@ -1,6 +1,7 @@
 package com.eatzy.cart.domain;
 
 import jakarta.persistence.*;
+
 import lombok.*;
 
 import java.util.ArrayList;
@@ -31,7 +32,11 @@ public class CartItem {
     @Column(nullable = false)
     private Integer quantity;
 
-    @OneToMany(mappedBy = "cartItem", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OneToMany(
+            mappedBy = "cartItem",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true,
+            fetch = FetchType.LAZY)
     @Builder.Default
     private List<CartItemOption> cartItemOptions = new ArrayList<>();
 }

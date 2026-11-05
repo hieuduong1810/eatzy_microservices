@@ -118,7 +118,7 @@ public class WalletTransactionService {
                 .stream().map(this::convertToDTO).collect(Collectors.toList());
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResWalletTransactionDTO createWalletTransaction(WalletTransaction walletTransaction)
             throws IdInvalidException {
         if (walletTransaction.getWallet() != null) {
@@ -143,24 +143,25 @@ public class WalletTransactionService {
         }
         walletTransaction.setCreatedAt(Instant.now());
 
-        WalletTransaction savedTransaction = walletTransactionRepository.save(walletTransaction);
-
         if ("SUCCESS".equals(walletTransaction.getStatus())) {
             updateWalletBalance(walletTransaction);
+            walletTransaction.setBalanceAfter(walletTransaction.getWallet().getBalance());
         }
 
+        // Acquire the wallet write lock before INSERT: the ledger FK otherwise takes a shared
+        // parent lock which concurrent requests must both upgrade, causing InnoDB deadlocks.
+        WalletTransaction savedTransaction = walletTransactionRepository.save(walletTransaction);
         return convertToDTO(savedTransaction);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResWalletTransactionDTO depositToWallet(Long walletId, BigDecimal amount, String description,
             TransactionType transactionType)
             throws IdInvalidException {
         Wallet wallet = walletService.getWalletById(walletId);
         if (wallet == null)
             throw new IdInvalidException("Wallet not found");
-        if (amount.compareTo(BigDecimal.ZERO) <= 0)
-            throw new IdInvalidException("Amount must be > 0");
+        validatePositiveAmount(amount);
 
         WalletTransaction transaction = WalletTransaction.builder()
                 .wallet(wallet)
@@ -171,21 +172,21 @@ public class WalletTransactionService {
                 .createdAt(Instant.now())
                 .build();
 
-        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
         walletService.addBalance(walletId, amount);
+        transaction.setBalanceAfter(wallet.getBalance());
+        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
 
         return convertToDTO(savedTransaction);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResWalletTransactionDTO withdrawFromWallet(Long walletId, BigDecimal amount, String description,
             TransactionType transactionType)
             throws IdInvalidException {
         Wallet wallet = walletService.getWalletById(walletId);
         if (wallet == null)
             throw new IdInvalidException("Wallet not found");
-        if (amount.compareTo(BigDecimal.ZERO) <= 0)
-            throw new IdInvalidException("Amount must be > 0");
+        validatePositiveAmount(amount);
         if (wallet.getBalance().compareTo(amount) < 0)
             throw new IdInvalidException("Insufficient balance");
 
@@ -198,15 +199,17 @@ public class WalletTransactionService {
                 .createdAt(Instant.now())
                 .build();
 
-        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
         walletService.subtractBalance(walletId, amount);
+        transaction.setBalanceAfter(wallet.getBalance());
+        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
 
         return convertToDTO(savedTransaction);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResWalletTransactionDTO depositToWalletByUserId(Long userId, BigDecimal amount, String description,
             Long orderId, TransactionType transactionType) throws IdInvalidException {
+        validatePositiveAmount(amount);
         Wallet wallet = walletService.getWalletByUserId(userId);
         if (wallet == null) {
             wallet = walletService.createWallet(userId); // Auto-create if not exists
@@ -222,15 +225,17 @@ public class WalletTransactionService {
                 .createdAt(Instant.now())
                 .build();
 
-        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
         walletService.addBalance(wallet.getId(), amount);
+        transaction.setBalanceAfter(wallet.getBalance());
+        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
 
         return convertToDTO(savedTransaction);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResWalletTransactionDTO withdrawFromWalletByUserId(Long userId, BigDecimal amount, String description,
             Long orderId, TransactionType transactionType) throws IdInvalidException {
+        validatePositiveAmount(amount);
         Wallet wallet = walletService.getWalletByUserId(userId);
         if (wallet == null) {
             wallet = walletService.createWallet(userId);
@@ -247,10 +252,17 @@ public class WalletTransactionService {
                 .createdAt(Instant.now())
                 .build();
 
-        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
         walletService.subtractBalance(wallet.getId(), amount);
+        transaction.setBalanceAfter(wallet.getBalance());
+        WalletTransaction savedTransaction = walletTransactionRepository.save(transaction);
 
         return convertToDTO(savedTransaction);
+    }
+
+    private void validatePositiveAmount(BigDecimal amount) throws IdInvalidException {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IdInvalidException("Amount must be > 0");
+        }
     }
 
     private void updateWalletBalance(WalletTransaction transaction) throws IdInvalidException {

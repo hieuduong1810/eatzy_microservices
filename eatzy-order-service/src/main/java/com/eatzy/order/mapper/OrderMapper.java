@@ -1,305 +1,322 @@
 package com.eatzy.order.mapper;
 
-import com.eatzy.common.service.MapboxService;
-import com.eatzy.order.designpattern.adapter.AuthServiceClient;
-import com.eatzy.order.designpattern.adapter.RestaurantServiceClient;
-import com.eatzy.order.designpattern.adapter.PaymentServiceClient;
-import com.eatzy.order.domain.Order;
-import com.eatzy.order.domain.OrderEarningsSummary;
-import com.eatzy.order.domain.OrderItem;
-import com.eatzy.order.domain.OrderItemOption;
-import com.eatzy.order.dto.response.ResOrderDTO;
-import com.eatzy.order.dto.response.ResOrderItemDTO;
-import com.eatzy.order.dto.response.ResOrderItemOptionDTO;
+import com.eatzy.common.dto.*;
+import com.eatzy.common.service.RedisGeoService;
+import com.eatzy.order.designpattern.adapter.*;
+import com.eatzy.order.domain.*;
+import com.eatzy.order.dto.response.*;
 import com.eatzy.order.repository.OrderEarningsSummaryRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.eatzy.order.service.*;
+
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.math.*;
 import java.time.Duration;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
+import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.function.Function;
 
-/**
- * Mapper: Converts Order entities to DTOs, enriching with data from external
- * services via Adapter pattern.
- */
+/** Bounded request-local display enrichment. Purchase amounts are never recomputed. */
 @Component
 public class OrderMapper {
+    private final AuthServiceClient auth;
+    private final RestaurantServiceClient restaurants;
+    private final PaymentServiceClient payment;
+    private final OrderEarningsSummaryRepository earnings;
+    private final RedisGeoService geo;
+    private final OrderEnrichmentExecutor display;
 
-    private static final Logger log = LoggerFactory.getLogger(OrderMapper.class);
-
-    private final AuthServiceClient authServiceClient;
-    private final RestaurantServiceClient restaurantServiceClient;
-    private final PaymentServiceClient paymentServiceClient;
-    private final OrderEarningsSummaryRepository orderEarningsSummaryRepository;
-    private final MapboxService mapboxService;
-
-    public OrderMapper(AuthServiceClient authServiceClient,
-            RestaurantServiceClient restaurantServiceClient,
-            PaymentServiceClient paymentServiceClient,
-            OrderEarningsSummaryRepository orderEarningsSummaryRepository,
-            MapboxService mapboxService) {
-        this.authServiceClient = authServiceClient;
-        this.restaurantServiceClient = restaurantServiceClient;
-        this.paymentServiceClient = paymentServiceClient;
-        this.orderEarningsSummaryRepository = orderEarningsSummaryRepository;
-        this.mapboxService = mapboxService;
+    public OrderMapper(
+            AuthServiceClient auth,
+            RestaurantServiceClient restaurants,
+            PaymentServiceClient payment,
+            OrderEarningsSummaryRepository earnings,
+            RedisGeoService geo,
+            OrderEnrichmentExecutor display) {
+        this.auth = auth;
+        this.restaurants = restaurants;
+        this.payment = payment;
+        this.earnings = earnings;
+        this.geo = geo;
+        this.display = display;
     }
 
     public ResOrderDTO toResOrderDTO(Order order) {
-        ResOrderDTO dto = new ResOrderDTO();
-        dto.setId(order.getId());
-        dto.setOrderStatus(order.getOrderStatus());
-        dto.setDeliveryAddress(order.getDeliveryAddress());
-        dto.setDeliveryLatitude(order.getDeliveryLatitude());
-        dto.setDeliveryLongitude(order.getDeliveryLongitude());
-        dto.setSpecialInstructions(order.getSpecialInstructions());
-        dto.setSubtotal(order.getSubtotal());
-        dto.setDeliveryFee(formatDecimal(order.getDeliveryFee()));
-        dto.setDiscountAmount(order.getDiscountAmount());
-        dto.setTotalAmount(formatDecimal(order.getTotalAmount()));
-        dto.setPaymentMethod(order.getPaymentMethod());
-        dto.setPaymentStatus(order.getPaymentStatus());
-        dto.setCancellationReason(order.getCancellationReason());
-        dto.setCreatedAt(order.getCreatedAt());
-        dto.setPreparingAt(order.getPreparingAt());
-        dto.setDeliveredAt(order.getDeliveredAt());
-
-        // Enrich with Vouchers
-        if (order.getVoucherIds() != null && !order.getVoucherIds().isEmpty()) {
-            List<ResOrderDTO.Voucher> voucherDTOs = order.getVoucherIds().stream().map(voucherId -> {
-                try {
-                    Map<String, Object> voucherData = paymentServiceClient.getVoucherById(voucherId);
-                    if (voucherData != null) {
-                        return new ResOrderDTO.Voucher(voucherId, getStringValue(voucherData, "code"));
-                    }
-                } catch (Exception e) {
-                    log.warn("Failed to enrich voucher info for voucherId {}: {}", voucherId, e.getMessage());
-                }
-                return null; // Return null if fetching fails
-            }).filter(java.util.Objects::nonNull).collect(Collectors.toList());
-            dto.setVouchers(voucherDTOs);
-        }
-
-        // Calculate total trip duration
-        if (order.getCreatedAt() != null && order.getDeliveredAt() != null) {
-            Duration duration = Duration.between(order.getCreatedAt(), order.getDeliveredAt());
-            dto.setTotalTripDuration(duration.toMinutes());
-        }
-
-        // Enrich customer info from Auth Service via Adapter
-        if (order.getCustomerId() != null) {
-            try {
-                Map<String, Object> userData = authServiceClient.getUserById(order.getCustomerId());
-                if (userData != null) {
-                    ResOrderDTO.Customer customer = new ResOrderDTO.Customer();
-                    customer.setId(order.getCustomerId());
-                    customer.setName(getStringValue(userData, "name"));
-                    customer.setEmail(getStringValue(userData, "email"));
-                    customer.setPhoneNumber(getStringValue(userData, "phoneNumber"));
-                    dto.setCustomer(customer);
-                }
-            } catch (Exception e) {
-                log.warn("Failed to enrich customer info for order {}: {}", order.getId(), e.getMessage());
-                dto.setCustomer(new ResOrderDTO.Customer(order.getCustomerId(), null, null, null));
-            }
-        }
-
-        // Enrich restaurant info from Restaurant Service via Adapter
-        if (order.getRestaurantId() != null) {
-            try {
-                Map<String, Object> restData = restaurantServiceClient.getRestaurantById(order.getRestaurantId());
-                if (restData != null) {
-                    ResOrderDTO.Restaurant restaurant = new ResOrderDTO.Restaurant();
-                    restaurant.setId(order.getRestaurantId());
-                    restaurant.setName(getStringValue(restData, "name"));
-                    restaurant.setSlug(getStringValue(restData, "slug"));
-                    restaurant.setAddress(getStringValue(restData, "address"));
-                    restaurant.setImageUrl(getStringValue(restData, "avatarUrl"));
-                    restaurant.setLatitude(getBigDecimalValue(restData, "latitude"));
-                    restaurant.setLongitude(getBigDecimalValue(restData, "longitude"));
-                    dto.setRestaurant(restaurant);
-
-                    // Calculate distance using Mapbox directly
-                    if (restaurant.getLatitude() != null && restaurant.getLongitude() != null
-                            && order.getDeliveryLatitude() != null && order.getDeliveryLongitude() != null) {
-                        BigDecimal distance = mapboxService.getDrivingDistance(
-                                restaurant.getLatitude(), restaurant.getLongitude(),
-                                order.getDeliveryLatitude(), order.getDeliveryLongitude());
-                        dto.setDistance(formatDecimal(distance));
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Failed to enrich restaurant info for order {}: {}", order.getId(), e.getMessage());
-            }
-        }
-
-        // Enrich driver info from Auth Service via Adapter
-        if (order.getDriverId() != null) {
-            try {
-                Map<String, Object> driverData = authServiceClient.getUserById(order.getDriverId());
-                Map<String, Object> driverProfile = authServiceClient.getDriverProfileByUserId(order.getDriverId());
-                log.info("[OrderMapper] Enrich driver for orderId={}, driverId={}, driverData={}, driverProfile={}",
-                        order.getId(), order.getDriverId(), driverData, driverProfile);
-                if (driverData != null) {
-                    ResOrderDTO.Driver driver = new ResOrderDTO.Driver();
-                    driver.setId(order.getDriverId());
-                    driver.setName(getStringValue(driverData, "name"));
-                    driver.setEmail(getStringValue(driverData, "email"));
-                    driver.setPhoneNumber(getStringValue(driverData, "phoneNumber"));
-                    if (driverProfile != null) {
-                        Map<String, Object> driverProfileUser = getMapValue(driverProfile, "user");
-                        driver.setVehicleType(getStringValue(driverProfile, "vehicle_type"));
-                        if (driver.getVehicleType() == null) {
-                            driver.setVehicleType(getStringValue(driverProfile, "vehicleType"));
-                        }
-                        driver.setAverageRating(getStringValue(driverProfile, "averageRating"));
-                        driver.setCompletedTrips(getStringValue(driverProfile, "completedTrips"));
-                        driver.setVehicleLicensePlate(getStringValue(driverProfile, "vehicle_license_plate"));
-                        if (driver.getVehicleLicensePlate() == null) {
-                            driver.setVehicleLicensePlate(getStringValue(driverProfile, "vehicleLicensePlate"));
-                        }
-                        driver.setVehicleDetails(getStringValue(driverProfile, "vehicleDetails"));
-                        // Driver avatar: from driverProfile.profile_photo (snake_case key)
-                        driver.setAvatar(getStringValue(driverProfile, "profile_photo"));
-                    }
-                    log.info(
-                            "[OrderMapper] Mapped driver for orderId={}, driverId={}, name={}, email={}, phoneNumber={}, vehicleType={}, vehicleDetails={}, averageRating={}, completedTrips={}, vehicleLicensePlate={}, avatar={}",
-                            order.getId(),
-                            order.getDriverId(),
-                            driver.getName(),
-                            driver.getEmail(),
-                            driver.getPhoneNumber(),
-                            driver.getVehicleType(),
-                            driver.getVehicleDetails(),
-                            driver.getAverageRating(),
-                            driver.getCompletedTrips(),
-                            driver.getVehicleLicensePlate(),
-                            driver.getAvatar());
-                    log.info("[OrderMapper] Raw driverProfile for driverId={}: {}", order.getDriverId(), driverProfile);
-                    dto.setDriver(driver);
-                }
-            } catch (Exception e) {
-                log.warn("Failed to enrich driver info for order {}: {}", order.getId(), e.getMessage());
-            }
-        }
-
-        // Convert order items
-        if (order.getOrderItems() != null && !order.getOrderItems().isEmpty()) {
-            List<ResOrderItemDTO> orderItemDtos = order.getOrderItems().stream()
-                    .map(this::toResOrderItemDTO)
-                    .collect(Collectors.toList());
-            dto.setOrderItems(orderItemDtos);
-        }
-
-        // Get earnings summary
-        Optional<OrderEarningsSummary> earningsOpt = orderEarningsSummaryRepository.findByOrderId(order.getId());
-        if (earningsOpt.isPresent()) {
-            OrderEarningsSummary earnings = earningsOpt.get();
-            dto.setRestaurantCommissionAmount(earnings.getRestaurantCommissionAmount());
-            dto.setRestaurantNetEarning(earnings.getRestaurantNetEarning());
-            dto.setDriverCommissionAmount(earnings.getDriverCommissionAmount());
-            dto.setDriverNetEarning(earnings.getDriverNetEarning());
-        }
-
-        return dto;
+        if (order == null) return null;
+        var summary = earnings.findByOrderId(order.getId());
+        return toBatchDTOs(
+                        new OrderReadBatchReader.Batch(
+                                List.of(order),
+                                summary.map(e -> Map.of(order.getId(), e)).orElseGet(Map::of)))
+                .get(0);
     }
 
-    public ResOrderItemDTO toResOrderItemDTO(OrderItem orderItem) {
-        ResOrderItemDTO dto = new ResOrderItemDTO();
-        dto.setId(orderItem.getId());
-        dto.setQuantity(orderItem.getQuantity());
-        dto.setPriceAtPurchase(orderItem.getPriceAtPurchase());
-
-        // Enrich dish info from Restaurant Service
-        if (orderItem.getDishId() != null) {
-            try {
-                Map<String, Object> dishData = restaurantServiceClient.getDishById(orderItem.getDishId());
-                if (dishData != null) {
-                    ResOrderItemDTO.Dish dish = new ResOrderItemDTO.Dish();
-                    dish.setId(orderItem.getDishId());
-                    dish.setName(getStringValue(dishData, "name"));
-                    dish.setPrice(getBigDecimalValue(dishData, "price"));
-                    dto.setDish(dish);
-                }
-            } catch (Exception e) {
-                log.warn("Failed to enrich dish info for order item {}: {}", orderItem.getId(), e.getMessage());
+    public List<ResOrderDTO> toBatchDTOs(OrderReadBatchReader.Batch batch) {
+        if (batch.orders().isEmpty()) return List.of();
+        var userIds = new LinkedHashSet<Long>();
+        var driverIds = new LinkedHashSet<Long>();
+        var restaurantIds = new LinkedHashSet<Long>();
+        var dishes = new LinkedHashSet<Long>();
+        var vouchers = new LinkedHashSet<Long>();
+        for (var order : batch.orders()) {
+            add(userIds, order.getCustomerId());
+            add(userIds, order.getDriverId());
+            add(driverIds, order.getDriverId());
+            add(restaurantIds, order.getRestaurantId());
+            if (order.getVoucherIds() != null)
+                order.getVoucherIds().forEach(id -> add(vouchers, id));
+            if (order.getOrderItems() != null)
+                order.getOrderItems().stream()
+                        .filter(i -> i.getDishNameSnapshot() == null)
+                        .forEach(i -> add(dishes, i.getDishId()));
+        }
+        var tasks = new LinkedHashMap<String, Callable<Object>>();
+        if (!userIds.isEmpty() || !driverIds.isEmpty())
+            tasks.put(
+                    "actors",
+                    () ->
+                            auth.orderDisplay(
+                                    new OrderActorBatch.Request(
+                                            List.copyOf(userIds), List.copyOf(driverIds))));
+        if (!restaurantIds.isEmpty() || !dishes.isEmpty())
+            tasks.put(
+                    "catalog",
+                    () ->
+                            restaurants.orderDisplay(
+                                    new OrderCatalogBatch.Request(
+                                            List.copyOf(restaurantIds), List.copyOf(dishes))));
+        var trackingIds =
+                batch.orders().stream()
+                        .filter(OrderMapper::activeTrip)
+                        .map(Order::getDriverId)
+                        .filter(OrderMapper::valid)
+                        .distinct()
+                        .toList();
+        if (!trackingIds.isEmpty()) tasks.put("gps", () -> geo.getDriverLocations(trackingIds));
+        // Existing read-only labels only, never a payment operation. Explicitly capture the
+        // authenticated bearer; do not carry servlet/security ThreadLocals into workers.
+        var authentication =
+                org.springframework.security.core.context.SecurityContextHolder.getContext()
+                        .getAuthentication();
+        String bearer =
+                authentication != null
+                                && authentication.getPrincipal()
+                                        instanceof org.springframework.security.oauth2.jwt.Jwt jwt
+                        ? "Bearer " + jwt.getTokenValue()
+                        : null;
+        if (bearer != null)
+            vouchers.stream()
+                    .limit(10)
+                    .forEach(
+                            id ->
+                                    tasks.put(
+                                            "voucher:" + id,
+                                            () -> payment.getVoucherById(id, bearer)));
+        var values = display.resolve(tasks);
+        OrderActorBatch actors =
+                values.get("actors") instanceof OrderActorBatch a
+                        ? a
+                        : new OrderActorBatch(List.of(), List.of());
+        OrderCatalogBatch catalog =
+                values.get("catalog") instanceof OrderCatalogBatch c
+                        ? c
+                        : new OrderCatalogBatch(List.of(), List.of());
+        var users = index(actors.users(), OrderActorBatch.User::id, userIds);
+        var drivers = index(actors.drivers(), OrderActorBatch.Driver::userId, driverIds);
+        var stores = index(catalog.restaurants(), OrderCatalogBatch.Restaurant::id, restaurantIds);
+        var menu = index(catalog.dishes(), OrderCatalogBatch.Dish::id, dishes);
+        var result = new ArrayList<ResOrderDTO>();
+        for (var order : batch.orders()) {
+            var dto = new ResOrderDTO();
+            org.springframework.beans.BeanUtils.copyProperties(order, dto, "orderItems");
+            dto.setDeliveryFee(money(order.getDeliveryFee()));
+            dto.setTotalAmount(money(order.getTotalAmount()));
+            dto.setDistance(order.getDistanceSnapshot());
+            dto.setVnpayPaymentUrl(order.getPaymentUrl());
+            if (order.getCreatedAt() != null && order.getDeliveredAt() != null)
+                dto.setTotalTripDuration(
+                        Duration.between(order.getCreatedAt(), order.getDeliveredAt()).toMinutes());
+            if (valid(order.getCustomerId())) {
+                var user = users.get(order.getCustomerId());
+                dto.setCustomer(
+                        new ResOrderDTO.Customer(
+                                order.getCustomerId(),
+                                user == null ? order.getCustomerNameSnapshot() : user.name(),
+                                user == null ? null : user.email(),
+                                user == null
+                                        ? order.getCustomerPhoneSnapshot()
+                                        : user.phoneNumber()));
             }
+            if (valid(order.getRestaurantId())) {
+                var store = stores.get(order.getRestaurantId());
+                dto.setRestaurant(
+                        store == null
+                                ? new ResOrderDTO.Restaurant(
+                                        order.getRestaurantId(),
+                                        order.getRestaurantNameSnapshot(),
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null)
+                                : new ResOrderDTO.Restaurant(
+                                        store.id(),
+                                        store.name(),
+                                        store.slug(),
+                                        store.address(),
+                                        store.imageUrl(),
+                                        store.latitude(),
+                                        store.longitude()));
+            }
+            if (valid(order.getDriverId())) {
+                var driver = new ResOrderDTO.Driver();
+                driver.setId(order.getDriverId());
+                var user = users.get(order.getDriverId());
+                var profile = drivers.get(order.getDriverId());
+                if (user != null) {
+                    driver.setName(user.name());
+                    driver.setEmail(user.email());
+                    driver.setPhoneNumber(user.phoneNumber());
+                }
+                if (profile != null) {
+                    driver.setAvatar(profile.avatar());
+                    driver.setVehicleType(profile.vehicleType());
+                    driver.setVehicleDetails(profile.vehicleDetails());
+                    driver.setAverageRating(
+                            profile.averageRating() == null
+                                    ? null
+                                    : profile.averageRating().toString());
+                    driver.setCompletedTrips(
+                            profile.completedTrips() == null
+                                    ? null
+                                    : profile.completedTrips().toString());
+                    driver.setVehicleLicensePlate(profile.vehicleLicensePlate());
+                }
+                Object point =
+                        values.get("gps") instanceof Map<?, ?> positions
+                                ? positions.get(order.getDriverId())
+                                : null;
+                if (trackable(order, profile)
+                        && point instanceof org.springframework.data.geo.Point p) {
+                    driver.setLatitude(p.getY());
+                    driver.setLongitude(p.getX());
+                }
+                dto.setDriver(driver);
+            }
+            dto.setVouchers(
+                    order.getVoucherIds() == null
+                            ? List.of()
+                            : order.getVoucherIds().stream()
+                                    .filter(OrderMapper::valid)
+                                    .map(
+                                            id -> {
+                                                Object response = values.get("voucher:" + id);
+                                                Object code =
+                                                        response instanceof Map<?, ?> map
+                                                                ? map.get("code")
+                                                                : null;
+                                                return new ResOrderDTO.Voucher(
+                                                        id,
+                                                        code instanceof String label
+                                                                ? label
+                                                                : null);
+                                            })
+                                    .toList());
+            dto.setOrderItems(
+                    order.getOrderItems() == null
+                            ? List.of()
+                            : order.getOrderItems().stream().map(i -> item(i, menu)).toList());
+            var summary = batch.earnings().get(order.getId());
+            if (summary != null) {
+                dto.setRestaurantCommissionAmount(summary.getRestaurantCommissionAmount());
+                dto.setRestaurantNetEarning(summary.getRestaurantNetEarning());
+                dto.setDriverCommissionAmount(summary.getDriverCommissionAmount());
+                dto.setDriverNetEarning(summary.getDriverNetEarning());
+            }
+            result.add(dto);
         }
+        return List.copyOf(result);
+    }
 
-        // Convert options
-        if (orderItem.getOrderItemOptions() != null && !orderItem.getOrderItemOptions().isEmpty()) {
-            List<ResOrderItemOptionDTO> optionDtos = orderItem.getOrderItemOptions().stream()
-                    .map(this::toResOrderItemOptionDTO)
-                    .collect(Collectors.toList());
-            dto.setOrderItemOptions(optionDtos);
+    private static boolean activeTrip(Order o) {
+        return o.getAssignedAt() == null
+                && (o.getWorkflowStatus() == null || o.getWorkflowStatus().equals("ACTIVE"))
+                && Set.of("DRIVER_ASSIGNED", "READY", "PICKED_UP", "ARRIVED")
+                        .contains(Objects.toString(o.getOrderStatus(), ""));
+    }
+
+    private static boolean trackable(Order o, OrderActorBatch.Driver driver) {
+        return driver != null
+                && driver.active()
+                && o.getId() != null
+                && Objects.equals(o.getId(), driver.reservedOrderId())
+                && activeTrip(o);
+    }
+
+    private static <T> Map<Long, T> index(List<T> rows, Function<T, Long> id, Set<Long> allowed) {
+        if (rows == null) return Map.of();
+        var map = new HashMap<Long, T>();
+        for (T row : rows) {
+            if (row == null
+                    || !allowed.contains(id.apply(row))
+                    || map.put(id.apply(row), row) != null) return Map.of();
         }
+        return map;
+    }
 
+    private static boolean valid(Long id) {
+        return id != null && id > 0;
+    }
+
+    private static void add(Set<Long> ids, Long id) {
+        if (valid(id)) ids.add(id);
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public ResOrderItemDTO toResOrderItemDTO(OrderItem item) {
+        return item(item, Map.of());
+    }
+
+    private ResOrderItemDTO item(OrderItem item, Map<Long, OrderCatalogBatch.Dish> dishes) {
+        var dto = new ResOrderItemDTO();
+        dto.setId(item.getId());
+        dto.setQuantity(item.getQuantity());
+        dto.setPriceAtPurchase(item.getPriceAtPurchase());
+        if (valid(item.getDishId())) {
+            var live = dishes.get(item.getDishId());
+            dto.setDish(
+                    new ResOrderItemDTO.Dish(
+                            item.getDishId(),
+                            item.getDishNameSnapshot() != null
+                                    ? item.getDishNameSnapshot()
+                                    : live == null ? null : live.name(),
+                            item.getDishNameSnapshot() != null
+                                    ? item.getUnitPriceSnapshot()
+                                    : live == null ? null : live.price()));
+        }
+        dto.setOrderItemOptions(
+                item.getOrderItemOptions() == null
+                        ? List.of()
+                        : item.getOrderItemOptions().stream()
+                                .map(this::toResOrderItemOptionDTO)
+                                .toList());
         return dto;
     }
 
     public ResOrderItemOptionDTO toResOrderItemOptionDTO(OrderItemOption option) {
-        ResOrderItemOptionDTO dto = new ResOrderItemOptionDTO();
+        var dto = new ResOrderItemOptionDTO();
         dto.setId(option.getId());
         dto.setOptionName(option.getOptionName());
         dto.setPriceAtPurchase(option.getPriceAtPurchase());
-
-        // Enrich menu option info from Restaurant Service
-        if (option.getMenuOptionId() != null) {
-            try {
-                Map<String, Object> menuOptionData = restaurantServiceClient
-                        .getMenuOptionById(option.getMenuOptionId());
-                if (menuOptionData != null) {
-                    ResOrderItemOptionDTO.MenuOption menuOption = new ResOrderItemOptionDTO.MenuOption();
-                    menuOption.setId(option.getMenuOptionId());
-                    menuOption.setName(getStringValue(menuOptionData, "name"));
-                    menuOption.setPriceAdjustment(getBigDecimalValue(menuOptionData, "priceAdjustment"));
-                    dto.setMenuOption(menuOption);
-                }
-            } catch (Exception e) {
-                log.warn("Failed to enrich menu option info: {}", e.getMessage());
-            }
-        }
-
+        if (valid(option.getMenuOptionId()))
+            dto.setMenuOption(
+                    new ResOrderItemOptionDTO.MenuOption(
+                            option.getMenuOptionId(),
+                            option.getOptionName(),
+                            option.getPriceAtPurchase()));
         return dto;
-    }
-
-    // Helper methods
-    private BigDecimal formatDecimal(BigDecimal value) {
-        return value != null ? value.setScale(2, RoundingMode.HALF_UP) : null;
-    }
-
-    private String getStringValue(Map<String, Object> map, String key) {
-        if (map == null) {
-            return null;
-        }
-        Object value = map.get(key);
-        return value != null ? value.toString() : null;
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> getMapValue(Map<String, Object> map, String key) {
-        if (map == null) {
-            return null;
-        }
-        Object value = map.get(key);
-        if (value instanceof Map<?, ?> nestedMap) {
-            return (Map<String, Object>) nestedMap;
-        }
-        return null;
-    }
-
-    private BigDecimal getBigDecimalValue(Map<String, Object> map, String key) {
-        Object value = map.get(key);
-        if (value == null)
-            return null;
-        if (value instanceof BigDecimal)
-            return (BigDecimal) value;
-        return new BigDecimal(value.toString());
     }
 }

@@ -1,6 +1,7 @@
 package com.eatzy.order.dto.response;
 
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -15,7 +16,10 @@ public class ResOrderItemDTO {
     private BigDecimal priceAtPurchase;
     private List<ResOrderItemOptionDTO> orderItemOptions;
 
-    @Getter @Setter @AllArgsConstructor @NoArgsConstructor
+    @Getter
+    @Setter
+    @AllArgsConstructor
+    @NoArgsConstructor
     public static class Dish {
         private long id;
         private String name;

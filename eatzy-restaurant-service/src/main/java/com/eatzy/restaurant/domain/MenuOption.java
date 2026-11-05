@@ -1,10 +1,12 @@
 package com.eatzy.restaurant.domain;
 
-import jakarta.persistence.*;
-import lombok.*;
-import java.math.BigDecimal;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+
+import lombok.*;
+
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "menu_options")
@@ -20,7 +22,7 @@ public class MenuOption {
 
     @ManyToOne
     @JoinColumn(name = "group_id")
-    @JsonIgnore
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private MenuOptionGroup menuOptionGroup;
 
     private String name;

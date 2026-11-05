@@ -662,7 +662,7 @@
             const time = new Date().toLocaleTimeString('vi-VN', { hour12: false });
             const entry = document.createElement('div');
             entry.className = 'log-entry';
-            entry.innerHTML = `<span class="log-time">[${time}]</span> <span class="log-${type}">${message}</span>`;
+            entry.textContent = `[${time}] ${String(message)}`;
             logDiv.appendChild(entry);
             logDiv.scrollTop = logDiv.scrollHeight;
         }
@@ -894,7 +894,7 @@
                 }
                 log(`✅ Đã tải ${messages.length} tin nhắn lịch sử.`, 'success');
             } catch (error) {
-                historyBox.innerHTML = `<div style="text-align:center; color:red; padding: 20px;">Lỗi tải lịch sử: ${error.message}</div>`;
+                historyBox.textContent = `Lỗi tải lịch sử: ${error.message}`;
             }
         }
 
@@ -927,15 +927,22 @@
             }
             // ────────────────────────────────────────────────────────────────
 
-            return `
-                <div class="bubble-wrapper ${wrapperClass}">
-                    <img class="chat-avatar" src="${avatarSrc}" alt="${author}" title="${author}" />
-                    <div class="bubble-content">
-                        <div class="chat-metadata">${author} • ${time}</div>
-                        <div class="chat-bubble">${msg.message}</div>
-                    </div>
-                </div>
-            `;
+            const wrapper = document.createElement('div');
+            wrapper.className = `bubble-wrapper ${wrapperClass}`;
+            const avatar = document.createElement('img');
+            avatar.className = 'chat-avatar';
+            try {
+                const url = new URL(avatarSrc, window.location.origin);
+                if (url.protocol === 'https:' || url.origin === window.location.origin) avatar.src = url.href;
+            } catch (_) { /* Invalid remote avatars are omitted. */ }
+            avatar.alt = String(author || ''); avatar.title = String(author || '');
+            const content = document.createElement('div'); content.className = 'bubble-content';
+            const metadata = document.createElement('div'); metadata.className = 'chat-metadata';
+            metadata.textContent = `${author || ''} • ${time}`;
+            const bubble = document.createElement('div'); bubble.className = 'chat-bubble';
+            bubble.textContent = String(msg.message || '');
+            content.append(metadata, bubble); wrapper.append(avatar, content);
+            return wrapper.outerHTML;
         }
 
         function handleEnter(e) {
@@ -1127,6 +1134,9 @@
             el.innerHTML = `<span class="status-dot"></span> ${labels[status]}`;
         }
 
+        function escapeText(value) {
+            const span = document.createElement('span'); span.textContent = String(value); return span.innerHTML;
+        }
         function updateSubList() {
             const list = document.getElementById('subList');
             const defaults = ['/user/queue/orders', '/user/queue/system', '/user/queue/driver-location'];
@@ -1134,7 +1144,7 @@
 
             list.innerHTML = allDests.map(dest => {
                 const isActive = !!subscriptions[dest];
-                return `<li>${dest} <span class="sub-status ${isActive ? 'sub-active' : 'sub-inactive'}">${isActive ? 'active' : 'inactive'}</span></li>`;
+                return `<li>${escapeText(dest)} <span class="sub-status ${isActive ? 'sub-active' : 'sub-inactive'}">${isActive ? 'active' : 'inactive'}</span></li>`;
             }).join('');
         }
 

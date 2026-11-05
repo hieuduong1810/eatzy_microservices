@@ -101,41 +101,22 @@ public class UserScoringService {
 
     private void updateRestaurantScore(Long userId, Long restaurantId, int points) {
         if (restaurantId == null || userId == null) return;
-        UserRestaurantScore score = userRestaurantScoreRepository
-                .findByUserIdAndRestaurantId(userId, restaurantId)
-                .orElseGet(() -> {
-                    UserRestaurantScore newScore = new UserRestaurantScore();
-                    newScore.setUserId(userId);
-                    newScore.setRestaurantId(restaurantId);
-                    newScore.setScore(0);
-                    return newScore;
-                });
-        
-        score.setScore(score.getScore() + points);
-        userRestaurantScoreRepository.save(score);
+        userRestaurantScoreRepository.increment(userId, restaurantId, points);
     }
 
     private void updateTypeScores(Long userId, List<Long> typeIds, int points) {
         if (userId == null || typeIds == null || typeIds.isEmpty()) return;
-
-        for (Long typeId : typeIds) {
-            UserTypeScore score = userTypeScoreRepository
-                    .findByUserIdAndRestaurantTypeId(userId, typeId)
-                    .orElseGet(() -> {
-                        UserTypeScore newScore = new UserTypeScore();
-                        newScore.setUserId(userId);
-                        newScore.setRestaurantTypeId(typeId);
-                        newScore.setScore(0);
-                        return newScore;
-                    });
-            
-            score.setScore(score.getScore() + points);
-            userTypeScoreRepository.save(score);
+        for (Long typeId : new java.util.TreeSet<>(typeIds)) {
+            userTypeScoreRepository.increment(userId, typeId, points);
         }
     }
 
     @Transactional(readOnly = true)
     public BatchScoreResponseDTO getBatchScores(BatchScoreRequestDTO request) {
+        if (!InteractionAccess.authority("ROLE_INTERNAL_RESTAURANT")) InteractionAccess.owner(request.getUserId());
+        if ((request.getRestaurantIds() != null && request.getRestaurantIds().size() > 500)
+                || (request.getTypeIds() != null && request.getTypeIds().size() > 100))
+            throw new IllegalArgumentException("Score batch exceeds limit");
         if (request.getUserId() == null) {
             return new BatchScoreResponseDTO(List.of(), List.of());
         }

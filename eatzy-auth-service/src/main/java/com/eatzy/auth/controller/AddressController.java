@@ -1,6 +1,7 @@
 package com.eatzy.auth.controller;
 
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.turkraft.springfilter.boot.Filter;
@@ -37,6 +38,7 @@ public class AddressController {
         this.addressMapper = addressMapper;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/addresses")
     @ApiMessage("Create address")
     public ResponseEntity<ResAddressDTO> createAddress(@RequestBody Address address) throws IdInvalidException {
@@ -44,6 +46,7 @@ public class AddressController {
         return ResponseEntity.status(HttpStatus.CREATED).body(addressMapper.convertToDTO(createdAddress));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/addresses")
     @ApiMessage("Update address")
     public ResponseEntity<ResAddressDTO> updateAddress(@RequestBody Address address) throws IdInvalidException {
@@ -51,6 +54,7 @@ public class AddressController {
         return ResponseEntity.ok(addressMapper.convertToDTO(updatedAddress));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/addresses")
     @ApiMessage("Get all addresses")
     public ResponseEntity<ResultPaginationDTO> getAllAddresses(
@@ -59,6 +63,7 @@ public class AddressController {
         return ResponseEntity.ok(result);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/addresses/{id}")
     @ApiMessage("Get address by id")
     public ResponseEntity<ResAddressDTO> getAddressById(@PathVariable("id") Long id) throws IdInvalidException {
@@ -69,6 +74,7 @@ public class AddressController {
         return ResponseEntity.ok(addressMapper.convertToDTO(address));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/addresses/customer/{customerId}")
     @ApiMessage("Get addresses by customer id")
     public ResponseEntity<List<ResAddressDTO>> getAddressesByCustomerId(@PathVariable("customerId") Long customerId) {
@@ -79,6 +85,7 @@ public class AddressController {
         return ResponseEntity.ok(dtoList);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/addresses/{id}")
     @ApiMessage("Delete address by id")
     public ResponseEntity<Void> deleteAddress(@PathVariable("id") Long id) throws IdInvalidException {

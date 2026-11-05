@@ -1,6 +1,6 @@
 package com.eatzy.interaction.designpattern.event;
 
-import org.springframework.kafka.core.KafkaTemplate;
+import com.eatzy.interaction.kafka.DurableEvents;
 import org.springframework.stereotype.Service;
 
 import com.eatzy.interaction.dto.request.ScoringEventDTO;
@@ -11,9 +11,9 @@ import java.util.Map;
 @Service
 public class KafkaProducerService {
 
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final DurableEvents kafkaTemplate;
 
-    public KafkaProducerService(KafkaTemplate<String, Object> kafkaTemplate) {
+    public KafkaProducerService(DurableEvents kafkaTemplate) {
         this.kafkaTemplate = kafkaTemplate;
     }
 
@@ -23,7 +23,7 @@ public class KafkaProducerService {
         event.put("targetName", targetName);
         event.put("rating", rating);
 
-        kafkaTemplate.send("review_created_topic", event);
+        kafkaTemplate.append("review_created_topic", null, event);
     }
 
 
@@ -34,6 +34,6 @@ public class KafkaProducerService {
         payload.put("restaurantId", event.getRestaurantId());
         payload.put("restaurantTypeIds", event.getRestaurantTypeIds());
         payload.put("rating", rating);
-        kafkaTemplate.send("review_score_topic", payload);
+        kafkaTemplate.append("review_score_topic", null, payload);
     }
 }

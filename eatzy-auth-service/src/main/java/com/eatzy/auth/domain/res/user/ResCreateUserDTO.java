@@ -17,6 +17,7 @@ public class ResCreateUserDTO {
     private Integer age;
     private Instant createdAt;
     private Role role;
+    private String nextAction = "REQUEST_EMAIL_VERIFICATION";
 
     @Getter
     @Setter

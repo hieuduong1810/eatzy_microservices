@@ -25,6 +25,8 @@ public class ResDriverProfileDTO {
     private BigDecimal averageRating;
     private BigDecimal codLimit;
     private Integer completedTrips;
+    private boolean kycEligible;
+    private DriverKycStateDTO kycRevisionState;
 
     // National ID
     @JsonProperty("national_id_front")

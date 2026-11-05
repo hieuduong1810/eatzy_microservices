@@ -1,26 +1,26 @@
 package com.eatzy.restaurant.controller;
 
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
+import com.eatzy.common.annotation.ApiMessage;
+import com.eatzy.common.dto.ResultPaginationDTO;
+import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.restaurant.domain.RestaurantType;
+import com.eatzy.restaurant.dto.request.RestaurantTypeWriteRequest;
+import com.eatzy.restaurant.service.RestaurantTypeService;
 import com.turkraft.springfilter.boot.Filter;
 
 import jakarta.validation.Valid;
-import com.eatzy.restaurant.domain.RestaurantType;
-import com.eatzy.common.dto.ResultPaginationDTO;
-import com.eatzy.restaurant.service.RestaurantTypeService;
-import com.eatzy.common.annotation.ApiMessage;
-import com.eatzy.common.exception.IdInvalidException;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -33,21 +33,20 @@ public class RestaurantTypeController {
 
     @PostMapping("/restaurant-types")
     @ApiMessage("Create new restaurant type")
-    public ResponseEntity<RestaurantType> createRestaurantType(@Valid @RequestBody RestaurantType restaurantType)
+    public ResponseEntity<RestaurantType> createRestaurantType(
+            @Valid @RequestBody RestaurantTypeWriteRequest restaurantType)
             throws IdInvalidException {
-        boolean isRestaurantTypeExist = this.restaurantTypeService.checkRestaurantTypeExists(restaurantType.getSlug());
-        if (isRestaurantTypeExist) {
-            throw new IdInvalidException("Restaurant type already exists with slug: " + restaurantType.getSlug());
-        }
-        RestaurantType createdRestaurantType = restaurantTypeService.createRestaurantType(restaurantType);
+        RestaurantType createdRestaurantType =
+                restaurantTypeService.createRestaurantType(restaurantType);
         return ResponseEntity.ok(createdRestaurantType);
     }
 
     @PutMapping("/restaurant-types")
     @ApiMessage("Update restaurant type")
-    public ResponseEntity<RestaurantType> updateRestaurantType(@RequestBody RestaurantType restaurantType)
-            throws IdInvalidException {
-        RestaurantType updatedRestaurantType = restaurantTypeService.updateRestaurantType(restaurantType);
+    public ResponseEntity<RestaurantType> updateRestaurantType(
+            @RequestBody RestaurantTypeWriteRequest restaurantType) throws IdInvalidException {
+        RestaurantType updatedRestaurantType =
+                restaurantTypeService.updateRestaurantType(restaurantType);
         return ResponseEntity.ok(updatedRestaurantType);
     }
 
@@ -61,7 +60,8 @@ public class RestaurantTypeController {
 
     @DeleteMapping("/restaurant-types/{id}")
     @ApiMessage("Delete restaurant type by id")
-    public ResponseEntity<Void> deleteRestaurantType(@PathVariable("id") Long id) throws IdInvalidException {
+    public ResponseEntity<Void> deleteRestaurantType(@PathVariable("id") Long id)
+            throws IdInvalidException {
         RestaurantType restaurantType = restaurantTypeService.getRestaurantTypeById(id);
         if (restaurantType == null) {
             throw new IdInvalidException("Restaurant type not found with id: " + id);

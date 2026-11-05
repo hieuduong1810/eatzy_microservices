@@ -25,20 +25,26 @@ public class SecurityConfiguration {
     private String jwkSetUri;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, org.springframework.core.env.Environment environment) throws Exception {
+        http.addFilterAfter(new com.eatzy.common.security.CurrentAccountAuthenticationFilter(environment),
+                org.springframework.security.web.access.intercept.AuthorizationFilter.class);
         http
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        // Internal/Public endpoints
+                        .requestMatchers("/api/v1/internal/payment/**", "/api/v1/payment/internal/**").hasAuthority("ROLE_INTERNAL_ORDER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/payment/vnpay/callback").permitAll()
+                        .requestMatchers("/api/v1/payment/initiate", "/api/v1/payment/refund", "/api/v1/payment/cod/delivery",
+                                "/api/v1/wallet-transactions/deposit", "/api/v1/wallet-transactions/withdraw").denyAll()
+                        // Read-only quotes are not financial commands.
                         .requestMatchers(HttpMethod.POST, "/api/v1/payment/calculate-discount").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/payment/wallets/validate-balance").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/payment/calculate-commissions").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/payment/refund").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/payment/cod/delivery").permitAll()
                         .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                         .permitAll()
                         // Secured endpoints
-                        .requestMatchers("/actuator/**").permitAll().anyRequest().authenticated())
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN").anyRequest().authenticated())
+                .addFilterBefore(new com.eatzy.common.security.InternalServiceAuthenticationFilter(environment),
+                        org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder())
@@ -62,14 +68,9 @@ public class SecurityConfiguration {
     @Bean
     public JwtDecoder jwtDecoder() {
         NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
-        return token -> {
-            try {
-                return jwtDecoder.decode(token);
-            } catch (Exception e) {
-                System.out.println(">>>JWT error: " + e.getMessage());
-                throw e;
-            }
-        };
+        jwtDecoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+                org.springframework.security.oauth2.jwt.JwtValidators.createDefault(),
+                new com.eatzy.common.security.AccessTokenValidator()));
+        return jwtDecoder;
     }
 }
-

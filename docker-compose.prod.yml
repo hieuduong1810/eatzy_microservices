@@ -1,4 +1,6 @@
 x-env-mapping: &env-mapping
+  EATZY_PRODUCTION_GUARD: 'true'
+  OTP_DELIVERY_KEY: ${OTP_DELIVERY_KEY:?Set a persistent Base64-encoded 32-byte OTP delivery key}
   EUREKA_URL: http://eatzy-discovery-server:8761/eureka/
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eatzy-discovery-server:8761/eureka/
   DB_HOST: ${DB_HOST}
@@ -24,7 +26,10 @@ services:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
     ports:
-      - "2181:2181"
+      - "127.0.0.1:2181:2181"
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data
+      - zookeeper-log:/var/lib/zookeeper/log
 
   kafka:
     image: confluentinc/cp-kafka:7.4.0
@@ -40,7 +45,9 @@ services:
       zookeeper:
         condition: service_started
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -49,6 +56,7 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: DOCKER:PLAINTEXT,HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_RETENTION_HOURS: ${KAFKA_LOG_RETENTION_HOURS:-168}
 
 
 
@@ -56,14 +64,14 @@ services:
   # ============ CORE SERVICES ===============
   # ==========================================
   eatzy-discovery-server:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-discovery-server:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-discovery-server:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-discovery-server/Dockerfile
     container_name: eatzy-discovery-server
     restart: always
     ports:
-      - "8761:8761"
+      - "127.0.0.1:8761:8761"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:8761/actuator/health"]
       interval: 10s
@@ -72,7 +80,7 @@ services:
       start_period: 240s
 
   eatzy-config-server:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-config-server:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-config-server:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-config-server/Dockerfile
@@ -85,7 +93,7 @@ services:
       retries: 12
       start_period: 120s
     ports:
-      - "8888:8888"
+      - "127.0.0.1:8888:8888"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -98,7 +106,7 @@ services:
   # ============ BUSINESS SERVICES ===========
   # ==========================================
   eatzy-api-gateway:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-api-gateway:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-api-gateway:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-api-gateway/Dockerfile
@@ -114,17 +122,25 @@ services:
     env_file:
       - .env
     environment:
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004}
       <<: *env-mapping
 
   eatzy-auth-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-auth-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-auth-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-auth-service/Dockerfile
     container_name: eatzy-auth-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -135,24 +151,38 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_AUTH_TOKEN:-}
+      EATZY_ORDER_SERVICE_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_PAYMENT_SERVICE_TOKEN: ${INTERNAL_PAYMENT_TOKEN:-}
+      EATZY_RESTAURANT_SERVICE_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
+      EATZY_COMMUNICATION_SERVICE_TOKEN: ${INTERNAL_COMMUNICATION_TOKEN:-}
+      EATZY_CART_SERVICE_TOKEN: ${INTERNAL_CART_TOKEN:-}
+      EATZY_INTERACTION_SERVICE_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
       <<: *env-mapping
     volumes:
       - type: bind
-        source: ${JWT_KEYSTORE_FILE:-./eatzy.jks}
+        source: ${JWT_KEYSTORE_FILE:?Set a dedicated production signing keystore outside source control}
         target: /app/eatzy.jks
         read_only: true
         bind:
           create_host_path: false
 
   eatzy-restaurant-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-restaurant-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-restaurant-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-restaurant-service/Dockerfile
     container_name: eatzy-restaurant-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8082/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -163,17 +193,28 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
+      EATZY_ORDER_SERVICE_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_CART_SERVICE_TOKEN: ${INTERNAL_CART_TOKEN:-}
+      EATZY_INTERACTION_SERVICE_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
       <<: *env-mapping
 
   eatzy-order-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-order-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-order-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-order-service/Dockerfile
     container_name: eatzy-order-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8083/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -184,17 +225,29 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_PAYMENT_SERVICE_TOKEN: ${INTERNAL_PAYMENT_TOKEN:-}
+      EATZY_COMMUNICATION_SERVICE_TOKEN: ${INTERNAL_COMMUNICATION_TOKEN:-}
+      EATZY_RESTAURANT_SERVICE_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
+      EATZY_INTERACTION_SERVICE_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
       <<: *env-mapping
 
   eatzy-communication-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-communication-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-communication-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-communication-service/Dockerfile
     container_name: eatzy-communication-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8084/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -205,17 +258,26 @@ services:
     env_file:
       - .env
     environment:
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004}
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_COMMUNICATION_TOKEN:-}
       <<: *env-mapping
 
   eatzy-cart-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-cart-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-cart-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-cart-service/Dockerfile
     container_name: eatzy-cart-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8085/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8085:8085"
+      - "127.0.0.1:8085:8085"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -224,17 +286,25 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_CART_TOKEN:-}
       <<: *env-mapping
 
   eatzy-payment-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-payment-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-payment-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-payment-service/Dockerfile
     container_name: eatzy-payment-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8086/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -243,17 +313,28 @@ services:
     env_file:
       - .env
     environment:
+      VNPAY_RETURNURL: ${VNPAY_RETURN_URL:-}
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_PAYMENT_TOKEN:-}
+      EATZY_ORDER_SERVICE_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_PAYMENT_TREASURY_USER_ID: ${PAYMENT_TREASURY_USER_ID:-}
       <<: *env-mapping
 
   eatzy-interaction-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-interaction-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-interaction-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-interaction-service/Dockerfile
     container_name: eatzy-interaction-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8087/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8087:8087"
+      - "127.0.0.1:8087:8087"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -264,17 +345,26 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
+      EATZY_RESTAURANT_SERVICE_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
       <<: *env-mapping
 
   eatzy-system-config-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-system-config-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-system-config-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-system-config-service/Dockerfile
     container_name: eatzy-system-config-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8088/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8088:8088"
+      - "127.0.0.1:8088:8088"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -286,14 +376,21 @@ services:
       <<: *env-mapping
 
   eatzy-ai-service:
-    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-ai-service:latest
+    image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-ai-service:${EATZY_RELEASE_TAG:?Set an exact release tag from release-manifest.json}
     build:
       context: .
       dockerfile: eatzy-ai-service/Dockerfile
     container_name: eatzy-ai-service
     restart: always
+    stop_grace_period: 25s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8089/api/v1/ai/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     ports:
-      - "8089:8089"
+      - "127.0.0.1:8089:8089"
     depends_on:
       eatzy-discovery-server:
         condition: service_healthy
@@ -433,3 +530,15 @@ services:
 #   grafana-storage:
 #   elasticsearch-data:
 #   zipkin-data:
+
+# External volumes must be adopted from the existing broker before rollout; never initialize empty replacement storage implicitly.
+volumes:
+  kafka-data:
+    external: true
+    name: ${KAFKA_DATA_VOLUME:?Set the pre-adopted Kafka data volume}
+  zookeeper-data:
+    external: true
+    name: ${ZOOKEEPER_DATA_VOLUME:?Set the pre-adopted ZooKeeper data volume}
+  zookeeper-log:
+    external: true
+    name: ${ZOOKEEPER_LOG_VOLUME:?Set the pre-adopted ZooKeeper log volume}

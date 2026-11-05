@@ -27,9 +27,12 @@ import lombok.Setter;
 public class EmailVerificationController {
 
     private final EmailVerificationService emailVerificationService;
+    private final com.eatzy.auth.service.AuthAdmissionService admission;
 
-    public EmailVerificationController(EmailVerificationService emailVerificationService) {
+    public EmailVerificationController(EmailVerificationService emailVerificationService,
+            com.eatzy.auth.service.AuthAdmissionService admission) {
         this.emailVerificationService = emailVerificationService;
+        this.admission=admission;
     }
 
     @PostMapping("/verify-otp")
@@ -41,6 +44,7 @@ public class EmailVerificationController {
             @Valid @RequestBody VerifyOtpRequest request)
             throws IdInvalidException {
 
+        admission.requireIdentity(com.eatzy.auth.service.AuthAdmissionService.Action.VERIFY,request.getEmail());
         User user = emailVerificationService.verifyEmail(request.getEmail(), request.getOtpCode());
 
         VerificationResponse response = new VerificationResponse();
@@ -60,9 +64,10 @@ public class EmailVerificationController {
     public ResponseEntity<String> resendVerification(@Valid @RequestBody ResendRequest request)
             throws IdInvalidException {
 
+        admission.requireIdentity(com.eatzy.auth.service.AuthAdmissionService.Action.RESEND,request.getEmail());
         emailVerificationService.resendVerificationEmail(request.getEmail());
 
-        return ResponseEntity.ok("Email xác thực với mã OTP mới đã được gửi. Vui lòng kiểm tra hộp thư của bạn.");
+        return ResponseEntity.ok("Yêu cầu gửi mã OTP đã được tiếp nhận. Vui lòng kiểm tra hộp thư của bạn.");
     }
 
     @GetMapping("/check")
@@ -71,6 +76,7 @@ public class EmailVerificationController {
     public ResponseEntity<CheckResponse> checkVerification(
             @RequestParam(name = "email", required = false) String email) {
 
+        if(email!=null && !email.isBlank()) admission.requireIdentity(com.eatzy.auth.service.AuthAdmissionService.Action.CHECK,email);
         boolean isVerified = emailVerificationService.isEmailVerified(email);
 
         CheckResponse response = new CheckResponse();
@@ -89,6 +95,7 @@ public class EmailVerificationController {
         private String email;
 
         @NotBlank(message = "Mã OTP không được để trống")
+        @jakarta.validation.constraints.Pattern(regexp = "[0-9]{6}")
         private String otpCode;
     }
 

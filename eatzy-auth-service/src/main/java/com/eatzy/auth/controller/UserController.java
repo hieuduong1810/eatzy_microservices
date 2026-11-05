@@ -5,6 +5,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import com.eatzy.auth.domain.User;
 import com.eatzy.auth.domain.res.user.ResUpdateUserDTO;
@@ -29,6 +30,7 @@ public class UserController {
         this.userMapper = userMapper;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     @ApiMessage("Get all users")
     public ResponseEntity<ResultPaginationDTO> getAllUsers(
@@ -36,7 +38,8 @@ public class UserController {
         return ResponseEntity.ok(this.userService.getAllUsers(spec, pageable));
     }
 
-    @GetMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authAccess.self(#id) or hasAnyRole('INTERNAL_ORDER', 'INTERNAL_PAYMENT', 'INTERNAL_RESTAURANT', 'INTERNAL_COMMUNICATION', 'INTERNAL_INTERACTION', 'INTERNAL_CART')")
+    @GetMapping({"/{id}", "/internal/{id}"})
     @ApiMessage("Get user by id")
     public ResponseEntity<ResUserDTO> getUserById(@PathVariable("id") Long id) throws IdInvalidException {
         User user = this.userService.getUserById(id);
@@ -46,7 +49,8 @@ public class UserController {
         return ResponseEntity.ok(this.userMapper.convertToResUserDTO(user));
     }
 
-    @GetMapping("/email/{email}")
+    @PreAuthorize("hasRole('ADMIN') or @authAccess.selfEmail(#email) or hasAnyRole('INTERNAL_ORDER', 'INTERNAL_PAYMENT', 'INTERNAL_RESTAURANT', 'INTERNAL_COMMUNICATION', 'INTERNAL_CART', 'INTERNAL_INTERACTION')")
+    @GetMapping({"/email/{email}", "/internal/email/{email}"})
     @ApiMessage("Get user by email")
     public ResponseEntity<ResUserDTO> getUserByEmail(@PathVariable("email") String email) throws IdInvalidException {
         User user = this.userService.handleGetUserByUsername(email);
@@ -56,9 +60,10 @@ public class UserController {
         return ResponseEntity.ok(this.userMapper.convertToResUserDTO(user));
     }
 
+    @PreAuthorize("hasRole('ADMIN') or @authAccess.self(#user.id)")
     @PutMapping
     @ApiMessage("Update user")
-    public ResponseEntity<ResUpdateUserDTO> updateUser(@Valid @RequestBody User user) throws IdInvalidException {
+    public ResponseEntity<ResUpdateUserDTO> updateUser(@RequestBody User user) throws IdInvalidException {
         User existingUser = this.userService.getUserById(user.getId());
         if (existingUser == null) {
             throw new IdInvalidException("User id không tồn tại");
@@ -67,6 +72,7 @@ public class UserController {
         return ResponseEntity.ok(this.userMapper.convertToResUpdateUserDTO(updatedUser));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     @ApiMessage("Delete user")
     public ResponseEntity<Void> deleteUser(@PathVariable("id") Long id) throws IdInvalidException {
@@ -79,6 +85,7 @@ public class UserController {
     }
 
     // This endpoint triggers the Observer Pattern -> Kafka event
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}/active")
     @ApiMessage("Update user active status")
     public ResponseEntity<ResUserDTO> updateUserStatus(
@@ -92,7 +99,8 @@ public class UserController {
         return ResponseEntity.ok(this.userMapper.convertToResUserDTO(updatedUser));
     }
 
-    @GetMapping("/role/{roleName}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INTERNAL_PAYMENT', 'INTERNAL_ORDER')")
+    @GetMapping({"/role/{roleName}", "/internal/role/{roleName}"})
     @ApiMessage("Get first user by role name")
     public ResponseEntity<ResUserDTO> getUserByRoleName(@PathVariable("roleName") String roleName) throws IdInvalidException {
         User user = this.userService.getUserByRoleName(roleName);

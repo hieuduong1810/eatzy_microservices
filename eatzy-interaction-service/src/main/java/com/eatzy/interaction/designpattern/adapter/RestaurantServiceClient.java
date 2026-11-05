@@ -8,6 +8,8 @@ import java.util.Map;
 
 @FeignClient(name = "eatzy-restaurant-service")
 public interface RestaurantServiceClient {
+    @org.springframework.web.bind.annotation.PostMapping("/api/v1/internal/restaurants/display")
+    java.util.List<com.eatzy.common.dto.RestaurantDisplay> getRestaurantDisplay(@org.springframework.web.bind.annotation.RequestBody java.util.List<Long> ids);
 
     @GetMapping("/api/v1/restaurants/{id}")
     Map<String, Object> getRestaurantById(@PathVariable("id") Long id);

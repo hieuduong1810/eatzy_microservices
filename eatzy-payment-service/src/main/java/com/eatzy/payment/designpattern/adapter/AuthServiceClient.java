@@ -9,15 +9,15 @@ import java.util.Map;
 @FeignClient(name = "eatzy-auth-service")
 public interface AuthServiceClient {
     
-    @GetMapping("/api/v1/users/{id}")
+    @GetMapping("/api/v1/users/internal/{id}")
     Map<String, Object> getUserById(@PathVariable("id") Long id);
 
-    @GetMapping("/api/v1/users/email/{email}")
+    @GetMapping("/api/v1/users/internal/email/{email}")
     Map<String, Object> getUserByEmail(@PathVariable("email") String email);
     
-    @GetMapping("/api/v1/driver-profiles/user/{userId}")
+    @GetMapping("/api/v1/driver-profiles/internal/user/{userId}")
     Map<String, Object> getDriverProfileByUserId(@PathVariable("userId") Long userId);
 
-    @GetMapping("/api/v1/users/role/{roleName}")
+    @GetMapping("/api/v1/users/internal/role/{roleName}")
     Map<String, Object> getUserByRoleName(@PathVariable("roleName") String roleName);
 }

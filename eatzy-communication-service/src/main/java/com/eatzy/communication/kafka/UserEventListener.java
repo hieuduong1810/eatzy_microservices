@@ -60,6 +60,7 @@ public class UserEventListener {
             }
         } catch (Exception e) {
             log.error("Error processing user event: {}", e.getMessage(), e);
+            throw new IllegalStateException("Notification processing must be retried",e);
         }
     }
 }

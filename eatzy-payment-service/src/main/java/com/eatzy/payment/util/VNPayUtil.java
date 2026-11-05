@@ -9,11 +9,11 @@ public class VNPayUtil {
 
     public static String hmacSHA512(final String key, final String data) {
         try {
-            if (key == null || data == null) {
-                throw new NullPointerException();
+            if (key == null || key.isBlank() || data == null) {
+                throw new IllegalArgumentException("A non-empty signing key and payload are required");
             }
             final Mac hmac512 = Mac.getInstance("HmacSHA512");
-            byte[] hmacKeyBytes = key.getBytes();
+            byte[] hmacKeyBytes = key.getBytes(StandardCharsets.UTF_8);
             final SecretKeySpec secretKey = new SecretKeySpec(hmacKeyBytes, "HmacSHA512");
             hmac512.init(secretKey);
             byte[] dataBytes = data.getBytes(StandardCharsets.UTF_8);
@@ -24,7 +24,7 @@ public class VNPayUtil {
             }
             return sb.toString();
         } catch (Exception ex) {
-            return "";
+            throw new IllegalStateException("Cannot sign VNPAY payload", ex);
         }
     }
 

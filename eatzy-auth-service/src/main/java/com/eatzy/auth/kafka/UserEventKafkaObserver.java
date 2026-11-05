@@ -24,9 +24,9 @@ public class UserEventKafkaObserver {
     }
 
     /**
-     * Handle the event only after the database transaction commits successfully.
+     * Handle the event before commit so the event row and user change commit atomically.
      */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     public void onUserStatusChanged(UserStatusLocalEvent localEvent) {
         log.info("Observer observed user status change for user ID: {}", localEvent.getUserId());
         
@@ -36,6 +36,7 @@ public class UserEventKafkaObserver {
             localEvent.getRole(),
             localEvent.getIsActive()
         );
+        kafkaEvent.setEmail(localEvent.getEmail());
         
         // Publish via Kafka
         authMessagePublisher.publishUserStatusChangedEvent(kafkaEvent);

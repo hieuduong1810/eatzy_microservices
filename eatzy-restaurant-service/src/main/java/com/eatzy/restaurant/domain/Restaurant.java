@@ -9,7 +9,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 @Entity
-@Table(name = "restaurants")
+@Table(name = "restaurants", indexes = @Index(name="idx_restaurant_status_location",columnList="status,latitude,longitude"))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -85,6 +85,7 @@ public class Restaurant {
     // thuoc domain Order/Cart/Voucher -> se giao tiep qua REST API khi co Order Service
 
     @ManyToMany
+    @org.hibernate.annotations.BatchSize(size=100)
     @JsonIgnoreProperties("restaurants")
     @JoinTable(name = "restaurant_restaurant_type", joinColumns = @JoinColumn(name = "restaurant_id"), inverseJoinColumns = @JoinColumn(name = "restaurant_type_id"))
     private List<RestaurantType> restaurantTypes;

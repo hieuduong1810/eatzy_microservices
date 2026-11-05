@@ -25,6 +25,7 @@ public class ReqReviewCreateDTO {
     @Max(value = 5, message = "Rating must be between 1 and 5")
     private Integer rating;
 
+    @jakarta.validation.constraints.Size(max=4000)
     private String comment;
     private String reply;
 

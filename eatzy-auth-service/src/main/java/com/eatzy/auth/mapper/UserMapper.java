@@ -33,6 +33,7 @@ public class UserMapper {
     public ResUserDTO convertToResUserDTO(User user) {
         if (user == null) return null;
         ResUserDTO resUserDTO = new ResUserDTO();
+        resUserDTO.setIsActive(user.getIsActive());
         ResUserDTO.Role role = new ResUserDTO.Role();
         resUserDTO.setId(user.getId());
         resUserDTO.setName(user.getName());
@@ -46,6 +47,7 @@ public class UserMapper {
         if (user.getRole() != null) {
             role.setId(user.getRole().getId());
             role.setName(user.getRole().getName());
+            role.setActive(user.getRole().isActive());
             resUserDTO.setRole(role);
         }
         return resUserDTO;

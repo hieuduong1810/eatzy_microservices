@@ -15,8 +15,8 @@ spring:
     driver-class-name: org.mariadb.jdbc.Driver
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: ${SHOW_SQL:false}
   # Mail
   mail:
     host: smtp.gmail.com
@@ -38,15 +38,21 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+      connect-timeout: ${AUTH_REDIS_CONNECT_TIMEOUT:1s}
+      timeout: ${AUTH_REDIS_COMMAND_TIMEOUT:1s}
     web:
       pageable:
         one-indexed-parameters: true
 
 # JWT
+eatzy:
+  auth:
+    otp-delivery-key: ${OTP_DELIVERY_KEY:}
+
 foodDelivery:
   jwt:
     keystore-path: ${JWT_KEYSTORE_PATH:classpath:eatzy.jks}
     keystore-password: ${JWT_KEYSTORE_PASSWORD:123456}
     key-alias: eatzy
-    access-token-validity-in-seconds: ${JWT_ACCESS_TOKEN_VALIDITY:8640000}
+    access-token-validity-in-seconds: ${JWT_ACCESS_TOKEN_VALIDITY:900}
     refresh-token-validity-in-seconds: ${JWT_REFRESH_TOKEN_VALIDITY:8640000}

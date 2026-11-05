@@ -1,37 +1,30 @@
 package com.eatzy.order.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
-import com.eatzy.common.event.OrderCreatedEvent;
 import com.eatzy.common.event.OrderStatusChangedEvent;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.service.MapboxService;
+import com.eatzy.common.service.RedisGeoService;
 import com.eatzy.order.designpattern.adapter.AuthServiceClient;
 import com.eatzy.order.designpattern.adapter.PaymentServiceClient;
-import com.eatzy.order.designpattern.adapter.PaymentServiceClient.CalculateDiscountReq;
 import com.eatzy.order.designpattern.adapter.RestaurantServiceClient;
 import com.eatzy.order.designpattern.adapter.SystemConfigServiceClient;
 import com.eatzy.order.designpattern.facade.OrderCreationFacade;
-
-import com.eatzy.common.service.MapboxService;
-import com.eatzy.common.service.RedisGeoService;
-import com.eatzy.order.designpattern.state.OrderStateMachine;
-import com.eatzy.order.designpattern.state.OrderStatus;
 import com.eatzy.order.designpattern.template.DefaultDeliveryFeeCalculator;
 import com.eatzy.order.domain.Order;
-import com.eatzy.order.domain.OrderItem;
-import com.eatzy.order.domain.OrderItemOption;
 import com.eatzy.order.dto.request.ReqOrderDTO;
 import com.eatzy.order.dto.response.ResDeliveryFeeDTO;
 import com.eatzy.order.dto.response.ResOrderDTO;
 import com.eatzy.order.kafka.OrderEventProducer;
 import com.eatzy.order.mapper.OrderMapper;
 import com.eatzy.order.repository.OrderRepository;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.geo.GeoResult;
 import org.springframework.data.geo.GeoResults;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.redis.connection.RedisGeoCommands.GeoLocation;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,17 +33,20 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
- * Core Order Service - Uses:
- * - State Pattern for status transitions
- * - Strategy Pattern for delivery fee calculation
- * - Observer/Pub-Sub for publishing Kafka events
- * - Adapter Pattern for calling external services
+ * Core Order Service - Uses: - State Pattern for status transitions - Strategy Pattern for delivery
+ * fee calculation - Observer/Pub-Sub for publishing Kafka events - Adapter Pattern for calling
+ * external services
  */
 @Service
 public class OrderService {
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private OrderFulfillmentCommands fulfillment;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private OrderReadBatchReader readBatches;
 
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
@@ -69,7 +65,17 @@ public class OrderService {
     private final OrderEarningsSummaryService orderEarningsSummaryService;
     private final OrderCreationFacade orderCreationFacade;
 
-    public OrderService(OrderRepository orderRepository,
+    @org.springframework.beans.factory.annotation.Autowired private OrderSagaService saga;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private OrderSnapshotReader snapshotReader;
+
+    @org.springframework.beans.factory.annotation.Autowired private OrderReportReader reportReader;
+
+    @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
+
+    public OrderService(
+            OrderRepository orderRepository,
             OrderMapper orderMapper,
             OrderEventProducer orderEventProducer,
             DefaultDeliveryFeeCalculator deliveryFeeCalculator,
@@ -106,112 +112,74 @@ public class OrderService {
     }
 
     public ResOrderDTO getOrderDTOById(Long id) {
-        Order order = getOrderById(id);
-        return order != null ? orderMapper.toResOrderDTO(order) : null;
+        return orderMapper.toBatchDTOs(readBatches.detail(id)).stream().findFirst().orElse(null);
     }
 
-    public ResultPaginationDTO getAllOrdersDTO(Specification<Order> spec, Pageable pageable) {
-        Page<Order> page = orderRepository.findAll(spec, pageable);
-        return buildPaginationResult(page, pageable);
-    }
-
-    public ResultPaginationDTO getOrdersDTOByRestaurantIdWithSpec(Long restaurantId, Specification<Order> spec,
-            Pageable pageable) {
-        Specification<Order> baseSpec = (root, query, cb) -> cb.equal(root.get("restaurantId"), restaurantId);
-        Specification<Order> combinedSpec = spec != null ? baseSpec.and(spec) : baseSpec;
-        Page<Order> page = orderRepository.findAll(combinedSpec, pageable);
-        return buildPaginationResult(page, pageable);
-    }
-
-    public ResultPaginationDTO getOrdersDTOByCustomerIdWithSpec(Long customerId, Specification<Order> spec,
-            Pageable pageable) {
-        Specification<Order> baseSpec = (root, query, cb) -> cb.equal(root.get("customerId"), customerId);
-        Specification<Order> combinedSpec = spec != null ? baseSpec.and(spec) : baseSpec;
-        Page<Order> page = orderRepository.findAll(combinedSpec, pageable);
-
-        // Map to DTO then enrich driver location from Redis for each order that has a driver
-        ResultPaginationDTO result = new ResultPaginationDTO();
-        ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(pageable.getPageNumber() + 1);
-        meta.setPageSize(pageable.getPageSize());
-        meta.setTotal(page.getTotalElements());
-        meta.setPages(page.getTotalPages());
+    private ResultPaginationDTO readPage(Specification<Order> scope, Pageable pageable) {
+        var page = readBatches.page(scope, pageable);
+        var result = new ResultPaginationDTO();
+        var meta = new ResultPaginationDTO.Meta();
+        meta.setPage(page.pageable().getPageNumber() + 1);
+        meta.setPageSize(page.pageable().getPageSize());
+        meta.setTotal(page.total());
+        meta.setPages(page.pages());
         result.setMeta(meta);
-
-        List<ResOrderDTO> orders = page.getContent().stream()
-                .map(orderMapper::toResOrderDTO)
-                .peek(dto -> {
-                    if (dto.getDriver() != null && dto.getDriver().getId() > 0) {
-                        try {
-                            org.springframework.data.geo.Point point =
-                                    redisGeoService.getDriverLocation(dto.getDriver().getId());
-                            if (point != null) {
-                                dto.getDriver().setLatitude(point.getY()); // Y = latitude
-                                dto.getDriver().setLongitude(point.getX()); // X = longitude
-                            }
-                        } catch (Exception e) {
-                            log.warn("Could not fetch Redis location for driver {}: {}",
-                                    dto.getDriver().getId(), e.getMessage());
-                        }
-                    }
-                })
-                .collect(Collectors.toList());
-
-        result.setResult(orders);
+        result.setResult(orderMapper.toBatchDTOs(page.batch()));
         return result;
     }
 
-    public ResultPaginationDTO getOrdersDTOByDriverIdWithSpec(Long driverId, Specification<Order> spec,
-            Pageable pageable) {
-        Specification<Order> baseSpec = (root, query, cb) -> cb.equal(root.get("driverId"), driverId);
-        Specification<Order> combinedSpec = spec != null ? baseSpec.and(spec) : baseSpec;
-        Page<Order> page = orderRepository.findAll(combinedSpec, pageable);
-        return buildPaginationResult(page, pageable);
+    private Specification<Order> scope(String field, Long id, Specification<Order> filter) {
+        Specification<Order> ownership = (root, query, cb) -> cb.equal(root.get(field), id);
+        return filter == null ? ownership : ownership.and(filter);
     }
 
-    public List<ResOrderDTO> getOrdersDTOByRestaurantId(Long restaurantId) {
-        return orderRepository.findByRestaurantIdOrderByCreatedAtDesc(restaurantId).stream()
-                .map(orderMapper::toResOrderDTO).collect(Collectors.toList());
+    public ResultPaginationDTO getAllOrdersDTO(Specification<Order> spec, Pageable p) {
+        return readPage(spec, p);
     }
 
-    /**
-     * Lấy orders theo restaurantId và khoảng thời gian (dùng cho restaurant
-     * report).
-     */
-    public List<ResOrderDTO> getOrdersDTOByRestaurantIdAndDateRange(Long restaurantId, Instant startDate,
-            Instant endDate) {
-        if (startDate == null || endDate == null) {
-            return orderRepository.findByRestaurantIdOrderByCreatedAtDesc(restaurantId).stream()
-                    .map(orderMapper::toResOrderDTO).collect(Collectors.toList());
-        }
-        return orderRepository
-                .findByRestaurantIdAndCreatedAtBetweenOrderByCreatedAtDesc(restaurantId, startDate, endDate)
-                .stream().map(orderMapper::toResOrderDTO).collect(Collectors.toList());
+    public ResultPaginationDTO getOrdersDTOByRestaurantIdWithSpec(
+            Long id, Specification<Order> filter, Pageable p) {
+        return readPage(scope("restaurantId", id, filter), p);
     }
 
-    public List<ResOrderDTO> getOrdersDTOByCustomerId(Long customerId) {
-        return orderRepository.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()
-                .map(orderMapper::toResOrderDTO).collect(Collectors.toList());
+    public ResultPaginationDTO getOrdersDTOByCustomerIdWithSpec(
+            Long id, Specification<Order> filter, Pageable p) {
+        return readPage(scope("customerId", id, filter), p);
     }
 
-    public List<ResOrderDTO> getOrdersDTOByDriverId(Long driverId) {
-        return orderRepository.findByDriverIdOrderByCreatedAtDesc(driverId).stream()
-                .map(orderMapper::toResOrderDTO).collect(Collectors.toList());
+    public ResultPaginationDTO getOrdersDTOByDriverIdWithSpec(
+            Long id, Specification<Order> filter, Pageable p) {
+        return readPage(scope("driverId", id, filter), p);
     }
 
-    public ResOrderDTO getActiveOrderDTOByDriverId(Long driverId) {
-        Order order = orderRepository.findFirstByDriverIdAndOrderStatusIn(driverId,
-                Arrays.asList("DRIVER_ASSIGNED", "READY", "PICKED_UP", "ARRIVED"));
-        return order != null ? orderMapper.toResOrderDTO(order) : null;
+    public List<ResOrderDTO> getOrdersDTOByRestaurantId(Long id) {
+        return orderMapper.toBatchDTOs(readBatches.list(scope("restaurantId", id, null)));
     }
 
-    public List<ResOrderDTO> getOrdersDTOByRestaurantIdAndStatus(Long restaurantId, String status) {
-        return orderRepository.findByRestaurantIdAndOrderStatus(restaurantId, status).stream()
-                .map(orderMapper::toResOrderDTO).collect(Collectors.toList());
+    public List<ResOrderDTO> getOrdersDTOByCustomerId(Long id) {
+        return orderMapper.toBatchDTOs(readBatches.list(scope("customerId", id, null)));
     }
 
-    public ResultPaginationDTO getOrdersByCurrentOwnerRestaurant(Specification<Order> spec, Pageable pageable)
-            throws IdInvalidException {
+    public List<ResOrderDTO> getOrdersDTOByDriverId(Long id) {
+        return orderMapper.toBatchDTOs(readBatches.list(scope("driverId", id, null)));
+    }
+
+    public List<ResOrderDTO> getOrdersDTOByRestaurantIdAndDateRange(
+            Long id, Instant start, Instant end) {
+        return reportReader.read(id, start, end);
+    }
+
+    public ResOrderDTO getActiveOrderDTOByDriverId(Long id) {
+        return orderMapper.toBatchDTOs(readBatches.active(id)).stream().findFirst().orElse(null);
+    }
+
+    public List<ResOrderDTO> getOrdersDTOByRestaurantIdAndStatus(Long id, String status) {
+        Specification<Order> state = (root, query, cb) -> cb.equal(root.get("orderStatus"), status);
+        return orderMapper.toBatchDTOs(readBatches.list(scope("restaurantId", id, state)));
+    }
+
+    public ResultPaginationDTO getOrdersByCurrentOwnerRestaurant(
+            Specification<Order> spec, Pageable pageable) throws IdInvalidException {
         Map<String, Object> myRestaurant = restaurantServiceClient.getMyRestaurant();
         if (myRestaurant == null || !myRestaurant.containsKey("id")) {
             throw new IdInvalidException("Owner does not have a restaurant");
@@ -220,7 +188,8 @@ public class OrderService {
         return getOrdersDTOByRestaurantIdWithSpec(restaurantId, spec, pageable);
     }
 
-    public List<ResOrderDTO> getOrdersByCurrentOwnerRestaurantAndStatus(String status) throws IdInvalidException {
+    public List<ResOrderDTO> getOrdersByCurrentOwnerRestaurantAndStatus(String status)
+            throws IdInvalidException {
         Map<String, Object> myRestaurant = restaurantServiceClient.getMyRestaurant();
         if (myRestaurant == null || !myRestaurant.containsKey("id")) {
             throw new IdInvalidException("Owner does not have a restaurant");
@@ -229,8 +198,9 @@ public class OrderService {
         return getOrdersDTOByRestaurantIdAndStatus(restaurantId, status);
     }
 
-    public ResDeliveryFeeDTO getDeliveryFee(Long restaurantId, BigDecimal deliveryLatitude,
-            BigDecimal deliveryLongitude) throws IdInvalidException {
+    public ResDeliveryFeeDTO getDeliveryFee(
+            Long restaurantId, BigDecimal deliveryLatitude, BigDecimal deliveryLongitude)
+            throws IdInvalidException {
         // Get restaurant info via Adapter
         Map<String, Object> restData = restaurantServiceClient.getRestaurantById(restaurantId);
         if (restData == null) {
@@ -240,7 +210,8 @@ public class OrderService {
         BigDecimal restLat = getBigDecimalValue(restData, "latitude");
         BigDecimal restLng = getBigDecimalValue(restData, "longitude");
         if (restLat == null || restLng == null) {
-            throw new IdInvalidException("Restaurant location is required to calculate delivery fee");
+            throw new IdInvalidException(
+                    "Restaurant location is required to calculate delivery fee");
         }
 
         // Fetch configs
@@ -250,19 +221,23 @@ public class OrderService {
         BigDecimal minFee = getSystemConfigValue("DELIVERY_MIN_FEE");
 
         // Get distance via Mapbox
-        BigDecimal distance = mapboxService.getDrivingDistance(restLat, restLng, deliveryLatitude, deliveryLongitude);
+        BigDecimal distance =
+                mapboxService.getDrivingDistance(
+                        restLat, restLng, deliveryLatitude, deliveryLongitude);
 
         if (distance == null) {
             log.warn("Failed to get driving distance from Mapbox, using base fee");
-            return new ResDeliveryFeeDTO(baseFee, null, BigDecimal.ONE, baseFee, baseDistance, perKmFee);
+            return new ResDeliveryFeeDTO(
+                    baseFee, null, BigDecimal.ONE, baseFee, baseDistance, perKmFee);
         }
 
         // Get surge multiplier from dynamic pricing service
         BigDecimal surgeMultiplier = dynamicPricingService.getSurgeMultiplier(restLat, restLng);
 
         // Calculate delivery fee using Template Method
-        BigDecimal deliveryFee = deliveryFeeCalculator.calculate(
-                distance, baseFee, baseDistance, perKmFee, surgeMultiplier, minFee);
+        BigDecimal deliveryFee =
+                deliveryFeeCalculator.calculate(
+                        distance, baseFee, baseDistance, perKmFee, surgeMultiplier, minFee);
 
         ResDeliveryFeeDTO response = new ResDeliveryFeeDTO();
         response.setDeliveryFee(deliveryFee.setScale(2, RoundingMode.HALF_UP));
@@ -277,659 +252,244 @@ public class OrderService {
     // ==================== CREATE ORDER (Facade-like orchestration)
     // ====================
 
-    @Transactional(rollbackFor = Exception.class)
-    public ResOrderDTO createOrderFromReqDTO(ReqOrderDTO reqOrderDTO, String clientIp, String baseUrl)
-            throws IdInvalidException {
+    public ResOrderDTO createOrderFromReqDTO(
+            ReqOrderDTO reqOrderDTO, String clientIp, String baseUrl) throws IdInvalidException {
         return orderCreationFacade.createOrder(reqOrderDTO, clientIp, baseUrl);
+    }
+
+    public ResOrderDTO createOrderFromReqDTO(
+            ReqOrderDTO request, String ip, String baseUrl, String key) throws IdInvalidException {
+        return orderCreationFacade.createOrder(request, ip, baseUrl, key);
     }
 
     // ==================== STATUS TRANSITION METHODS (State Pattern)
     // ====================
 
     /**
-     * Restaurant accepts order → status becomes PREPARING → automatically assign
-     * driver.
-     * Matches eatzy_backend: acceptOrderByRestaurant calls assignDriver after
-     * accepting.
+     * Restaurant accepts order → status becomes PREPARING → automatically assign driver. Matches
+     * eatzy_backend: acceptOrderByRestaurant calls assignDriver after accepting.
      */
-    @Transactional
     public ResOrderDTO acceptOrderByRestaurant(Long orderId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.transition(previousStatus, OrderStatus.PREPARING.name());
-
-        order.setOrderStatus(OrderStatus.PREPARING.name());
-        order.setPreparingAt(Instant.now());
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Đơn hàng đã được chấp nhận và đang được chuẩn bị");
-
-        // Automatically assign driver after restaurant accepts (matches eatzy_backend
-        // logic)
-        try {
-            assignDriver(orderId);
-        } catch (Exception e) {
-            log.warn("Failed to assign driver immediately for order {}: {}", orderId, e.getMessage());
-            // Don't fail the accept — driver will be assigned later by cleanup service
-        }
-
-        return orderMapper.toResOrderDTO(order);
+        requireNoCallerTransaction();
+        fulfillment.accept(orderId);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
     /**
-     * Assign the closest available driver to an order using Redis GEO + SQL
-     * validation + Mapbox.
-     * Matches eatzy_backend 3-step logic:
-     * 1. Find nearby drivers via Redis GEO (fast spatial search)
-     * 2. Query SQL to validate business rules (COD limit, status)
-     * 3. Find closest driver using Mapbox API for real driving distance
-     * 4. Set driver status to UNAVAILABLE
+     * Assign the closest available driver to an order using Redis GEO + SQL validation + Mapbox.
+     * Matches eatzy_backend 3-step logic: 1. Find nearby drivers via Redis GEO (fast spatial
+     * search) 2. Query SQL to validate business rules (COD limit, status) 3. Find closest driver
+     * using Mapbox API for real driving distance 4. Set driver status to UNAVAILABLE
      */
-    @Transactional
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ResOrderDTO assignDriver(Long orderId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        // Get restaurant location for finding nearby drivers
-        Map<String, Object> restData = restaurantServiceClient.getRestaurantById(order.getRestaurantId());
-        if (restData == null)
-            throw new IdInvalidException("Restaurant not found");
-
-        BigDecimal restLat = getBigDecimalValue(restData, "latitude");
-        BigDecimal restLng = getBigDecimalValue(restData, "longitude");
-        if (restLat == null || restLng == null)
-            throw new IdInvalidException("Restaurant location is required");
-
-        // STEP 1: Find nearby drivers via Redis GEO (matches eatzy_backend)
-        BigDecimal searchRadius = getSystemConfigValue("DRIVER_SEARCH_RADIUS_KM");
-        log.info("🔍 Step 1: Searching drivers using Redis GEO within {} km of restaurant", searchRadius);
-
-        GeoResults<GeoLocation<Object>> geoResults = redisGeoService.findNearbyDrivers(
-                restLat, restLng, searchRadius.doubleValue(), 50);
-
-        if (geoResults == null || geoResults.getContent().isEmpty())
-            throw new IdInvalidException("No drivers found within " + searchRadius + " km radius");
-
-        List<Map<String, Object>> nearbyDrivers = convertGeoResultsToDriverList(geoResults);
-        log.info("📍 Found {} drivers in Redis GEO within radius", nearbyDrivers.size());
-
-        // STEP 2: Query SQL to validate business rules (COD limit, status)
-        List<Long> nearbyDriverIds = nearbyDrivers.stream()
-                .map(d -> getLongValue(d, "userId"))
-                .filter(id -> id != null)
-                .collect(Collectors.toList());
-
-        BigDecimal minCodLimit = "COD".equals(order.getPaymentMethod()) ? order.getTotalAmount() : null;
-        if (minCodLimit != null) {
-            log.info("💰 Step 2: Validating COD limit >= {} for {} drivers", minCodLimit, nearbyDriverIds.size());
-        } else {
-            log.info("💳 Step 2: Validating online payment readiness for {} drivers", nearbyDriverIds.size());
-        }
-
-        List<Long> validDriverIds = authServiceClient.validateDriversByIds(nearbyDriverIds, minCodLimit);
-
-        if (validDriverIds.isEmpty())
-            throw new IdInvalidException("No qualified drivers found (failed business rules validation)");
-
-        log.info("✅ {} drivers passed status/COD validation", validDriverIds.size());
-
-        // STEP 2b: Check wallet balance > 0 via payment-service (matches eatzy_backend)
-        try {
-            List<Long> driversWithBalance = paymentServiceClient.validateDriverWalletBalances(validDriverIds);
-            validDriverIds = driversWithBalance;
-            log.info("💰 {} drivers have positive wallet balance", validDriverIds.size());
-        } catch (Exception e) {
-            log.warn("Failed to validate wallet balances, skipping balance check: {}", e.getMessage());
-        }
-
-        if (validDriverIds.isEmpty())
-            throw new IdInvalidException("No qualified drivers found (all drivers have zero wallet balance)");
-
-        // Filter nearbyDrivers to only include validated ones
-        final List<Long> finalValidDriverIds = validDriverIds;
-        List<Map<String, Object>> candidateDrivers = nearbyDrivers.stream()
-                .filter(d -> {
-                    Long id = getLongValue(d, "userId");
-                    return id != null && finalValidDriverIds.contains(id);
-                })
-                .collect(Collectors.toList());
-
-        // STEP 3: Find closest driver using Mapbox API for real driving distance
-        log.info("🚗 Step 3: Calculating real driving distances using Mapbox API");
-        Long closestDriverId = null;
-        BigDecimal shortestDistance = null;
-
-        for (Map<String, Object> driverData : candidateDrivers) {
-            Long driverId = getLongValue(driverData, "userId");
-            BigDecimal driverLat = getBigDecimalValue(driverData, "latitude");
-            BigDecimal driverLng = getBigDecimalValue(driverData, "longitude");
-
-            if (driverId == null || driverLat == null || driverLng == null)
-                continue;
-
-            BigDecimal drivingDistance = mapboxService.getDrivingDistance(
-                    driverLat, driverLng, restLat, restLng);
-
-            if (drivingDistance == null) {
-                log.warn("Failed to get driving distance from Mapbox for driver {}", driverId);
-                continue;
-            }
-
-            if (shortestDistance == null || drivingDistance.compareTo(shortestDistance) < 0) {
-                shortestDistance = drivingDistance;
-                closestDriverId = driverId;
+        Order order = snapshotReader.read(orderId);
+        OrderSagaService.requireActive(order);
+        funded(order);
+        if (!Set.of("PREPARING", "READY").contains(order.getOrderStatus())
+                || order.getDriverId() != null)
+            throw new IdInvalidException("Order is not waiting for a driver");
+        Map<String, Object> restaurant =
+                restaurantServiceClient.getRestaurantById(order.getRestaurantId());
+        BigDecimal lat = getBigDecimalValue(restaurant, "latitude"),
+                lng = getBigDecimalValue(restaurant, "longitude");
+        if (lat == null || lng == null)
+            throw new IdInvalidException("Restaurant location unavailable");
+        var geo =
+                redisGeoService.findNearbyDrivers(
+                        lat,
+                        lng,
+                        getSystemConfigValue("DRIVER_SEARCH_RADIUS_KM").doubleValue(),
+                        10);
+        if (geo == null) throw new IdInvalidException("No nearby driver");
+        var candidates = convertGeoResultsToDriverList(geo);
+        List<Long> rejected = redisRejectionService.getRejectedDriverIds(orderId);
+        List<Long> ids =
+                candidates.stream()
+                        .map(d -> getLongValue(d, "userId"))
+                        .filter(Objects::nonNull)
+                        .filter(id -> !rejected.contains(id))
+                        .toList();
+        ids =
+                authServiceClient.validateDriversByIds(
+                        ids,
+                        "COD".equals(order.getPaymentMethod()) ? order.getTotalAmount() : null);
+        ids =
+                paymentServiceClient.validateDriverWalletBalances(
+                        ids); // availability checks fail closed
+        Long chosen = null;
+        BigDecimal shortest = null;
+        int checked = 0;
+        for (var candidate : candidates) {
+            Long id = getLongValue(candidate, "userId");
+            if (!ids.contains(id)) continue;
+            if (checked++ >= 5) break;
+            BigDecimal distance =
+                    mapboxService.getDrivingDistance(
+                            getBigDecimalValue(candidate, "latitude"),
+                            getBigDecimalValue(candidate, "longitude"),
+                            lat,
+                            lng);
+            if (distance != null && (shortest == null || distance.compareTo(shortest) < 0)) {
+                shortest = distance;
+                chosen = id;
             }
         }
-
-        if (closestDriverId == null) {
-            throw new IdInvalidException("Failed to calculate driving distance to available drivers");
-        }
-
-        log.info("🎯 Assigned driver {} (distance: {} km) to order {}", closestDriverId, shortestDistance, orderId);
-
-        order.setDriverId(closestDriverId);
-        order.setAssignedAt(Instant.now());
-        order = orderRepository.save(order);
-
-        // Update driver status to UNAVAILABLE (also removes from Redis GEO)
-        try {
-            authServiceClient.updateDriverStatus(closestDriverId, "UNAVAILABLE");
-            log.info("🔴 Set driver {} status to UNAVAILABLE after assignment", closestDriverId);
-        } catch (Exception e) {
-            log.error("Failed to update driver {} status to UNAVAILABLE: {}", closestDriverId, e.getMessage());
-        }
-
-        publishStatusChanged(order, order.getOrderStatus(), "Tài xế đã được phân công");
-        return orderMapper.toResOrderDTO(order);
+        if (chosen == null) throw new IdInvalidException("No eligible driver could be reserved");
+        String key = saga.submit(orderId, "RESERVE_DRIVER", chosen, null);
+        saga.run(key);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
     /**
-     * Restaurant rejects order.
-     * Matches eatzy_backend: includes refund logic for already-paid orders
-     * (WALLET/VNPAY).
+     * Restaurant rejects order. Matches eatzy_backend: includes refund logic for already-paid
+     * orders (WALLET/VNPAY).
      */
-    @Transactional
-    public ResOrderDTO rejectOrderByRestaurant(Long orderId, String cancellationReason) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.transition(previousStatus, OrderStatus.REJECTED.name());
-
-        order.setOrderStatus(OrderStatus.REJECTED.name());
-        order.setCancellationReason(cancellationReason);
-
-        // If payment was already made (WALLET or VNPAY), process refund (matches
-        // eatzy_backend)
-        processRefundIfNeeded(order);
-
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Đơn hàng đã bị từ chối bởi nhà hàng");
-        return orderMapper.toResOrderDTO(order);
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public ResOrderDTO rejectOrderByRestaurant(Long orderId, String cancellationReason)
+            throws IdInvalidException {
+        String key = saga.submit(orderId, "CANCEL", null, cancellationReason);
+        saga.run(key);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
     /**
-     * Customer cancels order.
-     * Matches eatzy_backend: includes refund logic for already-paid orders
+     * Customer cancels order. Matches eatzy_backend: includes refund logic for already-paid orders
      * (WALLET/VNPAY).
      */
-    @Transactional
-    public ResOrderDTO cancelOrder(Long orderId, String cancellationReason) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.validateCancellation(previousStatus);
-
-        order.setOrderStatus(OrderStatus.REJECTED.name());
-        order.setCancellationReason(cancellationReason);
-
-        // If payment was already made (WALLET or VNPAY), process refund
-        processRefundIfNeeded(order);
-
-        order = orderRepository.save(order);
-        publishStatusChanged(order, previousStatus, "Đơn hàng đã bị hủy");
-        return orderMapper.toResOrderDTO(order);
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public ResOrderDTO cancelOrder(Long orderId, String cancellationReason)
+            throws IdInvalidException {
+        String key = saga.submit(orderId, "CANCEL_CUSTOMER", null, cancellationReason);
+        saga.run(key);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
-    @Transactional
     public ResOrderDTO markOrderAsReady(Long orderId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.transition(previousStatus, OrderStatus.READY.name());
-
-        order.setOrderStatus(OrderStatus.READY.name());
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Đơn hàng đã sẵn sàng");
-        return orderMapper.toResOrderDTO(order);
+        requireNoCallerTransaction();
+        fulfillment.ready(orderId);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
     /**
-     * Driver accepts order (internal method used by both manual accept and
-     * auto-accept).
-     * Matches eatzy_backend: internalAcceptOrderByDriver
-     * - If COD payment: call processCODPaymentOnDelivery
-     * - Set status to DRIVER_ASSIGNED
-     * - Clear assignedAt
+     * Driver accepts order (internal method used by both manual accept and auto-accept). Matches
+     * eatzy_backend: internalAcceptOrderByDriver - If COD payment: call processCODPaymentOnDelivery
+     * - Set status to DRIVER_ASSIGNED - Clear assignedAt
      */
-    @Transactional
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ResOrderDTO acceptOrderByDriver(Long orderId, Long driverId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        if (order.getDriverId() == null || !order.getDriverId().equals(driverId)) {
-            throw new IdInvalidException("This order is not assigned to driver " + driverId);
-        }
-
-        // If COD payment, process COD payment on delivery (matches eatzy_backend)
-        if ("COD".equals(order.getPaymentMethod())) {
-            try {
-                Map<String, Object> paymentResult = paymentServiceClient.processCODPaymentOnDelivery(
-                        order.getId(), driverId, order.getTotalAmount());
-                if (paymentResult != null && paymentResult.containsKey("success")
-                        && !(Boolean) paymentResult.get("success")) {
-                    throw new IdInvalidException(paymentResult.get("message") != null
-                            ? (String) paymentResult.get("message")
-                            : "COD payment processing failed");
-                }
-            } catch (IdInvalidException e) {
-                throw e;
-            } catch (Exception e) {
-                log.error("Failed to process COD payment for order {}: {}", orderId, e.getMessage());
-                throw new IdInvalidException("Failed to process COD payment: " + e.getMessage());
-            }
-        }
-
-        String previousStatus = order.getOrderStatus();
-
-        // Update status to DRIVER_ASSIGNED and clear assignedAt (matches eatzy_backend)
-        order.setOrderStatus(OrderStatus.DRIVER_ASSIGNED.name());
-        order.setAssignedAt(null); // Clear assignedAt after successful acceptance
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Tài xế đã chấp nhận đơn hàng");
-        return orderMapper.toResOrderDTO(order);
+        String key = saga.submit(orderId, "ACCEPT_DRIVER", driverId, null);
+        saga.run(key);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
     /**
-     * Driver rejects order → find replacement driver.
-     * Matches eatzy_backend: rejectOrderByDriver
-     * 1. Set current driver to AVAILABLE
-     * 2. Save rejection to Redis
-     * 3. Find nearby drivers excluding rejected ones
-     * 4. Use Mapbox to find closest driver
-     * 5. Assign new driver or set driver to null if none found
+     * Driver rejects order → find replacement driver. Matches eatzy_backend: rejectOrderByDriver 1.
+     * Set current driver to AVAILABLE 2. Save rejection to Redis 3. Find nearby drivers excluding
+     * rejected ones 4. Use Mapbox to find closest driver 5. Assign new driver or set driver to null
+     * if none found
      */
-    @Transactional
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ResOrderDTO rejectOrderByDriver(Long orderId, Long driverId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        if (order.getDriverId() == null || !order.getDriverId().equals(driverId)) {
-            throw new IdInvalidException("This order is not assigned to you");
-        }
-
-        // Save rejection to Redis (matches eatzy_backend)
+        String key = saga.submit(orderId, "RELEASE_DRIVER", driverId, null);
+        saga.run(key);
         redisRejectionService.addRejectedDriver(orderId, driverId);
-        log.info("💾 Saved driver {} rejection for order {} to Redis", driverId, orderId);
-
-        // Set the rejecting driver's status back to AVAILABLE (matches eatzy_backend)
-        try {
-            authServiceClient.updateDriverStatus(driverId, "AVAILABLE");
-            log.info("🟢 Set driver {} status to AVAILABLE after rejecting order {}", driverId, orderId);
-        } catch (Exception e) {
-            log.error("Failed to update driver {} profile status to AVAILABLE: {}", driverId, e.getMessage());
-        }
-
-        // Get list of all rejected driver IDs for this order from Redis
-        List<Long> rejectedDriverIds = redisRejectionService.getRejectedDriverIds(orderId);
-
-        // Get restaurant location
-        Map<String, Object> restData = restaurantServiceClient.getRestaurantById(order.getRestaurantId());
-        if (restData == null) {
-            throw new IdInvalidException("Restaurant location is required to find drivers");
-        }
-        BigDecimal restLat = getBigDecimalValue(restData, "latitude");
-        BigDecimal restLng = getBigDecimalValue(restData, "longitude");
-        if (restLat == null || restLng == null) {
-            throw new IdInvalidException("Restaurant location is required to find drivers");
-        }
-
-        // Search radius
-        BigDecimal radiusKm = getSystemConfigValue("DRIVER_SEARCH_RADIUS_KM");
-
-        log.info("🔍 Searching for alternative drivers via Redis GEO (excluding {} rejected drivers)",
-                rejectedDriverIds.size());
-
-        // STEP 1: Find nearby drivers via Redis GEO
-        GeoResults<GeoLocation<Object>> geoResults = redisGeoService.findNearbyDrivers(
-                restLat, restLng, radiusKm.doubleValue(), 100);
-
-        if (geoResults == null || geoResults.getContent().isEmpty()) {
-            log.warn("No alternative drivers found via Redis GEO");
-            order.setDriverId(null);
-            order.setAssignedAt(null);
-            order = orderRepository.save(order);
-            return orderMapper.toResOrderDTO(order);
-        }
-
-        List<Map<String, Object>> nearbyDrivers = convertGeoResultsToDriverList(geoResults);
-
-        // Filter out rejected drivers
-        List<Long> nearbyDriverIds = nearbyDrivers.stream()
-                .map(d -> getLongValue(d, "userId"))
-                .filter(id -> id != null && !rejectedDriverIds.contains(id))
-                .collect(Collectors.toList());
-
-        log.info("📍 Found {} available drivers (after excluding rejected)", nearbyDriverIds.size());
-
-        if (nearbyDriverIds.isEmpty()) {
-            order.setDriverId(null);
-            order.setAssignedAt(null);
-            order = orderRepository.save(order);
-            return orderMapper.toResOrderDTO(order);
-        }
-
-        // STEP 2: Query SQL to validate business rules (COD limit, status)
-        BigDecimal minCodLimit = "COD".equals(order.getPaymentMethod()) ? order.getTotalAmount() : null;
-        List<Long> validDriverIds = authServiceClient.validateDriversByIds(nearbyDriverIds, minCodLimit);
-
-        if (validDriverIds.isEmpty()) {
-            log.warn("No qualified drivers found after SQL validation");
-            order.setDriverId(null);
-            order.setAssignedAt(null);
-            order = orderRepository.save(order);
-            return orderMapper.toResOrderDTO(order);
-        }
-
-        log.info("✅ {} drivers passed SQL validation", validDriverIds.size());
-
-        // STEP 2b: Check wallet balance > 0 via payment-service (matches eatzy_backend)
-        try {
-            List<Long> driversWithBalance = paymentServiceClient.validateDriverWalletBalances(validDriverIds);
-            validDriverIds = driversWithBalance;
-            log.info("💰 {} drivers have positive wallet balance", validDriverIds.size());
-        } catch (Exception e) {
-            log.warn("Failed to validate wallet balances, skipping balance check: {}", e.getMessage());
-        }
-
-        if (validDriverIds.isEmpty()) {
-            log.warn("No qualified drivers found (all drivers have zero wallet balance)");
-            order.setDriverId(null);
-            order.setAssignedAt(null);
-            order = orderRepository.save(order);
-            return orderMapper.toResOrderDTO(order);
-        }
-
-        // Filter nearbyDrivers to only include validated ones
-        final List<Long> finalValidDriverIds = validDriverIds;
-        List<Map<String, Object>> candidateDrivers = nearbyDrivers.stream()
-                .filter(d -> {
-                    Long id = getLongValue(d, "userId");
-                    return id != null && finalValidDriverIds.contains(id);
-                })
-                .collect(Collectors.toList());
-
-        // STEP 3: Find closest driver using Mapbox API (matches eatzy_backend)
-        Long closestDriverId = null;
-        BigDecimal shortestDistance = null;
-
-        for (Map<String, Object> driverData : candidateDrivers) {
-            Long candidateId = getLongValue(driverData, "userId");
-            BigDecimal driverLat = getBigDecimalValue(driverData, "latitude");
-            BigDecimal driverLng = getBigDecimalValue(driverData, "longitude");
-
-            if (candidateId == null || driverLat == null || driverLng == null)
-                continue;
-
-            BigDecimal drivingDistance = mapboxService.getDrivingDistance(
-                    driverLat, driverLng, restLat, restLng);
-
-            if (drivingDistance == null) {
-                log.warn("Failed to get Mapbox distance for driver {}", candidateId);
-                continue;
-            }
-
-            if (shortestDistance == null || drivingDistance.compareTo(shortestDistance) < 0) {
-                shortestDistance = drivingDistance;
-                closestDriverId = candidateId;
-            }
-        }
-
-        if (closestDriverId != null) {
-            // Assign to next driver
-            order.setDriverId(closestDriverId);
-            order.setAssignedAt(Instant.now());
-            log.info("🎯 Reassigned order {} to driver {}", orderId, closestDriverId);
-
-            // Set the new driver's status to UNAVAILABLE (also removes from Redis GEO)
-            try {
-                authServiceClient.updateDriverStatus(closestDriverId, "UNAVAILABLE");
-                log.info("🔴 Set driver {} status to UNAVAILABLE after reassignment", closestDriverId);
-            } catch (Exception e) {
-                log.error("Failed to update driver {} status to UNAVAILABLE: {}", closestDriverId, e.getMessage());
-            }
-        } else {
-            // Failed to calculate distance for all candidates
-            order.setDriverId(null);
-            order.setAssignedAt(null);
-            log.warn("Failed to find closest driver for order {} - Mapbox distance calculation failed", orderId);
-        }
-
-        order = orderRepository.save(order);
-
-        // Notify new driver about order assignment
-        if (order.getDriverId() != null) {
-            publishStatusChanged(order, order.getOrderStatus(), "Tài xế mới đã được phân công");
-        }
-
-        return orderMapper.toResOrderDTO(order);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
-    @Transactional
     public ResOrderDTO markOrderAsPickedUp(Long orderId, Long driverId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        if (order.getDriverId() == null || !order.getDriverId().equals(driverId)) {
-            throw new IdInvalidException("This order is not assigned to you");
-        }
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.transition(previousStatus, OrderStatus.PICKED_UP.name());
-
-        order.setOrderStatus(OrderStatus.PICKED_UP.name());
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Tài xế đã nhận đơn hàng và đang giao");
-        return orderMapper.toResOrderDTO(order);
+        requireNoCallerTransaction();
+        fulfillment.pickUp(orderId, driverId);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
-    @Transactional
     public ResOrderDTO markOrderAsArrived(Long orderId, Long driverId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        if (order.getDriverId() == null || !order.getDriverId().equals(driverId)) {
-            throw new IdInvalidException("This order is not assigned to you");
-        }
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.transition(previousStatus, OrderStatus.ARRIVED.name());
-
-        order.setOrderStatus(OrderStatus.ARRIVED.name());
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Tài xế đã đến nơi giao hàng!");
-        return orderMapper.toResOrderDTO(order);
+        requireNoCallerTransaction();
+        fulfillment.arrive(orderId, driverId);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
-    @Transactional
+    @Transactional(
+            propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ResOrderDTO markOrderAsDelivered(Long orderId, Long driverId) throws IdInvalidException {
-        Order order = getOrderById(orderId);
-        if (order == null)
-            throw new IdInvalidException("Order not found with id: " + orderId);
-
-        if (order.getDriverId() == null || !order.getDriverId().equals(driverId)) {
-            throw new IdInvalidException("This order is not assigned to you");
-        }
-
-        String previousStatus = order.getOrderStatus();
-        OrderStateMachine.transition(previousStatus, OrderStatus.DELIVERED.name());
-
-        order.setOrderStatus(OrderStatus.DELIVERED.name());
-        order.setDeliveredAt(Instant.now());
-
-        if ("COD".equals(order.getPaymentMethod())) {
-            order.setPaymentStatus("PAID");
-        }
-        order = orderRepository.save(order);
-
-        publishStatusChanged(order, previousStatus, "Đơn hàng đã được giao thành công!");
-
-        // Update driver's completed trips count and set status to AVAILABLE (matches
-        // eatzy_backend)
-        try {
-            authServiceClient.incrementCompletedTrips(driverId);
-            log.info("🏁 Incremented completed trips for driver {}", driverId);
-        } catch (Exception e) {
-            log.error("Failed to increment completed trips for driver {}: {}", driverId, e.getMessage());
-        }
-
-        // Update driver status back to AVAILABLE
-        try {
-            authServiceClient.updateDriverStatus(driverId, "AVAILABLE");
-            log.info("🟢 Set driver {} status to AVAILABLE after delivery", driverId);
-
-            // Fetch profile and publish event so they can be assigned the next order
-            // automatically
-            Map<String, Object> profile = authServiceClient.getDriverProfileByUserId(driverId);
-            if (profile != null && profile.containsKey("currentLatitude") && profile.containsKey("currentLongitude")) {
-                BigDecimal lat = new BigDecimal(profile.get("currentLatitude").toString());
-                BigDecimal lng = new BigDecimal(profile.get("currentLongitude").toString());
-                orderEventProducer
-                        .publishDriverOnlineEvent(new com.eatzy.common.event.DriverOnlineEvent(driverId, lat, lng));
-            }
-        } catch (Exception e) {
-            log.error("Failed to update driver {} status to AVAILABLE or publish event: {}", driverId, e.getMessage());
-        }
-
-        // Create earnings summary when order is delivered (matches eatzy_backend)
-        try {
-            orderEarningsSummaryService.createEarningsSummary(orderId);
-            log.info("💰 Created earnings summary for delivered order {}", orderId);
-        } catch (Exception e) {
-            log.error("Failed to create earnings summary for order {}: {}", orderId, e.getMessage());
-        }
-
-        return orderMapper.toResOrderDTO(order);
+        String key = saga.submit(orderId, "DELIVER", driverId, null);
+        saga.run(key);
+        return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
-    @Transactional
     public ResOrderDTO updateOrder(Order orderUpdate) throws IdInvalidException {
-        Order current = getOrderById(orderUpdate.getId());
-        if (current == null)
-            throw new IdInvalidException("Order not found with id: " + orderUpdate.getId());
-
-        if (orderUpdate.getOrderStatus() != null) {
-            current.setOrderStatus(orderUpdate.getOrderStatus());
-            if ("DELIVERED".equals(orderUpdate.getOrderStatus()) && current.getDeliveredAt() == null) {
-                current.setDeliveredAt(Instant.now());
-            }
-        }
-        if (orderUpdate.getDriverId() != null)
-            current.setDriverId(orderUpdate.getDriverId());
-        if (orderUpdate.getDeliveryAddress() != null)
-            current.setDeliveryAddress(orderUpdate.getDeliveryAddress());
-        if (orderUpdate.getDeliveryLatitude() != null)
-            current.setDeliveryLatitude(orderUpdate.getDeliveryLatitude());
-        if (orderUpdate.getDeliveryLongitude() != null)
-            current.setDeliveryLongitude(orderUpdate.getDeliveryLongitude());
-        if (orderUpdate.getSpecialInstructions() != null)
-            current.setSpecialInstructions(orderUpdate.getSpecialInstructions());
-        if (orderUpdate.getSubtotal() != null)
-            current.setSubtotal(orderUpdate.getSubtotal());
-        if (orderUpdate.getDeliveryFee() != null)
-            current.setDeliveryFee(orderUpdate.getDeliveryFee());
-        if (orderUpdate.getTotalAmount() != null)
-            current.setTotalAmount(orderUpdate.getTotalAmount());
-        if (orderUpdate.getPaymentMethod() != null)
-            current.setPaymentMethod(orderUpdate.getPaymentMethod());
-        if (orderUpdate.getPaymentStatus() != null)
-            current.setPaymentStatus(orderUpdate.getPaymentStatus());
-        if (orderUpdate.getCancellationReason() != null)
-            current.setCancellationReason(orderUpdate.getCancellationReason());
-
-        current = orderRepository.save(current);
-        return orderMapper.toResOrderDTO(current);
+        throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED,
+                "Use explicit order lifecycle commands; generic entity updates are disabled");
     }
 
     public void deleteOrder(Long id) {
-        orderRepository.deleteById(id);
+        throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED,
+                "Order and payment audit records cannot be deleted through this API");
     }
 
     // ==================== HELPER METHODS ====================
 
     /**
-     * Process refund if order was already paid via WALLET or VNPAY.
-     * Matches eatzy_backend refund logic in cancelOrder and
-     * rejectOrderByRestaurant.
+     * Process refund if order was already paid via WALLET or VNPAY. Matches eatzy_backend refund
+     * logic in cancelOrder and rejectOrderByRestaurant.
      */
-    private void processRefundIfNeeded(Order order) {
-        if ("PAID".equals(order.getPaymentStatus()) &&
-                ("WALLET".equals(order.getPaymentMethod()) || "VNPAY".equals(order.getPaymentMethod()))) {
+    private void requireNoCallerTransaction() {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager
+                .isActualTransactionActive())
+            throw new IllegalStateException(
+                    "Use OrderFulfillmentCommands for atomic SQL composition; enrich responses"
+                        + " after commit");
+    }
+
+    private Order locked(Long id) throws IdInvalidException {
+        return orderRepository
+                .findForUpdate(id)
+                .orElseThrow(() -> new IdInvalidException("Order not found"));
+    }
+
+    private void funded(Order order) throws IdInvalidException {
+        if (!"COD".equals(order.getPaymentMethod()) && !"PAID".equals(order.getPaymentStatus()))
+            throw new IdInvalidException("Confirmed payment is required before fulfillment");
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(
+            fixedDelayString = "${eatzy.assignment.delay-ms:10000}")
+    public void assignWaitingOrders() {
+        var waiting =
+                orderRepository.findByOrderStatusInAndDriverIdIsNullOrderByPreparingAtAsc(
+                        List.of("PREPARING", "READY"),
+                        org.springframework.data.domain.PageRequest.of(0, 20));
+        for (var order : waiting)
             try {
-                paymentServiceClient.processRefund(order.getId(), order.getCustomerId(), order.getTotalAmount());
-                order.setPaymentStatus("REFUNDED");
-                log.info("💰 Processed refund for order {} (method: {}, amount: {})",
-                        order.getId(), order.getPaymentMethod(), order.getTotalAmount());
+                assignDriver(order.getId());
             } catch (Exception e) {
-                log.error("Failed to process refund for order {}: {}", order.getId(), e.getMessage());
+                log.debug("Driver assignment pending for order {}", order.getId());
             }
-        }
     }
 
     private void publishStatusChanged(Order order, String previousStatus, String message) {
-        orderEventProducer.publishOrderStatusChanged(new OrderStatusChangedEvent(
-                order.getId(), previousStatus, order.getOrderStatus(),
-                order.getCustomerId(), order.getRestaurantId(), order.getDriverId(), message));
-    }
-
-    private ResultPaginationDTO buildPaginationResult(Page<Order> page, Pageable pageable) {
-        ResultPaginationDTO result = new ResultPaginationDTO();
-        ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
-        meta.setPage(pageable.getPageNumber() + 1);
-        meta.setPageSize(pageable.getPageSize());
-        meta.setTotal(page.getTotalElements());
-        meta.setPages(page.getTotalPages());
-        result.setMeta(meta);
-        result.setResult(page.getContent().stream()
-                .map(orderMapper::toResOrderDTO)
-                .collect(Collectors.toList()));
-        return result;
+        orderEventProducer.publishOrderStatusChanged(
+                new OrderStatusChangedEvent(
+                        order.getId(),
+                        previousStatus,
+                        order.getOrderStatus(),
+                        order.getCustomerId(),
+                        order.getRestaurantId(),
+                        order.getDriverId(),
+                        message));
     }
 
     private BigDecimal getBigDecimalValue(Map<String, Object> map, String key) {
         Object value = map.get(key);
-        if (value == null)
-            return null;
-        if (value instanceof BigDecimal)
-            return (BigDecimal) value;
+        if (value == null) return null;
+        if (value instanceof BigDecimal) return (BigDecimal) value;
         return new BigDecimal(value.toString());
     }
 
@@ -940,21 +500,18 @@ public class OrderService {
 
     private Long getLongValue(Map<String, Object> map, String key) {
         Object value = map.get(key);
-        if (value == null)
-            return null;
-        if (value instanceof Long)
-            return (Long) value;
-        if (value instanceof Number)
-            return ((Number) value).longValue();
+        if (value == null) return null;
+        if (value instanceof Long) return (Long) value;
+        if (value instanceof Number) return ((Number) value).longValue();
         return Long.parseLong(value.toString());
     }
 
     /**
-     * Convert Redis GeoResults to a list of driver data maps.
-     * Each map contains: userId (Long), latitude (BigDecimal), longitude
-     * (BigDecimal), distance (Double in km).
+     * Convert Redis GeoResults to a list of driver data maps. Each map contains: userId (Long),
+     * latitude (BigDecimal), longitude (BigDecimal), distance (Double in km).
      */
-    private List<Map<String, Object>> convertGeoResultsToDriverList(GeoResults<GeoLocation<Object>> geoResults) {
+    private List<Map<String, Object>> convertGeoResultsToDriverList(
+            GeoResults<GeoLocation<Object>> geoResults) {
         List<Map<String, Object>> drivers = new ArrayList<>();
         for (GeoResult<GeoLocation<Object>> result : geoResults.getContent()) {
             GeoLocation<Object> location = result.getContent();
@@ -985,104 +542,13 @@ public class OrderService {
     }
 
     private BigDecimal getSystemConfigValue(String key) {
-        try {
-            Map<String, Object> configData = systemConfigServiceClient.getSystemConfigurationByKey(key);
-            if (configData != null && configData.get("configValue") != null) {
-                return new BigDecimal(configData.get("configValue").toString());
-            }
-        } catch (Exception e) {
-            log.warn("Failed to fetch system config for key: {}. Reason: {}",
-                    key, e.getMessage());
-        }
-        return null;
+        return com.eatzy.order.service.RequiredOrderConfiguration.read(
+                systemConfigServiceClient, key);
     }
 
-    @Transactional
-    public boolean findAndAssignNextOrderForSpecificDriver(Long driverId, BigDecimal currentLat,
-            BigDecimal currentLng) {
-        try {
-            // STEP 1: Find all PREPARING orders without driver (ordered by oldest first)
-            List<Order> preparingOrders = orderRepository
-                    .findByOrderStatusAndDriverIdIsNullOrderByPreparingAtAsc("PREPARING");
-
-            if (preparingOrders.isEmpty()) {
-                log.info("No PREPARING orders available for driver {}", driverId);
-                return false;
-            }
-
-            log.info("📋 Found {} PREPARING orders without driver", preparingOrders.size());
-
-            // Get driver profile to check COD limit
-            Map<String, Object> profileData = authServiceClient.getDriverProfileByUserId(driverId);
-            BigDecimal codLimit = null;
-            if (profileData != null) {
-                codLimit = getBigDecimalValue(profileData, "codLimit");
-            }
-
-            // Get search radius
-            BigDecimal radiusKm = getSystemConfigValue("DRIVER_SEARCH_RADIUS_KM");
-
-            // STEP 2: Validate each order against business rules and find the first
-            // suitable one
-            for (Order order : preparingOrders) {
-                try {
-                    Map<String, Object> restData = restaurantServiceClient.getRestaurantById(order.getRestaurantId());
-                    BigDecimal restLat = getBigDecimalValue(restData, "latitude");
-                    BigDecimal restLng = getBigDecimalValue(restData, "longitude");
-
-                    if (restLat == null || restLng == null)
-                        continue;
-
-                    if ("COD".equals(order.getPaymentMethod())) {
-                        if (codLimit == null || codLimit.compareTo(order.getTotalAmount()) < 0) {
-                            log.info("❌ Order {} (COD: {}) exceeds driver's COD limit ({}), skipping",
-                                    order.getId(), order.getTotalAmount(), codLimit);
-                            continue;
-                        }
-                    }
-
-                    BigDecimal distance = mapboxService.getDrivingDistance(currentLat, currentLng, restLat, restLng);
-                    if (distance == null)
-                        continue;
-
-                    log.info("📍 Order {} - Distance to restaurant: {} km (Max radius: {} km)",
-                            order.getId(), distance, radiusKm);
-
-                    if (distance.compareTo(radiusKm) > 0)
-                        continue;
-
-                    // Order is suitable! Check wallet balance before assignment
-                    try {
-                        List<Long> driverIds = java.util.Collections.singletonList(driverId);
-                        List<Long> driversWithBalance = paymentServiceClient.validateDriverWalletBalances(driverIds);
-                        if (driversWithBalance.isEmpty()) {
-                            log.warn("❌ Driver {} has zero wallet balance, skipping order assignment", driverId);
-                            return false; // driver can't accept any order
-                        }
-                    } catch (Exception e) {
-                        log.warn("Failed to validate wallet balances, skipping balance check: {}", e.getMessage());
-                    }
-
-                    log.info("✅ Order {} passed all validations! Assigning driver {}", order.getId(), driverId);
-
-                    order.setDriverId(driverId);
-                    order.setAssignedAt(Instant.now());
-                    order = orderRepository.save(order);
-
-                    authServiceClient.updateDriverStatus(driverId, "UNAVAILABLE");
-                    log.info("🔴 Set driver {} status to UNAVAILABLE after order assignment", driverId);
-
-                    publishStatusChanged(order, "PREPARING", "Tài xế đã được phân công");
-
-                    return true;
-                } catch (Exception e) {
-                    log.error("Error processing order {} for driver {}: {}", order.getId(), driverId, e.getMessage());
-                }
-            }
-            return false;
-        } catch (Exception e) {
-            log.error("Error finding next order for specific driver {}: {}", driverId, e.getMessage());
-            return false;
-        }
+    public boolean findAndAssignNextOrderForSpecificDriver(
+            Long driverId, BigDecimal currentLat, BigDecimal currentLng) {
+        assignWaitingOrders();
+        return getActiveOrderDTOByDriverId(driverId) != null;
     }
 }

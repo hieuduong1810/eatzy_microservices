@@ -1,9 +1,16 @@
 package com.eatzy.restaurant.service;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.HashSet;
+import com.eatzy.common.dto.ResultPaginationDTO;
+import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.restaurant.domain.Dish;
+import com.eatzy.restaurant.domain.DishCategory;
+import com.eatzy.restaurant.domain.MenuOption;
+import com.eatzy.restaurant.domain.MenuOptionGroup;
+import com.eatzy.restaurant.domain.Restaurant;
+import com.eatzy.restaurant.dto.req.ReqDishDTO;
+import com.eatzy.restaurant.repository.DishRepository;
+import com.eatzy.restaurant.repository.MenuOptionGroupRepository;
+import com.eatzy.restaurant.repository.MenuOptionRepository;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -11,18 +18,10 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.eatzy.restaurant.domain.Dish;
-import com.eatzy.restaurant.domain.DishCategory;
-import com.eatzy.restaurant.domain.MenuOption;
-import com.eatzy.restaurant.domain.MenuOptionGroup;
-import com.eatzy.restaurant.domain.Restaurant;
-import com.eatzy.restaurant.dto.req.ReqDishDTO;
-import com.eatzy.common.dto.ResultPaginationDTO;
-
-import com.eatzy.restaurant.repository.DishRepository;
-import com.eatzy.restaurant.repository.MenuOptionGroupRepository;
-import com.eatzy.restaurant.repository.MenuOptionRepository;
-import com.eatzy.common.exception.IdInvalidException;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class DishService {
@@ -32,8 +31,11 @@ public class DishService {
     private final MenuOptionGroupRepository menuOptionGroupRepository;
     private final MenuOptionRepository menuOptionRepository;
 
-    public DishService(DishRepository dishRepository, RestaurantService restaurantService,
-            DishCategoryService dishCategoryService, MenuOptionGroupRepository menuOptionGroupRepository,
+    public DishService(
+            DishRepository dishRepository,
+            RestaurantService restaurantService,
+            DishCategoryService dishCategoryService,
+            MenuOptionGroupRepository menuOptionGroupRepository,
             MenuOptionRepository menuOptionRepository) {
         this.dishRepository = dishRepository;
         this.restaurantService = restaurantService;
@@ -60,28 +62,36 @@ public class DishService {
     }
 
     public Dish createDish(Dish dish) throws IdInvalidException {
+        CatalogAccess.createId(dish.getId());
+        dish.setPrice(MenuOptionService.validatePrice(dish.getPrice()));
         // check restaurant exists
         if (dish.getRestaurant() != null) {
-            Restaurant restaurant = this.restaurantService.getRestaurantById(dish.getRestaurant().getId());
+            Restaurant restaurant =
+                    this.restaurantService.getRestaurantById(dish.getRestaurant().getId());
             if (restaurant == null) {
-                throw new IdInvalidException("Restaurant not found with id: " + dish.getRestaurant().getId());
+                throw new IdInvalidException(
+                        "Restaurant not found with id: " + dish.getRestaurant().getId());
             }
 
             // check duplicate name in same restaurant
             if (this.existsByNameAndRestaurantId(dish.getName(), restaurant.getId())) {
-                throw new IdInvalidException("Dish name already exists in this restaurant: " + dish.getName());
+                throw new IdInvalidException(
+                        "Dish name already exists in this restaurant: " + dish.getName());
             }
 
             dish.setRestaurant(restaurant);
+            CatalogAccess.owner(restaurant);
         } else {
             throw new IdInvalidException("Restaurant is required");
         }
 
         // check category exists and belongs to same restaurant
         if (dish.getCategory() != null) {
-            DishCategory category = this.dishCategoryService.getDishCategoryById(dish.getCategory().getId());
+            DishCategory category =
+                    this.dishCategoryService.getDishCategoryById(dish.getCategory().getId());
             if (category == null) {
-                throw new IdInvalidException("Category not found with id: " + dish.getCategory().getId());
+                throw new IdInvalidException(
+                        "Category not found with id: " + dish.getCategory().getId());
             }
             if (!category.getRestaurant().getId().equals(dish.getRestaurant().getId())) {
                 throw new IdInvalidException("Category does not belong to this restaurant");
@@ -99,12 +109,16 @@ public class DishService {
             throw new IdInvalidException("Dish not found with id: " + dish.getId());
         }
 
+        CatalogAccess.owner(currentDish.getRestaurant());
+        dish.setPrice(MenuOptionService.validatePrice(dish.getPrice()));
         // update fields
         if (dish.getName() != null) {
             // check duplicate name if name is changed
             if (!currentDish.getName().equals(dish.getName())) {
-                if (this.existsByNameAndRestaurantId(dish.getName(), currentDish.getRestaurant().getId())) {
-                    throw new IdInvalidException("Dish name already exists in this restaurant: " + dish.getName());
+                if (this.existsByNameAndRestaurantId(
+                        dish.getName(), currentDish.getRestaurant().getId())) {
+                    throw new IdInvalidException(
+                            "Dish name already exists in this restaurant: " + dish.getName());
                 }
             }
             currentDish.setName(dish.getName());
@@ -122,9 +136,11 @@ public class DishService {
             currentDish.setAvailabilityQuantity(dish.getAvailabilityQuantity());
         }
         if (dish.getCategory() != null) {
-            DishCategory category = this.dishCategoryService.getDishCategoryById(dish.getCategory().getId());
+            DishCategory category =
+                    this.dishCategoryService.getDishCategoryById(dish.getCategory().getId());
             if (category == null) {
-                throw new IdInvalidException("Category not found with id: " + dish.getCategory().getId());
+                throw new IdInvalidException(
+                        "Category not found with id: " + dish.getCategory().getId());
             }
             if (!category.getRestaurant().getId().equals(currentDish.getRestaurant().getId())) {
                 throw new IdInvalidException("Category does not belong to this restaurant");
@@ -149,21 +165,28 @@ public class DishService {
     }
 
     public void deleteDish(Long id) {
+        Dish dish = getDishById(id);
+        CatalogAccess.owner(dish == null ? null : dish.getRestaurant());
         this.dishRepository.deleteById(id);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Dish createDishWithMenuOptions(ReqDishDTO dto) throws IdInvalidException {
+        CatalogAccess.createId(dto.getId());
+        validateTree(dto, null);
         // Get restaurant from current logged-in owner
         Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
         Restaurant restaurant = this.restaurantService.getRestaurantByOwnerId(ownerId);
         if (restaurant == null) {
             throw new IdInvalidException("Restaurant not found for current owner");
         }
+        CatalogAccess.owner(restaurant);
 
         // Check duplicate name in restaurant
-        if (dto.getName() != null && this.existsByNameAndRestaurantId(dto.getName(), restaurant.getId())) {
-            throw new IdInvalidException("Dish name already exists in this restaurant: " + dto.getName());
+        if (dto.getName() != null
+                && this.existsByNameAndRestaurantId(dto.getName(), restaurant.getId())) {
+            throw new IdInvalidException(
+                    "Dish name already exists in this restaurant: " + dto.getName());
         }
 
         // Create new dish
@@ -173,13 +196,16 @@ public class DishService {
         dish.setDescription(dto.getDescription());
         dish.setPrice(dto.getPrice());
         dish.setImageUrl(dto.getImageUrl());
-        dish.setAvailabilityQuantity(dto.getAvailabilityQuantity());
+        dish.setAvailabilityQuantity(
+                dto.getAvailabilityQuantity() == null ? 0 : dto.getAvailabilityQuantity());
 
         // Handle category if provided
         if (dto.getCategory() != null && dto.getCategory().getId() != null) {
-            DishCategory category = this.dishCategoryService.getDishCategoryById(dto.getCategory().getId());
+            DishCategory category =
+                    this.dishCategoryService.getDishCategoryById(dto.getCategory().getId());
             if (category == null) {
-                throw new IdInvalidException("Category not found with id: " + dto.getCategory().getId());
+                throw new IdInvalidException(
+                        "Category not found with id: " + dto.getCategory().getId());
             }
             if (!category.getRestaurant().getId().equals(restaurant.getId())) {
                 throw new IdInvalidException("Category does not belong to your restaurant");
@@ -202,12 +228,16 @@ public class DishService {
 
                 // Handle menuOptions within this group
                 if (groupDTO.getMenuOptions() != null && !groupDTO.getMenuOptions().isEmpty()) {
-                    for (ReqDishDTO.MenuOptionGroup.MenuOption optionDTO : groupDTO.getMenuOptions()) {
+                    for (ReqDishDTO.MenuOptionGroup.MenuOption optionDTO :
+                            groupDTO.getMenuOptions()) {
                         MenuOption option = new MenuOption();
                         option.setMenuOptionGroup(group);
                         option.setName(optionDTO.getName());
                         option.setPriceAdjustment(optionDTO.getPriceAdjustment());
-                        option.setIsAvailable(optionDTO.getIsAvailable() != null ? optionDTO.getIsAvailable() : true);
+                        option.setIsAvailable(
+                                optionDTO.getIsAvailable() != null
+                                        ? optionDTO.getIsAvailable()
+                                        : true);
                         menuOptionRepository.save(option);
                     }
                 }
@@ -219,13 +249,11 @@ public class DishService {
     }
 
     /**
-     * Update dish with nested menuOptionGroups and menuOptions
-     * Restaurant is automatically determined from current logged-in user (owner)
-     * - If group/option id is null -> create new
-     * - If group/option id exists -> update
-     * - Groups/options not in request will be deleted
+     * Update dish with nested menuOptionGroups and menuOptions Restaurant is automatically
+     * determined from current logged-in user (owner) - If group/option id is null -> create new -
+     * If group/option id exists -> update - Groups/options not in request will be deleted
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Dish updateDishWithMenuOptions(ReqDishDTO dto) throws IdInvalidException {
         // Get restaurant from current logged-in owner
         Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
@@ -244,12 +272,16 @@ public class DishService {
         if (!currentDish.getRestaurant().getId().equals(restaurant.getId())) {
             throw new IdInvalidException("You can only update dishes in your own restaurant");
         }
+        CatalogAccess.owner(restaurant);
+        validateTree(dto, currentDish);
 
         // Update basic dish fields
         if (dto.getName() != null) {
             if (!currentDish.getName().equals(dto.getName())) {
-                if (this.existsByNameAndRestaurantId(dto.getName(), currentDish.getRestaurant().getId())) {
-                    throw new IdInvalidException("Dish name already exists in this restaurant: " + dto.getName());
+                if (this.existsByNameAndRestaurantId(
+                        dto.getName(), currentDish.getRestaurant().getId())) {
+                    throw new IdInvalidException(
+                            "Dish name already exists in this restaurant: " + dto.getName());
                 }
             }
             currentDish.setName(dto.getName());
@@ -263,15 +295,17 @@ public class DishService {
         if (dto.getImageUrl() != null) {
             currentDish.setImageUrl(dto.getImageUrl());
         }
-        if (dto.getAvailabilityQuantity() >= 0) {
+        if (dto.getAvailabilityQuantity() != null) {
             currentDish.setAvailabilityQuantity(dto.getAvailabilityQuantity());
         }
 
         // Handle category if provided
         if (dto.getCategory() != null && dto.getCategory().getId() != null) {
-            DishCategory category = this.dishCategoryService.getDishCategoryById(dto.getCategory().getId());
+            DishCategory category =
+                    this.dishCategoryService.getDishCategoryById(dto.getCategory().getId());
             if (category == null) {
-                throw new IdInvalidException("Category not found with id: " + dto.getCategory().getId());
+                throw new IdInvalidException(
+                        "Category not found with id: " + dto.getCategory().getId());
             }
             if (!category.getRestaurant().getId().equals(restaurant.getId())) {
                 throw new IdInvalidException("Category does not belong to your restaurant");
@@ -285,7 +319,8 @@ public class DishService {
         // Handle menuOptionGroups
         if (dto.getMenuOptionGroups() != null) {
             // Get existing groups from database
-            List<MenuOptionGroup> existingGroups = menuOptionGroupRepository.findByDishId(currentDish.getId());
+            List<MenuOptionGroup> existingGroups =
+                    menuOptionGroupRepository.findByDishId(currentDish.getId());
             Set<Long> requestGroupIds = new HashSet<>();
 
             for (ReqDishDTO.MenuOptionGroup groupDTO : dto.getMenuOptionGroups()) {
@@ -300,7 +335,8 @@ public class DishService {
                     requestGroupIds.add(groupDTO.getId());
                     group = menuOptionGroupRepository.findById(groupDTO.getId()).orElse(null);
                     if (group == null) {
-                        throw new IdInvalidException("MenuOptionGroup not found with id: " + groupDTO.getId());
+                        throw new IdInvalidException(
+                                "MenuOptionGroup not found with id: " + groupDTO.getId());
                     }
                 }
 
@@ -318,22 +354,26 @@ public class DishService {
 
                 // Handle menuOptions within this group
                 if (groupDTO.getMenuOptions() != null) {
-                    List<MenuOption> existingOptions = menuOptionRepository.findByMenuOptionGroupId(group.getId());
+                    List<MenuOption> existingOptions =
+                            menuOptionRepository.findByMenuOptionGroupId(group.getId());
                     Set<Long> requestOptionIds = new HashSet<>();
 
-                    for (ReqDishDTO.MenuOptionGroup.MenuOption optionDTO : groupDTO.getMenuOptions()) {
+                    for (ReqDishDTO.MenuOptionGroup.MenuOption optionDTO :
+                            groupDTO.getMenuOptions()) {
                         MenuOption option;
 
                         if (optionDTO.getId() == null) {
                             // Create new option
                             option = new MenuOption();
                             option.setMenuOptionGroup(group);
+                            option.setIsAvailable(true);
                         } else {
                             // Update existing option
                             requestOptionIds.add(optionDTO.getId());
                             option = menuOptionRepository.findById(optionDTO.getId()).orElse(null);
                             if (option == null) {
-                                throw new IdInvalidException("MenuOption not found with id: " + optionDTO.getId());
+                                throw new IdInvalidException(
+                                        "MenuOption not found with id: " + optionDTO.getId());
                             }
                         }
 
@@ -363,7 +403,8 @@ public class DishService {
             for (MenuOptionGroup existingGroup : existingGroups) {
                 if (!requestGroupIds.contains(existingGroup.getId())) {
                     // Delete all options in this group first
-                    List<MenuOption> groupOptions = menuOptionRepository.findByMenuOptionGroupId(existingGroup.getId());
+                    List<MenuOption> groupOptions =
+                            menuOptionRepository.findByMenuOptionGroupId(existingGroup.getId());
                     menuOptionRepository.deleteAll(groupOptions);
                     menuOptionGroupRepository.delete(existingGroup);
                 }
@@ -372,5 +413,72 @@ public class DishService {
 
         // Refresh and return the dish
         return getDishById(currentDish.getId());
+    }
+
+    private void validateTree(ReqDishDTO dto, Dish currentDish) throws IdInvalidException {
+        CatalogValidation.name(dto.getName(), currentDish == null);
+        dto.setPrice(MenuOptionService.validatePrice(dto.getPrice()));
+        if (currentDish == null
+                && (dto.getName() == null || dto.getName().isBlank() || dto.getPrice() == null))
+            throw new IdInvalidException("Dish name and price are required");
+        if (dto.getAvailabilityQuantity() != null && dto.getAvailabilityQuantity() < 0)
+            throw new IdInvalidException("Availability quantity cannot be negative");
+        if (dto.getMenuOptionGroups() == null) return;
+        if (dto.getMenuOptionGroups().size() > 30)
+            throw new IdInvalidException("Too many option groups");
+        Set<Long> groupIds = new HashSet<>();
+        Set<Long> optionIds = new HashSet<>();
+        for (var requestedGroup : dto.getMenuOptionGroups()) {
+            if (requestedGroup == null) throw new IdInvalidException("Option group cannot be null");
+            MenuOptionGroup existing = null;
+            if (requestedGroup.getId() != null) {
+                if (currentDish == null || !groupIds.add(requestedGroup.getId()))
+                    throw new IdInvalidException("Invalid or duplicate option group ID");
+                existing =
+                        menuOptionGroupRepository
+                                .findById(requestedGroup.getId())
+                                .orElseThrow(
+                                        () -> new IdInvalidException("Option group not found"));
+                if (existing.getDish() == null
+                        || !currentDish.getId().equals(existing.getDish().getId()))
+                    throw new IdInvalidException("Option group does not belong to the dish");
+            }
+            CatalogValidation.name(requestedGroup.getGroupName(), existing == null);
+            Integer min =
+                    requestedGroup.getMinChoices() != null
+                            ? requestedGroup.getMinChoices()
+                            : existing == null ? 0 : existing.getMinChoices();
+            Integer max =
+                    requestedGroup.getMaxChoices() != null
+                            ? requestedGroup.getMaxChoices()
+                            : existing == null ? 30 : existing.getMaxChoices();
+            MenuOptionGroupService.validateChoices(min, max);
+            if (requestedGroup.getMenuOptions() == null) continue;
+            if (requestedGroup.getMenuOptions().size() > 30)
+                throw new IdInvalidException("Too many menu options");
+            for (var requestedOption : requestedGroup.getMenuOptions()) {
+                if (requestedOption == null)
+                    throw new IdInvalidException("Menu option cannot be null");
+                requestedOption.setPriceAdjustment(
+                        MenuOptionService.validatePrice(requestedOption.getPriceAdjustment()));
+                CatalogValidation.name(requestedOption.getName(), requestedOption.getId() == null);
+                if (requestedOption.getId() != null) {
+                    if (existing == null || !optionIds.add(requestedOption.getId()))
+                        throw new IdInvalidException("Invalid or duplicate menu option ID");
+                    MenuOption option =
+                            menuOptionRepository
+                                    .findById(requestedOption.getId())
+                                    .orElseThrow(
+                                            () -> new IdInvalidException("Menu option not found"));
+                    if (option.getMenuOptionGroup() == null
+                            || !existing.getId().equals(option.getMenuOptionGroup().getId()))
+                        throw new IdInvalidException("Menu option does not belong to the group");
+                } else if (requestedOption.getName() == null
+                        || requestedOption.getName().isBlank()
+                        || requestedOption.getPriceAdjustment() == null) {
+                    throw new IdInvalidException("New menu options require a name and price");
+                }
+            }
+        }
     }
 }

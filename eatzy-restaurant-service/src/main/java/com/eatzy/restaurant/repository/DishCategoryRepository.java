@@ -12,6 +12,7 @@ import java.util.List;
 public interface DishCategoryRepository
         extends JpaRepository<DishCategory, Long>, JpaSpecificationExecutor<DishCategory> {
     List<DishCategory> findByRestaurantIdOrderByDisplayOrderAsc(Long restaurantId);
+    List<DishCategory> findByRestaurantIdOrderByDisplayOrderAsc(Long restaurantId,org.springframework.data.domain.Pageable pageable);
 
     boolean existsByNameAndRestaurantId(String name, Long restaurantId);
 }

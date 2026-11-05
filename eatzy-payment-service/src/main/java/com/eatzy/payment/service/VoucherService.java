@@ -26,13 +26,15 @@ public class VoucherService {
     private final VoucherRepository voucherRepository;
     private final OrderServiceClient orderServiceClient;
     private final AuthServiceClient authServiceClient;
+    private final com.eatzy.payment.repository.VoucherReservationRepository reservations;
 
     public VoucherService(VoucherRepository voucherRepository,
             OrderServiceClient orderServiceClient,
-            AuthServiceClient authServiceClient) {
+            AuthServiceClient authServiceClient, com.eatzy.payment.repository.VoucherReservationRepository reservations) {
         this.voucherRepository = voucherRepository;
         this.orderServiceClient = orderServiceClient;
         this.authServiceClient = authServiceClient;
+        this.reservations = reservations;
     }
 
     private Long getCurrentUserId() {
@@ -72,11 +74,11 @@ public class VoucherService {
 
         if (userId != null && voucher.getUsageLimitPerUser() != null) {
             try {
-                Long usageCount = orderServiceClient.countByCustomerIdAndVoucherId(userId, voucher.getId());
+                Long usageCount = countUsage(userId, voucher.getId());
                 int remaining = voucher.getUsageLimitPerUser() - (usageCount != null ? usageCount.intValue() : 0);
                 dto.setRemainingUsage(Math.max(0, remaining));
             } catch (Exception e) {
-                dto.setRemainingUsage(voucher.getUsageLimitPerUser());
+                throw new IllegalStateException("Voucher usage is temporarily unavailable", e);
             }
         } else if (voucher.getUsageLimitPerUser() != null) {
             dto.setRemainingUsage(voucher.getUsageLimitPerUser());
@@ -119,22 +121,15 @@ public class VoucherService {
 
         return vouchers.stream()
                 .filter(voucher -> voucher.getActive() != null && voucher.getActive())
-                .filter(voucher -> {
-                    if (voucher.getUsageLimitPerUser() == null)
-                        return true;
-                    try {
-                        Long usageCount = orderServiceClient.countByCustomerIdAndVoucherId(customerId, voucher.getId());
-                        return (usageCount != null ? usageCount : 0L) < voucher.getUsageLimitPerUser();
-                    } catch (Exception e) {
-                        return true;
-                    }
-                })
                 .map(v -> convertToResVoucherDTO(v, customerId))
+                .filter(v -> v.getRemainingUsage() == null || v.getRemainingUsage() > 0)
                 .collect(Collectors.toList());
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResVoucherDTO createVoucher(Voucher voucher) throws IdInvalidException {
+        if (voucher.getId() != null) throw new IdInvalidException("New voucher must not contain an ID");
+        validateVoucher(voucher);
         if (voucherRepository.existsByCode(voucher.getCode())) {
             throw new IdInvalidException("Voucher code already exists: " + voucher.getCode());
         }
@@ -145,8 +140,10 @@ public class VoucherService {
         return convertToResVoucherDTO(savedVoucher);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResVoucherDTO createVoucherForAllRestaurants(Voucher voucher) throws IdInvalidException {
+        if (voucher.getId() != null) throw new IdInvalidException("New voucher must not contain an ID");
+        validateVoucher(voucher);
         if (voucherRepository.existsByCode(voucher.getCode())) {
             throw new IdInvalidException("Voucher code already exists");
         }
@@ -159,13 +156,15 @@ public class VoucherService {
         return convertToResVoucherDTO(savedVoucher);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResVoucherDTO updateVoucher(Voucher voucher) throws IdInvalidException {
-        Voucher currentVoucher = voucherRepository.findById(voucher.getId())
+        Voucher currentVoucher = voucherRepository.findLockedById(voucher.getId())
                 .orElseThrow(() -> new IdInvalidException("Voucher not found with id: " + voucher.getId()));
 
         if (voucher.getCode() != null && !voucher.getCode().equals(currentVoucher.getCode())) {
-            if (voucherRepository.existsByCode(voucher.getCode())) {
+            if (voucher.getId() != null) throw new IdInvalidException("New voucher must not contain an ID");
+        validateVoucher(voucher);
+        if (voucherRepository.existsByCode(voucher.getCode())) {
                 throw new IdInvalidException("Voucher code already exists");
             }
             currentVoucher.setCode(voucher.getCode());
@@ -191,7 +190,7 @@ public class VoucherService {
         if (voucher.getTotalQuantity() != null) {
             Integer quantityChange = voucher.getTotalQuantity();
             if (quantityChange > 0) {
-                currentVoucher.setTotalQuantity(currentVoucher.getTotalQuantity() + quantityChange);
+                currentVoucher.setTotalQuantity((currentVoucher.getTotalQuantity() == null ? 0 : currentVoucher.getTotalQuantity()) + quantityChange);
                 currentVoucher.setRemainingQuantity(
                         (currentVoucher.getRemainingQuantity() != null ? currentVoucher.getRemainingQuantity() : 0)
                                 + quantityChange);
@@ -201,7 +200,7 @@ public class VoucherService {
                         ? currentVoucher.getRemainingQuantity()
                         : 0;
                 if (currentRemaining >= absChange) {
-                    currentVoucher.setTotalQuantity(currentVoucher.getTotalQuantity() + quantityChange);
+                    currentVoucher.setTotalQuantity((currentVoucher.getTotalQuantity() == null ? 0 : currentVoucher.getTotalQuantity()) + quantityChange);
                     currentVoucher.setRemainingQuantity(currentRemaining + quantityChange);
                 } else {
                     throw new IdInvalidException("Cannot reduce quantity. Only " + currentRemaining + " remaining");
@@ -213,6 +212,8 @@ public class VoucherService {
             currentVoucher.setRestaurantIds(voucher.getRestaurantIds());
         }
 
+        if (voucher.getActive() != null) currentVoucher.setActive(voucher.getActive());
+        validateVoucher(currentVoucher);
         Voucher savedVoucher = voucherRepository.save(currentVoucher);
         return convertToResVoucherDTO(savedVoucher);
     }
@@ -247,8 +248,39 @@ public class VoucherService {
         }
     }
 
+    @Transactional
     public void deleteVoucher(Long id) {
-        voucherRepository.deleteById(id);
+        Voucher voucher = voucherRepository.findLockedById(id).orElseThrow(() -> new IllegalArgumentException("Voucher not found"));
+        // Preserve the reservation audit trail. Existing orders may still need compensation.
+        voucher.setActive(false);
+    }
+
+    public long countUsage(Long customerId, Long voucherId) {
+        return reservations.countByVoucherIdAndCustomerIdAndActiveTrue(voucherId, customerId);
+    }
+
+    private void validateVoucher(Voucher voucher) throws IdInvalidException {
+        if (voucher.getCode() == null || voucher.getCode().isBlank() || voucher.getCode().length() > 100)
+            throw new IdInvalidException("Voucher code is required and must be at most 100 characters");
+        if (!java.util.Set.of("PERCENTAGE", "FIXED", "FREESHIP").contains(voucher.getDiscountType()))
+            throw new IdInvalidException("Unsupported discount type");
+        if (voucher.getDiscountValue() == null || voucher.getDiscountValue().signum() < 0
+                || ("PERCENTAGE".equals(voucher.getDiscountType()) && voucher.getDiscountValue().compareTo(new java.math.BigDecimal("100")) > 0))
+            throw new IdInvalidException("Invalid voucher discount");
+        for (java.math.BigDecimal value : java.util.Arrays.asList(voucher.getDiscountValue(), voucher.getMinOrderValue(), voucher.getMaxDiscountAmount())) {
+            if (value != null && (value.signum() < 0 || value.compareTo(new java.math.BigDecimal("99999999.99")) > 0 || value.stripTrailingZeros().scale() > 2))
+                throw new IdInvalidException("Voucher amounts must be nonnegative with at most two decimal places");
+        }
+        if (voucher.getTotalQuantity() != null && voucher.getTotalQuantity() < 0
+                || voucher.getRemainingQuantity() != null && voucher.getRemainingQuantity() < 0
+                || voucher.getUsageLimitPerUser() != null && voucher.getUsageLimitPerUser() <= 0)
+            throw new IdInvalidException("Invalid voucher quantity or usage limit");
+        if (voucher.getStartDate() != null && voucher.getEndDate() != null && voucher.getStartDate().isAfter(voucher.getEndDate()))
+            throw new IdInvalidException("Voucher start date must precede end date");
+        if (voucher.getRestaurantIds() != null && (voucher.getRestaurantIds().size() > 1000
+                || voucher.getRestaurantIds().stream().anyMatch(id -> id == null || id <= 0)))
+            throw new IdInvalidException("Invalid restaurant IDs");
+        if (voucher.getActive() == null) voucher.setActive(true);
     }
 
     @Transactional

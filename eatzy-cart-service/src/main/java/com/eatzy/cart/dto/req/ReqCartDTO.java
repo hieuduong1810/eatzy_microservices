@@ -1,6 +1,7 @@
 package com.eatzy.cart.dto.req;
 
 import jakarta.validation.constraints.NotNull;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -16,10 +17,13 @@ import java.util.List;
 @AllArgsConstructor
 public class ReqCartDTO {
 
+    @jakarta.validation.Valid
     @NotNull(message = "Restaurant parameter cannot be null")
     private Restaurant restaurant;
 
-    private List<CartItem> cartItems;
+    @jakarta.validation.Valid
+    @jakarta.validation.constraints.Size(max = 100)
+    private List<@NotNull CartItem> cartItems;
 
     @Getter
     @Setter
@@ -28,6 +32,7 @@ public class ReqCartDTO {
     @AllArgsConstructor
     public static class Restaurant {
         @NotNull(message = "Restaurant ID cannot be null")
+        @jakarta.validation.constraints.Positive
         private Long id;
     }
 
@@ -37,15 +42,20 @@ public class ReqCartDTO {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class CartItem {
-        private Long id;
+        @jakarta.validation.constraints.Positive private Long id;
 
+        @jakarta.validation.Valid
         @NotNull(message = "Dish parameter cannot be null")
         private Dish dish;
 
+        @jakarta.validation.constraints.Min(1)
+        @jakarta.validation.constraints.Max(100)
         @NotNull(message = "Quantity cannot be null")
         private Integer quantity;
 
-        private List<CartItemOption> cartItemOptions;
+        @jakarta.validation.Valid
+        @jakarta.validation.constraints.Size(max = 30)
+        private List<@NotNull CartItemOption> cartItemOptions;
 
         @Getter
         @Setter
@@ -54,6 +64,7 @@ public class ReqCartDTO {
         @AllArgsConstructor
         public static class Dish {
             @NotNull(message = "Dish ID cannot be null")
+            @jakarta.validation.constraints.Positive
             private Long id;
         }
 
@@ -63,8 +74,9 @@ public class ReqCartDTO {
         @NoArgsConstructor
         @AllArgsConstructor
         public static class CartItemOption {
-            private Long id;
+            @jakarta.validation.constraints.Positive private Long id;
 
+            @jakarta.validation.Valid
             @NotNull(message = "Menu Option parameter cannot be null")
             private MenuOption menuOption;
 
@@ -75,6 +87,7 @@ public class ReqCartDTO {
             @AllArgsConstructor
             public static class MenuOption {
                 @NotNull(message = "Menu Option ID cannot be null")
+                @jakarta.validation.constraints.Positive
                 private Long id;
             }
         }

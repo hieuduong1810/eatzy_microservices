@@ -19,7 +19,8 @@ public class ReqDishDTO {
     private String description;
     private BigDecimal price;
     private String imageUrl;
-    private int availabilityQuantity;
+    @jakarta.validation.constraints.PositiveOrZero
+    private Integer availabilityQuantity;
     private List<MenuOptionGroup> menuOptionGroups;
 
     @Getter

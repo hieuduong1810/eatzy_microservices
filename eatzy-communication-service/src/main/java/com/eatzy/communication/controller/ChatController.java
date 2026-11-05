@@ -47,12 +47,17 @@ public class ChatController {
         if (authenticatedEmail == null)
             return;
 
+        if(message==null || message.getMessage()==null || message.getMessage().isBlank() || message.getMessage().length()>4000)
+            throw new org.springframework.messaging.MessagingException("Chat message must contain 1-4000 characters");
+        if(message.getMessageType()!=null && !"TEXT".equals(message.getMessageType()))
+            throw new org.springframework.messaging.MessagingException("Unsupported chat message type");
+        message.setMessageType("TEXT");
         message.setTimestamp(Instant.now());
         message.setOrderId(orderId);
 
         Map<String, Object> orderMap = orderServiceClient.getOrderById(orderId);
-        if (orderMap == null)
-            return;
+        if(orderMap==null || java.util.Set.of("DELIVERED","REJECTED").contains(java.util.Objects.toString(orderMap.get("orderStatus"),"")))
+            throw new org.springframework.messaging.MessagingException("Chat is unavailable for this order");
 
         // Check auth and determine routing
         String customerEmail = getNestedString(orderMap, "customer", "email");
@@ -63,29 +68,28 @@ public class ChatController {
 
         if (!isCustomer && !isDriver) {
             log.warn("Unauthorized chat access attempt for order {}", orderId);
-            return;
+            throw new org.springframework.messaging.MessagingException("Order participant required");
         }
 
         // Always set sender info from order data (server-side, not trusting client)
         if (isCustomer) {
             message.setSenderId(getNestedLong(orderMap, "customer", "id"));
             message.setRecipientId(getNestedLong(orderMap, "driver", "id"));
-            if (message.getSenderName() == null || message.getSenderName().isEmpty()) {
-                message.setSenderName(getNestedString(orderMap, "customer", "name"));
-            }
+            message.setSenderName(getNestedString(orderMap, "customer", "name"));
             message.setSenderType("CUSTOMER");
             // Customer avatar: not yet available in order data, frontend will use placeholder
             message.setSenderAvatar(null);
         } else {
             message.setSenderId(getNestedLong(orderMap, "driver", "id"));
             message.setRecipientId(getNestedLong(orderMap, "customer", "id"));
-            if (message.getSenderName() == null || message.getSenderName().isEmpty()) {
-                message.setSenderName(getNestedString(orderMap, "driver", "name"));
-            }
+            message.setSenderName(getNestedString(orderMap, "driver", "name"));
             message.setSenderType("DRIVER");
             // Driver avatar: from driverProfile.profilePhoto, mapped as driver.avatar in order response
             message.setSenderAvatar(getNestedString(orderMap, "driver", "avatar"));
         }
+
+        // Persist before realtime delivery. A storage failure must never be acknowledged as a sent message.
+        chatMessageService.saveMessage(message);
 
         // Push via Factory
         if (customerEmail != null && message.getSenderType().equals("DRIVER")) {
@@ -104,8 +108,7 @@ public class ChatController {
             webSocketService.pushNotification(notification);
         }
 
-        // Persist message
-        chatMessageService.saveMessage(message);
+
     }
 
     @MessageMapping("/typing/{orderId}")

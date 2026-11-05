@@ -6,6 +6,7 @@ import com.eatzy.order.designpattern.context.OrderCreationContext;
 import com.eatzy.order.domain.OrderItem;
 import com.eatzy.order.domain.OrderItemOption;
 import com.eatzy.order.dto.request.ReqOrderDTO;
+
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -26,70 +27,70 @@ public class OrderItemsValidationHandler extends OrderValidationHandler {
     public void handle(OrderCreationContext context) throws IdInvalidException {
         ReqOrderDTO reqOrderDTO = context.getReqOrderDTO();
 
-        BigDecimal subtotal = BigDecimal.ZERO;
-        List<OrderItem> orderItems = new ArrayList<>();
-
-        if (reqOrderDTO.getOrderItems() != null && !reqOrderDTO.getOrderItems().isEmpty()) {
-            for (ReqOrderDTO.OrderItem reqItem : reqOrderDTO.getOrderItems()) {
-                if (reqItem.getDish() == null || reqItem.getDish().getId() == null) {
-                    throw new IdInvalidException("Dish is required for order item");
+        if (reqOrderDTO.getOrderItems() == null || reqOrderDTO.getOrderItems().isEmpty())
+            throw new IdInvalidException("Order must contain at least one item");
+        List<Map<String, Object>> requested = new ArrayList<>();
+        for (var item : reqOrderDTO.getOrderItems()) {
+            if (item.getDish() == null || item.getQuantity() == null || item.getQuantity() <= 0)
+                throw new IdInvalidException("Invalid order item");
+            List<Long> options = new ArrayList<>();
+            if (item.getOrderItemOptions() != null)
+                for (var option : item.getOrderItemOptions()) {
+                    if (option.getMenuOption() == null || option.getMenuOption().getId() == null)
+                        throw new IdInvalidException("Invalid menu option");
+                    options.add(option.getMenuOption().getId());
                 }
-
-                // Validate dish via REST
-                Map<String, Object> dishData = restaurantServiceClient.getDishById(reqItem.getDish().getId());
-                if (dishData == null) {
-                    throw new IdInvalidException("Dish not found with id: " + reqItem.getDish().getId());
-                }
-                if (reqItem.getQuantity() == null || reqItem.getQuantity() <= 0) {
-                    throw new IdInvalidException("Quantity must be greater than 0");
-                }
-
-                BigDecimal dishPrice = getBigDecimalValue(dishData, "price");
-                BigDecimal itemPrice = dishPrice.multiply(new BigDecimal(reqItem.getQuantity()));
-
-                OrderItem orderItem = OrderItem.builder()
-                        // Order will be set later by the Facade
-                        .dishId(reqItem.getDish().getId())
-                        .quantity(reqItem.getQuantity())
-                        .build();
-
-                // Process options
-                if (reqItem.getOrderItemOptions() != null && !reqItem.getOrderItemOptions().isEmpty()) {
-                    List<OrderItemOption> itemOptions = new ArrayList<>();
-                    for (ReqOrderDTO.OrderItem.OrderItemOption reqOption : reqItem.getOrderItemOptions()) {
-                        if (reqOption.getMenuOption() == null || reqOption.getMenuOption().getId() == null) {
-                            throw new IdInvalidException("Menu option is required");
-                        }
-                        Map<String, Object> menuOptionData = restaurantServiceClient
-                                .getMenuOptionById(reqOption.getMenuOption().getId());
-                        if (menuOptionData == null) {
-                            throw new IdInvalidException(
-                                    "Menu option not found with id: " + reqOption.getMenuOption().getId());
-                        }
-
-                        BigDecimal optionPrice = getBigDecimalValue(menuOptionData, "priceAdjustment");
-                        String optionName = getStringValue(menuOptionData, "name");
-
-                        OrderItemOption itemOption = OrderItemOption.builder()
-                                .orderItem(orderItem)
-                                .menuOptionId(reqOption.getMenuOption().getId())
-                                .optionName(optionName)
-                                .priceAtPurchase(optionPrice)
-                                .build();
-                        itemOptions.add(itemOption);
-                        itemPrice = itemPrice.add(optionPrice.multiply(new BigDecimal(reqItem.getQuantity())));
-                    }
-                    orderItem.setOrderItemOptions(itemOptions);
-                }
-
-                orderItem.setPriceAtPurchase(itemPrice);
-                subtotal = subtotal.add(itemPrice);
-                orderItems.add(orderItem);
-            }
+            requested.add(
+                    Map.of(
+                            "dishId",
+                            item.getDish().getId(),
+                            "quantity",
+                            item.getQuantity(),
+                            "menuOptionIds",
+                            options));
         }
-
-        context.setOrderItems(orderItems);
-        context.setSubtotal(subtotal);
+        Map<String, Object> quote =
+                restaurantServiceClient.quote(
+                        reqOrderDTO.getRestaurant().getId(), Map.of("items", requested));
+        if (quote == null
+                || !(quote.get("items") instanceof List<?> quoted)
+                || quoted.size() != requested.size())
+            throw new IllegalStateException("Invalid restaurant quote");
+        List<OrderItem> items = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        for (Object raw : quoted) {
+            Map<?, ?> item = (Map<?, ?>) raw;
+            BigDecimal price = new BigDecimal(item.get("price").toString());
+            int quantity = ((Number) item.get("quantity")).intValue();
+            OrderItem entity =
+                    OrderItem.builder()
+                            .dishId(((Number) item.get("dishId")).longValue())
+                            .quantity(quantity)
+                            .dishNameSnapshot(item.get("dishName").toString())
+                            .unitPriceSnapshot(price)
+                            .build();
+            List<OrderItemOption> options = new ArrayList<>();
+            for (Object rawOption : (List<?>) item.get("options")) {
+                Map<?, ?> option = (Map<?, ?>) rawOption;
+                BigDecimal adjustment = new BigDecimal(option.get("priceAdjustment").toString());
+                options.add(
+                        OrderItemOption.builder()
+                                .orderItem(entity)
+                                .menuOptionId(((Number) option.get("id")).longValue())
+                                .optionName(option.get("name").toString())
+                                .priceAtPurchase(adjustment)
+                                .build());
+                price = price.add(adjustment);
+            }
+            entity.setOrderItemOptions(options);
+            entity.setPriceAtPurchase(price.multiply(BigDecimal.valueOf(quantity)));
+            total = total.add(entity.getPriceAtPurchase());
+            items.add(entity);
+        }
+        if (total.compareTo(new BigDecimal(quote.get("totalAmount").toString())) != 0)
+            throw new IllegalStateException("Restaurant quote total mismatch");
+        context.setSubtotal(total);
+        context.setOrderItems(items);
 
         super.handle(context);
     }

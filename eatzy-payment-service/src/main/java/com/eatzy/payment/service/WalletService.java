@@ -5,18 +5,20 @@ import com.eatzy.common.util.SecurityUtils;
 import com.eatzy.payment.domain.Wallet;
 import com.eatzy.payment.dto.response.ResWalletDTO;
 import com.eatzy.payment.repository.WalletRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.Optional;
 
 @Service
 public class WalletService {
     private final WalletRepository walletRepository;
+    private final EntityManager entityManager;
 
-    public WalletService(WalletRepository walletRepository) {
+    public WalletService(WalletRepository walletRepository, EntityManager entityManager) {
         this.walletRepository = walletRepository;
+        this.entityManager = entityManager;
     }
 
     public Wallet getWalletById(Long id) {
@@ -27,7 +29,7 @@ public class WalletService {
         return walletRepository.findByUserId(userId).orElse(null);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Wallet createWallet(Long userId) throws IdInvalidException {
         if (walletRepository.findByUserId(userId).isPresent()) {
             throw new IdInvalidException("Wallet already exists for user ID: " + userId);
@@ -40,7 +42,7 @@ public class WalletService {
         return walletRepository.save(wallet);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void addBalance(Long walletId, BigDecimal amount) throws IdInvalidException {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IdInvalidException("Amount to add must be greater than 0");
@@ -51,11 +53,14 @@ public class WalletService {
             throw new IdInvalidException("Wallet not found with id: " + walletId);
         }
 
-        wallet.setBalance(wallet.getBalance().add(amount));
-        walletRepository.save(wallet);
+        if (walletRepository.creditBalance(walletId, amount) != 1) {
+            throw new IdInvalidException("Wallet not found with id: " + walletId);
+        }
+        // Bulk updates bypass the persistence context. Refresh so callers record the actual balance.
+        entityManager.refresh(wallet);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void subtractBalance(Long walletId, BigDecimal amount) throws IdInvalidException {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IdInvalidException("Amount to subtract must be greater than 0");
@@ -66,12 +71,11 @@ public class WalletService {
             throw new IdInvalidException("Wallet not found with id: " + walletId);
         }
 
-        if (wallet.getBalance().compareTo(amount) < 0) {
+        // The condition and debit execute together, including when concurrent requests share a wallet.
+        if (walletRepository.debitBalance(walletId, amount) != 1) {
             throw new IdInvalidException("Insufficient balance");
         }
-
-        wallet.setBalance(wallet.getBalance().subtract(amount));
-        walletRepository.save(wallet);
+        entityManager.refresh(wallet);
     }
 
     /**

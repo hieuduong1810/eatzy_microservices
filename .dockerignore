@@ -1,4 +1,4 @@
-# Generated files; Docker consumes only docker-artifacts/*.jar.
+# Release Dockerfiles consume docker-artifacts/*.jar; Dockerfile.local uses its own ignore file.
 build/
 **/build/
 bin/
@@ -25,3 +25,4 @@ bin/
 **/*.pyc
 **/.venv/
 **/venv/
+/database/

@@ -1,19 +1,25 @@
 package com.eatzy.auth.domain;
 
-import java.time.Instant;
-import java.util.List;
-
+import com.eatzy.common.util.SecurityUtils;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
+
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import com.eatzy.common.util.SecurityUtils;
+
+import java.time.Instant;
+import java.util.List;
 
 @Entity
-@Table(name = "permissions")
+@Table(
+        name = "permissions",
+        uniqueConstraints =
+                @UniqueConstraint(
+                        name = "uk_permission_endpoint",
+                        columnNames = {"api_path", "method", "module"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -21,14 +27,22 @@ public class Permission {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Version @JsonIgnore private Long version;
+
     @NotBlank(message = "Tên quyền không được để trống")
     private String name;
+
     @NotBlank(message = "Đường dẫn API không được để trống")
+    @Column(name = "api_path")
     private String apiPath;
+
     @NotBlank(message = "Phương thức không được để trống")
     private String method;
+
     @NotBlank(message = "Module không được để trống")
     private String module;
+
     private Instant createdAt;
     private Instant updatedAt;
     private String createdBy;
@@ -47,17 +61,19 @@ public class Permission {
 
     @PrePersist
     public void handleBeforeCreate() {
-        this.createdBy = SecurityUtils.getCurrentUserLogin().isPresent()
-                ? SecurityUtils.getCurrentUserLogin().get()
-                : "";
+        this.createdBy =
+                SecurityUtils.getCurrentUserLogin().isPresent()
+                        ? SecurityUtils.getCurrentUserLogin().get()
+                        : "";
         this.createdAt = Instant.now();
     }
 
     @PreUpdate
     public void handleBeforeUpdate() {
-        this.updatedBy = SecurityUtils.getCurrentUserLogin().isPresent()
-                ? SecurityUtils.getCurrentUserLogin().get()
-                : "";
+        this.updatedBy =
+                SecurityUtils.getCurrentUserLogin().isPresent()
+                        ? SecurityUtils.getCurrentUserLogin().get()
+                        : "";
         this.updatedAt = Instant.now();
     }
 }

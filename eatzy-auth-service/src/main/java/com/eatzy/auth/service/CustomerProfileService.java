@@ -45,6 +45,7 @@ public class CustomerProfileService {
     }
 
     public CustomerProfile createCustomerProfile(CustomerProfile customerProfile) throws IdInvalidException {
+        if (customerProfile.getId() != 0) throw new IdInvalidException("New records must not include an ID");
         // check user exists
         if (customerProfile.getUser() != null) {
             User user = this.userService.getUserById(customerProfile.getUser().getId());
@@ -119,6 +120,7 @@ public class CustomerProfileService {
     }
 
     public CustomerProfile createCurrentUserProfile(CustomerProfile customerProfile) throws IdInvalidException {
+        if (customerProfile.getId() != 0) throw new IdInvalidException("New records must not include an ID");
         String userEmail = SecurityUtils.getCurrentUserLogin()
                 .orElseThrow(() -> new IdInvalidException("No authenticated user found"));
 

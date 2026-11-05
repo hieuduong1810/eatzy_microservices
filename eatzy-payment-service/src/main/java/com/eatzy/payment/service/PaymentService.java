@@ -18,6 +18,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 
 @Service
@@ -70,10 +71,12 @@ public class PaymentService {
         return strategy.processCallback(queryParams);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> processRefund(Long orderId, Long customerId, BigDecimal refundAmount)
             throws IdInvalidException {
         Map<String, Object> result = new HashMap<>();
+
+        validatePaymentAmount(orderId, refundAmount);
 
         Long adminId = getAdminId();
         if (adminId == null)
@@ -122,14 +125,23 @@ public class PaymentService {
         return result;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> processCODPaymentOnDelivery(Long orderId, Long driverId, BigDecimal totalAmount)
             throws IdInvalidException {
         Map<String, Object> result = new HashMap<>();
 
+        validatePaymentAmount(orderId, totalAmount);
+
         Wallet driverWallet = walletService.getWalletByUserId(driverId);
         if (driverWallet == null)
             throw new IdInvalidException("Driver wallet not found");
+
+        Long adminId = getAdminId();
+        if (adminId == null)
+            throw new IdInvalidException("Admin user not found");
+        Wallet adminWallet = walletService.getWalletByUserId(adminId);
+        if (adminWallet == null)
+            throw new IdInvalidException("Admin wallet not found");
 
         WalletTransaction driverTransaction = WalletTransaction.builder()
                 .wallet(driverWallet)
@@ -143,27 +155,27 @@ public class PaymentService {
                 .build();
         walletTransactionService.createWalletTransaction(driverTransaction);
 
-        Long adminId = getAdminId();
-        if (adminId != null) {
-            Wallet adminWallet = walletService.getWalletByUserId(adminId);
-            if (adminWallet != null) {
-                WalletTransaction adminTransaction = WalletTransaction.builder()
-                        .wallet(adminWallet)
-                        .transactionType(TransactionType.COD_RECEIVED)
-                        .amount(totalAmount)
-                        .balanceAfter(adminWallet.getBalance().add(totalAmount))
-                        .description("COD payment received from order #" + orderId)
-                        .orderId(orderId)
-                        .status("SUCCESS")
-                        .transactionDate(Instant.now())
-                        .build();
-                walletTransactionService.createWalletTransaction(adminTransaction);
-            }
-        }
+        WalletTransaction adminTransaction = WalletTransaction.builder()
+                .wallet(adminWallet)
+                .transactionType(TransactionType.COD_RECEIVED)
+                .amount(totalAmount)
+                .balanceAfter(adminWallet.getBalance().add(totalAmount))
+                .description("COD payment received from order #" + orderId)
+                .orderId(orderId)
+                .status("SUCCESS")
+                .transactionDate(Instant.now())
+                .build();
+        walletTransactionService.createWalletTransaction(adminTransaction);
 
         result.put("success", true);
         result.put("message", "COD payment recorded successfully");
         return result;
+    }
+
+    private void validatePaymentAmount(Long orderId, BigDecimal amount) throws IdInvalidException {
+        if (orderId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IdInvalidException("Order ID and positive payment amount are required");
+        }
     }
 
     public Map<String, BigDecimal> calculateCommissions(BigDecimal deliveryFee, BigDecimal subtotal) {
@@ -202,7 +214,7 @@ public class PaymentService {
         BigDecimal totalDiscount = BigDecimal.ZERO;
         Instant now = Instant.now();
 
-        for (Long vId : voucherIds) {
+        for (Long vId : new LinkedHashSet<>(voucherIds)) {
             Voucher v = voucherService.findVoucherEntityById(vId);
             if (v == null || !v.getActive())
                 continue;
@@ -230,7 +242,7 @@ public class PaymentService {
             // Usage validation
             if (customerId != null && v.getUsageLimitPerUser() != null) {
                 try {
-                    Long usageCount = orderServiceClient.countByCustomerIdAndVoucherId(customerId, vId);
+                    Long usageCount = voucherService.countUsage(customerId, vId);
                     if (usageCount != null && usageCount >= v.getUsageLimitPerUser()) {
                         continue; // limit reached
                     }

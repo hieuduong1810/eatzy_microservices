@@ -1,56 +1,73 @@
 package com.eatzy.order.kafka;
 
-import com.eatzy.common.event.OrderCreatedEvent;
-import com.eatzy.common.event.OrderDeliveredEvent;
-import com.eatzy.common.event.OrderStatusChangedEvent;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.stereotype.Component;
+import com.eatzy.common.event.*;
+import com.eatzy.order.domain.OrderOutboxEvent;
+import com.eatzy.order.repository.OrderOutboxRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
-/**
- * Observer/Pub-Sub Pattern: Publishes order events to Kafka topics.
- * Notification Service (Domain 6) will consume these events and push WebSocket to clients.
- */
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+import java.util.UUID;
+
+/** Events and domain writes commit together. Delivery is at least once, with stable event IDs. */
 @Component
 public class OrderEventProducer {
+    private final OrderOutboxRepository outbox;
+    private final ObjectMapper json;
 
-    private static final Logger log = LoggerFactory.getLogger(OrderEventProducer.class);
-
-    private static final String ORDER_EVENTS_TOPIC = "order-events";
-
-    private final KafkaTemplate<String, Object> kafkaTemplate;
-
-    public OrderEventProducer(KafkaTemplate<String, Object> kafkaTemplate) {
-        this.kafkaTemplate = kafkaTemplate;
+    public OrderEventProducer(OrderOutboxRepository outbox, ObjectMapper json) {
+        this.outbox = outbox;
+        this.json = json;
     }
 
+    @Transactional
     public void publishOrderCreated(OrderCreatedEvent event) {
-        log.info("📤 Publishing OrderCreatedEvent: {}", event);
-        kafkaTemplate.send(ORDER_EVENTS_TOPIC, "order-created", event);
+        append("order-events", "order-created", event);
     }
 
+    @Transactional
     public void publishOrderStatusChanged(OrderStatusChangedEvent event) {
-        log.info("📤 Publishing OrderStatusChangedEvent: {}", event);
-        kafkaTemplate.send(ORDER_EVENTS_TOPIC, "order-status-changed", event);
+        append("order-events", "order-status-changed", event);
     }
 
+    @Transactional
     public void publishOrderDelivered(OrderDeliveredEvent event) {
-        log.info("📤 Publishing OrderDeliveredEvent: {}", event);
-        kafkaTemplate.send(ORDER_EVENTS_TOPIC, "order-delivered", event);
+        append("order-events", "order-delivered", event);
     }
 
+    @Transactional
     public void publishTrackPlaceOrder(Long customerId, Long restaurantId) {
-        java.util.Map<String, Object> event = new java.util.HashMap<>();
-        event.put("action", "PLACED");
-        event.put("userId", customerId);
-        event.put("restaurantId", restaurantId);
-        log.info("📤 Publishing Interaction Event for Scoring: {}", event);
-        kafkaTemplate.send("order_events_topic", event);
+        append(
+                "order_events_topic",
+                customerId.toString(),
+                Map.of(
+                        "eventId",
+                        UUID.randomUUID().toString(),
+                        "action",
+                        "PLACED",
+                        "userId",
+                        customerId,
+                        "restaurantId",
+                        restaurantId));
     }
 
-    public void publishDriverOnlineEvent(com.eatzy.common.event.DriverOnlineEvent event) {
-        log.info("📤 Publishing DriverOnlineEvent from order-service: {}", event);
-        kafkaTemplate.send("driver-events", event);
+    @Transactional
+    public void publishDriverOnlineEvent(DriverOnlineEvent event) {
+        append("driver-events", null, event);
+    }
+
+    private void append(String topic, String key, Object event) {
+        try {
+            OrderOutboxEvent row = new OrderOutboxEvent();
+            row.setTopic(topic);
+            row.setMessageKey(key);
+            row.setPayloadType(event instanceof Map ? "java.util.Map" : event.getClass().getName());
+            row.setPayload(json.writeValueAsString(event));
+            outbox.save(row);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Cannot serialize order event", e);
+        }
     }
 }

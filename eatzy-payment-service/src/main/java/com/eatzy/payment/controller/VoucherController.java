@@ -11,6 +11,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.List;
 
@@ -23,12 +24,14 @@ public class VoucherController {
         this.voucherService = voucherService;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<ResVoucherDTO> createVoucher(@RequestBody Voucher voucher) throws IdInvalidException {
         ResVoucherDTO dto = voucherService.createVoucher(voucher);
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/all-restaurants")
     public ResponseEntity<ResVoucherDTO> createVoucherForAllRestaurants(@RequestBody Voucher voucher)
             throws IdInvalidException {
@@ -36,6 +39,7 @@ public class VoucherController {
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping
     public ResponseEntity<ResVoucherDTO> updateVoucher(@RequestBody Voucher voucher) throws IdInvalidException {
         ResVoucherDTO dto = voucherService.updateVoucher(voucher);
@@ -65,6 +69,7 @@ public class VoucherController {
         return ResponseEntity.ok(voucherService.getVouchersByRestaurantId(restaurantId));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteVoucher(@PathVariable long id) {
         voucherService.deleteVoucher(id);

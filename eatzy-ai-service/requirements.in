@@ -1,0 +1,9 @@
+fastapi==0.162.0
+uvicorn==0.53.0
+python-dotenv==1.2.4
+py-eureka-client==0.13.3
+requests==2.34.2
+prometheus-fastapi-instrumentator==8.1.0
+httpx==0.28.1
+redis==8.1.0
+starlette==1.9.0

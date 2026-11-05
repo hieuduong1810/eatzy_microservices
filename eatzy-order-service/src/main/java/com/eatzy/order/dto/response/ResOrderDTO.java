@@ -1,6 +1,7 @@
 package com.eatzy.order.dto.response;
 
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +32,7 @@ public class ResOrderDTO {
     private BigDecimal totalAmount;
     private String paymentMethod;
     private String paymentStatus;
+    private String workflowStatus;
     private String cancellationReason;
     private Instant createdAt;
     private Instant preparingAt;
@@ -58,7 +60,7 @@ public class ResOrderDTO {
         private long id;
         private String name;
         private String email;
-        private String avatar;   // driver's profile photo URL (from driverProfile.profilePhoto)
+        private String avatar; // driver's profile photo URL (from driverProfile.profilePhoto)
         private String vehicleType;
         private String vehicleDetails;
         private String averageRating;

@@ -15,8 +15,11 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
+// Profile/status updates must not rewrite an unchanged, stale refresh token after rotation/logout.
+@DynamicUpdate
 @Table(name = "users")
 @Getter
 @Setter
@@ -34,6 +37,8 @@ public class User {
     private String password;
 
     @NotBlank(message = "Email không được để trống")
+    @jakarta.validation.constraints.Email
+    @Column(unique = true, nullable = false)
     private String email;
     private String phoneNumber;
     private Integer age;
@@ -43,9 +48,14 @@ public class User {
 
     private String address;
     private Boolean isActive;
+    @JsonIgnore
+    private boolean accountBlocked;
 
     @Column(columnDefinition = "MEDIUMTEXT")
     private String refreshToken;
+    @JsonIgnore
+    @Column(name="session_id", length=36)
+    private String sessionId;
 
     private Instant createdAt;
     private Instant updatedAt;

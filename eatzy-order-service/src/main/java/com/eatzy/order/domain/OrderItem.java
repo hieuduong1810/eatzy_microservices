@@ -1,7 +1,9 @@
 package com.eatzy.order.domain;
 
 import jakarta.persistence.*;
+
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -26,8 +28,13 @@ public class OrderItem {
     private Long dishId;
 
     private Integer quantity;
+    private String dishNameSnapshot;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal unitPriceSnapshot;
 
     @OneToMany(mappedBy = "orderItem", cascade = CascadeType.ALL)
+    @org.hibernate.annotations.BatchSize(size = 100)
     private List<OrderItemOption> orderItemOptions;
 
     @Column(precision = 10, scale = 2)

@@ -9,6 +9,7 @@ import java.util.Optional;
 
 @Repository
 public interface EmailVerificationRepository extends JpaRepository<EmailVerification, Long> {
+    boolean existsByUserAndIsVerifiedTrue(User user);
     Optional<EmailVerification> findByEmailAndOtpCodeAndIsVerifiedFalse(String email, String otpCode);
 
     Optional<EmailVerification> findTopByUserOrderByCreatedAtDesc(User user);

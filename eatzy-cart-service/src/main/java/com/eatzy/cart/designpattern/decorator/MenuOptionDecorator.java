@@ -2,9 +2,7 @@ package com.eatzy.cart.designpattern.decorator;
 
 import java.math.BigDecimal;
 
-/**
- * Concrete Decorator: Adds Menu Option (Topping) Price
- */
+/** Concrete Decorator: Adds Menu Option (Topping) Price */
 public class MenuOptionDecorator extends PriceDecorator {
 
     private final BigDecimal optionPrice;

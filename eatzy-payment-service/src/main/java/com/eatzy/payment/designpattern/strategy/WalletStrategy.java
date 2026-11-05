@@ -48,7 +48,7 @@ public class WalletStrategy implements PaymentStrategy {
     }
 
     @Override
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> initiatePayment(ReqPaymentInitiateDTO req) throws Exception {
         Map<String, Object> result = new HashMap<>();
 
@@ -56,7 +56,8 @@ public class WalletStrategy implements PaymentStrategy {
         Long orderId = req.getOrderId();
         BigDecimal totalAmount = req.getAmount();
 
-        if (customerId == null || orderId == null || totalAmount == null) {
+        if (customerId == null || orderId == null || totalAmount == null
+                || totalAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IdInvalidException("Missing required parameters for WALLET payment");
         }
 
@@ -71,6 +72,15 @@ public class WalletStrategy implements PaymentStrategy {
             return result;
         }
 
+        Long adminId = getAdminId();
+        if (adminId == null) {
+            throw new IdInvalidException("Admin user not found");
+        }
+        Wallet adminWallet = walletService.getWalletByUserId(adminId);
+        if (adminWallet == null) {
+            throw new IdInvalidException("Admin wallet not found");
+        }
+
         WalletTransaction customerTransaction = WalletTransaction.builder()
                 .wallet(customerWallet)
                 .transactionType(TransactionType.PAYMENT)
@@ -83,23 +93,17 @@ public class WalletStrategy implements PaymentStrategy {
                 .build();
         walletTransactionService.createWalletTransaction(customerTransaction);
 
-        Long adminId = getAdminId();
-        if (adminId != null) {
-            Wallet adminWallet = walletService.getWalletByUserId(adminId);
-            if (adminWallet != null) {
-                WalletTransaction adminTransaction = WalletTransaction.builder()
-                        .wallet(adminWallet)
-                        .transactionType(TransactionType.PAYMENT_RECEIVED)
-                        .amount(totalAmount)
-                        .balanceAfter(adminWallet.getBalance().add(totalAmount))
-                        .description("Payment received from order #" + orderId)
-                        .orderId(orderId)
-                        .status("SUCCESS")
-                        .transactionDate(Instant.now())
-                        .build();
-                walletTransactionService.createWalletTransaction(adminTransaction);
-            }
-        }
+        WalletTransaction adminTransaction = WalletTransaction.builder()
+                .wallet(adminWallet)
+                .transactionType(TransactionType.PAYMENT_RECEIVED)
+                .amount(totalAmount)
+                .balanceAfter(adminWallet.getBalance().add(totalAmount))
+                .description("Payment received from order #" + orderId)
+                .orderId(orderId)
+                .status("SUCCESS")
+                .transactionDate(Instant.now())
+                .build();
+        walletTransactionService.createWalletTransaction(adminTransaction);
 
         result.put("success", true);
         result.put("message", "Payment successful");

@@ -5,6 +5,7 @@ import lombok.*;
 import java.math.BigDecimal;
 
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "addresses")
 @Getter
 @Setter

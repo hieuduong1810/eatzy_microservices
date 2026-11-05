@@ -31,13 +31,16 @@ public class RestaurantEventListener {
     private final EmailSenderService emailSenderService;
     private final WebSocketService webSocketService;
     private final NotificationFactory notificationFactory;
+    private final com.eatzy.communication.designpattern.adapter.AuthServiceClient auth;
 
     public RestaurantEventListener(EmailSenderService emailSenderService,
                                     WebSocketService webSocketService,
-                                    NotificationFactory notificationFactory) {
+                                    NotificationFactory notificationFactory,
+                                    com.eatzy.communication.designpattern.adapter.AuthServiceClient auth) {
         this.emailSenderService = emailSenderService;
         this.webSocketService = webSocketService;
         this.notificationFactory = notificationFactory;
+        this.auth=auth;
     }
 
     @KafkaListener(topics = "restaurant-events", groupId = "communication-group",
@@ -47,7 +50,7 @@ public class RestaurantEventListener {
             rawEvent = ((org.apache.kafka.clients.consumer.ConsumerRecord<?, ?>) rawEvent).value();
         }
 
-        log.info("📥 Received event on restaurant-events topic: {}", rawEvent);
+        log.debug("Received restaurant lifecycle event");
 
         try {
             ObjectMapper mapper = new ObjectMapper();
@@ -56,15 +59,16 @@ public class RestaurantEventListener {
 
             RestaurantApprovedEvent event = mapper.convertValue(rawEvent, RestaurantApprovedEvent.class);
 
-            if (event == null || event.getOwnerEmail() == null) {
-                log.warn("⚠️ Received null or incomplete RestaurantApprovedEvent, skipping.");
-                return;
-            }
+            if(event==null || event.getOwnerId()==null)throw new IllegalArgumentException("Owner ID required; historical events require reconciliation");
+            var owner=auth.getUserById(event.getOwnerId());
+            if(owner==null || !(owner.get("email") instanceof String email) || email.isBlank())throw new IllegalStateException("Owner identity unavailable");
+            event.setOwnerEmail(email);
 
             handleRestaurantApproved(event);
 
         } catch (Exception e) {
             log.error("❌ Error processing restaurant event: {}", e.getMessage(), e);
+            throw new IllegalStateException("Notification processing must be retried",e);
         }
     }
 

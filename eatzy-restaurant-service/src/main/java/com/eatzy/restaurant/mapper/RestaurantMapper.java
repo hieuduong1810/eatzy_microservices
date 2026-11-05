@@ -108,6 +108,13 @@ public class RestaurantMapper {
                     .collect(Collectors.toList());
         }
 
+        if (categoriesDTO == null) categoriesDTO = new java.util.ArrayList<>();
+        if (r.getDishes() != null) {
+            List<ResDishDTO> uncategorized = r.getDishes().stream().filter(d -> d.getCategory() == null)
+                    .map(d -> new com.eatzy.restaurant.mapper.DishMapper().convertToResDishDTO(d)).toList();
+            if (!uncategorized.isEmpty()) categoriesDTO.add(new ResDishCategoryDTO(null, "Uncategorized", uncategorized));
+        }
+
         return new ResRestaurantMenuDTO(
                 r.getId(),
                 r.getName(),
@@ -115,11 +122,19 @@ public class RestaurantMapper {
     }
 
     public ResRestaurantMagazineDTO convertToMagazineDTO(Restaurant r) {
+        return convertToMagazineDTO(r, true);
+    }
+
+    public ResRestaurantMagazineDTO convertToRankingDTO(Restaurant r) {
+        return convertToMagazineDTO(r, false);
+    }
+
+    private ResRestaurantMagazineDTO convertToMagazineDTO(Restaurant r, boolean includeMenu) {
         if (r == null)
             return null;
 
         List<ResRestaurantMagazineDTO.Category> categoriesDTO = null;
-        if (r.getDishCategories() != null) {
+        if (includeMenu && r.getDishCategories() != null) {
             categoriesDTO = r.getDishCategories().stream()
                     .map(cat -> new ResRestaurantMagazineDTO.Category(
                             cat.getId(),

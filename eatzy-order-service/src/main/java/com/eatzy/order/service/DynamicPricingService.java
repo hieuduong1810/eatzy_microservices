@@ -2,7 +2,9 @@ package com.eatzy.order.service;
 
 import com.eatzy.order.designpattern.adapter.AuthServiceClient;
 import com.eatzy.order.repository.OrderRepository;
+
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -13,12 +15,11 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Service to calculate dynamic pricing surge multiplier based on:
- * 1. Weather conditions (from WeatherService)
- * 2. Peak hours (lunch: 11-13h, dinner: 18-20h)
- * 3. Supply/Demand ratio (available drivers vs pending orders)
- * 
- * Formula: K_surge = min(M_weather × M_peak × M_supply, MAX_SURGE)
+ * Service to calculate dynamic pricing surge multiplier based on: 1. Weather conditions (from
+ * WeatherService) 2. Peak hours (lunch: 11-13h, dinner: 18-20h) 3. Supply/Demand ratio (available
+ * drivers vs pending orders)
+ *
+ * <p>Formula: K_surge = min(M_weather × M_peak × M_supply, MAX_SURGE)
  */
 @Service
 @Slf4j
@@ -35,7 +36,8 @@ public class DynamicPricingService {
     private static final BigDecimal MAX_SUPPLY_MULTIPLIER = new BigDecimal("2.0");
 
     // Order statuses that need drivers
-    private static final List<String> PENDING_ORDER_STATUSES = Arrays.asList("PENDING", "PREPARING");
+    private static final List<String> PENDING_ORDER_STATUSES =
+            Arrays.asList("PENDING", "PREPARING");
 
     private final WeatherService weatherService;
     private final OrderRepository orderRepository;
@@ -52,8 +54,8 @@ public class DynamicPricingService {
 
     /**
      * Calculate the combined surge multiplier for dynamic pricing.
-     * 
-     * @param latitude  Location latitude (restaurant location)
+     *
+     * @param latitude Location latitude (restaurant location)
      * @param longitude Location longitude (restaurant location)
      * @return Combined surge multiplier (capped at MAX_SURGE)
      */
@@ -64,10 +66,11 @@ public class DynamicPricingService {
         BigDecimal supplyDemandMultiplier = getSupplyDemandMultiplier(latitude, longitude);
 
         // Calculate combined surge: M_weather × M_peak × M_supply
-        BigDecimal combinedSurge = weatherMultiplier
-                .multiply(peakMultiplier)
-                .multiply(supplyDemandMultiplier)
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal combinedSurge =
+                weatherMultiplier
+                        .multiply(peakMultiplier)
+                        .multiply(supplyDemandMultiplier)
+                        .setScale(2, RoundingMode.HALF_UP);
 
         // Cap at maximum surge multiplier
         if (combinedSurge.compareTo(MAX_SURGE_MULTIPLIER) > 0) {
@@ -79,15 +82,18 @@ public class DynamicPricingService {
             combinedSurge = MIN_SURGE_MULTIPLIER;
         }
 
-        log.info("💰 Dynamic Pricing - Weather: {}, Peak: {}, Supply/Demand: {} => Combined Surge: {}",
-                weatherMultiplier, peakMultiplier, supplyDemandMultiplier, combinedSurge);
+        log.info(
+                "💰 Dynamic Pricing - Weather: {}, Peak: {}, Supply/Demand: {} => Combined Surge:"
+                    + " {}",
+                weatherMultiplier,
+                peakMultiplier,
+                supplyDemandMultiplier,
+                combinedSurge);
 
         return combinedSurge;
     }
 
-    /**
-     * Get weather-based multiplier from WeatherService
-     */
+    /** Get weather-based multiplier from WeatherService */
     private BigDecimal getWeatherMultiplier(BigDecimal latitude, BigDecimal longitude) {
         try {
             return weatherService.getWeatherMultiplier(latitude, longitude);
@@ -98,9 +104,9 @@ public class DynamicPricingService {
     }
 
     /**
-     * Calculate peak hour multiplier based on current time.
-     * Peak hours: 11:00-13:00 (lunch), 18:00-20:00 (dinner)
-     * 
+     * Calculate peak hour multiplier based on current time. Peak hours: 11:00-13:00 (lunch),
+     * 18:00-20:00 (dinner)
+     *
      * @return Peak hour multiplier (1.0 or 1.2)
      */
     public BigDecimal getPeakHourMultiplier() {
@@ -111,7 +117,10 @@ public class DynamicPricingService {
         boolean isPeakHour = (hour >= 11 && hour < 13) || (hour >= 18 && hour < 20);
 
         if (isPeakHour) {
-            log.info("Current time {} is peak hour, applying multiplier {}", now, PEAK_HOUR_MULTIPLIER);
+            log.info(
+                    "Current time {} is peak hour, applying multiplier {}",
+                    now,
+                    PEAK_HOUR_MULTIPLIER);
             return PEAK_HOUR_MULTIPLIER;
         }
 
@@ -119,16 +128,14 @@ public class DynamicPricingService {
     }
 
     /**
-     * Calculate supply/demand multiplier based on ratio of pending orders to
-     * available drivers.
-     * 
-     * Formula: ratio = pendingOrders / availableDrivers
-     * - ratio <= 1: multiplier = 1.0 (balanced or oversupply)
-     * - ratio > 1: multiplier scales up to 2.0 (shortage)
-     * 
-     * Note: Both drivers and orders are counted GLOBALLY for consistency.
-     * 
-     * @param latitude  Not used (kept for API compatibility)
+     * Calculate supply/demand multiplier based on ratio of pending orders to available drivers.
+     *
+     * <p>Formula: ratio = pendingOrders / availableDrivers - ratio <= 1: multiplier = 1.0 (balanced
+     * or oversupply) - ratio > 1: multiplier scales up to 2.0 (shortage)
+     *
+     * <p>Note: Both drivers and orders are counted GLOBALLY for consistency.
+     *
+     * @param latitude Not used (kept for API compatibility)
      * @param longitude Not used (kept for API compatibility)
      * @return Supply/demand multiplier (1.0 to 2.0)
      */
@@ -139,10 +146,13 @@ public class DynamicPricingService {
 
             // Count ALL pending orders globally (CONFIRMED, PREPARING, READY without
             // driver)
-            long pendingOrders = orderRepository.countByOrderStatusInAndDriverIdIsNull(PENDING_ORDER_STATUSES);
+            long pendingOrders =
+                    orderRepository.countByOrderStatusInAndDriverIdIsNull(PENDING_ORDER_STATUSES);
 
-            log.info("📊 Supply/Demand - Global: {} pending orders, {} available drivers",
-                    pendingOrders, availableDrivers);
+            log.info(
+                    "📊 Supply/Demand - Global: {} pending orders, {} available drivers",
+                    pendingOrders,
+                    availableDrivers);
 
             // If no drivers available, return max multiplier
             if (availableDrivers == 0) {
@@ -173,19 +183,23 @@ public class DynamicPricingService {
             }
 
             BigDecimal result = new BigDecimal(multiplier).setScale(2, RoundingMode.HALF_UP);
-            log.info("📊 Supply/Demand - {} orders / {} drivers = {:.2f} => multiplier: {}",
-                    pendingOrders, availableDrivers, ratio, result);
+            log.info(
+                    "📊 Supply/Demand - {} orders / {} drivers = {:.2f} => multiplier: {}",
+                    pendingOrders,
+                    availableDrivers,
+                    ratio,
+                    result);
             return result;
 
         } catch (Exception e) {
-            log.info("Failed to calculate supply/demand multiplier, using default 1.0: {}", e.getMessage());
+            log.info(
+                    "Failed to calculate supply/demand multiplier, using default 1.0: {}",
+                    e.getMessage());
             return MIN_SUPPLY_MULTIPLIER;
         }
     }
 
-    /**
-     * Get a breakdown of all pricing factors for debugging/display purposes
-     */
+    /** Get a breakdown of all pricing factors for debugging/display purposes */
     public PricingBreakdown getPricingBreakdown(BigDecimal latitude, BigDecimal longitude) {
         BigDecimal weatherMultiplier = getWeatherMultiplier(latitude, longitude);
         BigDecimal peakMultiplier = getPeakHourMultiplier();
@@ -202,9 +216,7 @@ public class DynamicPricingService {
                 weather != null ? weather.getDescription() : "Unknown");
     }
 
-    /**
-     * Pricing breakdown DTO for API responses
-     */
+    /** Pricing breakdown DTO for API responses */
     public static class PricingBreakdown {
         private final BigDecimal weatherMultiplier;
         private final BigDecimal peakHourMultiplier;
@@ -212,8 +224,12 @@ public class DynamicPricingService {
         private final BigDecimal totalSurgeMultiplier;
         private final String weatherDescription;
 
-        public PricingBreakdown(BigDecimal weatherMultiplier, BigDecimal peakHourMultiplier,
-                BigDecimal supplyDemandMultiplier, BigDecimal totalSurgeMultiplier, String weatherDescription) {
+        public PricingBreakdown(
+                BigDecimal weatherMultiplier,
+                BigDecimal peakHourMultiplier,
+                BigDecimal supplyDemandMultiplier,
+                BigDecimal totalSurgeMultiplier,
+                String weatherDescription) {
             this.weatherMultiplier = weatherMultiplier;
             this.peakHourMultiplier = peakHourMultiplier;
             this.supplyDemandMultiplier = supplyDemandMultiplier;

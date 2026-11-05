@@ -47,7 +47,8 @@ public class RestaurantReportService {
 
         List<OrderClientDTO> orders = orderServiceClient.getOrdersByRestaurantAndDateRange(restaurantId, startDate,
                 endDate);
-        List<ReviewClientDTO> reviews = getRestaurantReviews(restaurantId, startDate, endDate);
+        var reviewStats=interactionServiceClient.statistics(restaurantId,startDate,endDate);
+        if(reviewStats==null)throw dependencyFailure();
 
         FullReportDTO report = new FullReportDTO();
 
@@ -55,7 +56,7 @@ public class RestaurantReportService {
         calculateRevenueAndOrders(orders, report);
 
         // Reviews
-        calculateReviews(reviews, report);
+        report.setTotalReviews(reviewStats.totalReviews());report.setAverageRating(reviewStats.averageRating());
 
         // Charts
         report.setRevenueChart(generateRevenueChart(orders, startDate, endDate));
@@ -112,17 +113,9 @@ public class RestaurantReportService {
     public MenuSummaryDTO getMenuReport(Long restaurantId)
             throws IdInvalidException {
         validateRestaurant(restaurantId);
-        List<OrderClientDTO> orders = orderServiceClient.getOrdersByRestaurantAndDateRange(restaurantId, null, null);
+        var sales=orderServiceClient.dishSales(restaurantId);
+        if(sales==null)throw dependencyFailure();
         List<Dish> allDishes = dishRepository.findByRestaurantId(restaurantId);
-        List<ReviewClientDTO> reviews = getRestaurantReviews(restaurantId, null, null); // Get all reviews to calc dish
-                                                                                        // ratings
-
-        log.info("getMenuReport for restaurantId={}: fetched {} orders, {} dishes, {} reviews", 
-                restaurantId, 
-                (orders != null ? orders.size() : "null"), 
-                (allDishes != null ? allDishes.size() : "null"), 
-                (reviews != null ? reviews.size() : "null"));
-
         MenuSummaryDTO summary = new MenuSummaryDTO();
         summary.setTotalDishes(allDishes.size());
         summary.setActiveDishes((int) allDishes.stream().filter(d -> d.getAvailabilityQuantity() > 0).count());
@@ -131,31 +124,7 @@ public class RestaurantReportService {
         Map<Long, Integer> dishOrderCounts = new HashMap<>();
         Map<Long, BigDecimal> dishRevenue = new HashMap<>();
 
-        if (orders != null) {
-            int deliveredCount = 0;
-            for (OrderClientDTO order : orders) {
-                if ("DELIVERED".equals(order.getOrderStatus()) && order.getOrderItems() != null) {
-                    deliveredCount++;
-                    for (OrderClientDTO.OrderItem item : order.getOrderItems()) {
-                        Long dishId = item.getDishId();
-                        log.info("Processing item in DELIVERED order: dishId={}, quantity={}, price={}", dishId, item.getQuantity(), item.getPriceAtPurchase());
-                        if (dishId == null)
-                            continue;
-
-                        dishOrderCounts.put(dishId, dishOrderCounts.getOrDefault(dishId, 0) + item.getQuantity());
-                        BigDecimal revenue = item.getPriceAtPurchase() != null ? item.getPriceAtPurchase()
-                                : BigDecimal.ZERO;
-                        dishRevenue.put(dishId, dishRevenue.getOrDefault(dishId, BigDecimal.ZERO).add(revenue));
-                    }
-                } else if (!"DELIVERED".equals(order.getOrderStatus())) {
-                    log.info("Ignoring order {} with status {}", order.getId(), order.getOrderStatus());
-                }
-            }
-            log.info("Found {} DELIVERED orders out of {} total orders", deliveredCount, orders.size());
-        }
-
-        log.info("Calculated dishOrderCounts: {}", dishOrderCounts);
-        log.info("Calculated dishRevenue: {}", dishRevenue);
+        for(var sale:sales){dishOrderCounts.put(sale.dishId(),Math.toIntExact(sale.quantity()));dishRevenue.put(sale.dishId(),sale.revenue());}
 
         List<MenuAnalyticsItemDTO> analyticsItems = new ArrayList<>();
         for (Dish dish : allDishes) {
@@ -170,23 +139,8 @@ public class RestaurantReportService {
             item.setTotalOrdered(dishOrderCounts.getOrDefault(dish.getId(), 0));
             item.setTotalRevenue(dishRevenue.getOrDefault(dish.getId(), BigDecimal.ZERO));
 
-            // Calc average rating
-            List<ReviewClientDTO> dishReviews = reviews.stream()
-                    .filter(r -> "DISH".equals(r.getReviewTarget())
-                            && String.valueOf(dish.getId()).equals(r.getTargetName()))
-                    .collect(Collectors.toList());
-
-            if (dishReviews.isEmpty()) {
-                item.setAverageRating(BigDecimal.ZERO);
-                item.setReviewCount(0);
-            } else {
-                double avg = dishReviews.stream().mapToInt(ReviewClientDTO::getRating).average().orElse(0);
-                item.setAverageRating(BigDecimal.valueOf(avg).setScale(1, RoundingMode.HALF_UP));
-                item.setReviewCount(dishReviews.size());
-            }
-
-            item.setTrend("stable");
-            item.setTrendPercent(BigDecimal.ZERO);
+            // Dish reviews and comparable-period trends have no source in the current domain.
+            item.setAverageRating(null);item.setReviewCount(null);item.setTrend(null);item.setTrendPercent(null);
 
             analyticsItems.add(item);
         }
@@ -237,45 +191,15 @@ public class RestaurantReportService {
     public ReviewSummaryDTO getReviewReport(Long restaurantId)
             throws IdInvalidException {
         validateRestaurant(restaurantId);
-        List<ReviewClientDTO> reviews = getRestaurantReviews(restaurantId, null, null);
-
-        log.info("getReviewReport for restaurantId={}: fetched {} reviews", restaurantId, (reviews != null ? reviews.size() : "null"));
-
-        ReviewSummaryDTO summary = new ReviewSummaryDTO();
-        summary.setTotalReviews(reviews != null ? reviews.size() : 0);
-
-        if (reviews == null || reviews.isEmpty()) {
-            log.info("Reviews list is empty or null, returning default summary");
-            summary.setAverageRating(BigDecimal.ZERO);
-            summary.setRatingDistribution(new RatingDistributionDTO(0, 0, 0, 0, 0));
-            summary.setRecentReviews(Collections.emptyList());
-            summary.setResponseRate(BigDecimal.ZERO);
-            summary.setAverageResponseTime(BigDecimal.ZERO);
-            return summary;
-        }
-
-        double avg = reviews.stream().mapToInt(ReviewClientDTO::getRating).average().orElse(0);
-        summary.setAverageRating(BigDecimal.valueOf(avg).setScale(1, RoundingMode.HALF_UP));
-
-        int[] stars = new int[6];
-        int repliedCount = 0;
-
-        for (ReviewClientDTO r : reviews) {
-            if (r.getRating() >= 1 && r.getRating() <= 5) {
-                stars[r.getRating()]++;
-            }
-            if (r.getReply() != null && !r.getReply().trim().isEmpty()) {
-                repliedCount++;
-            }
-        }
-
-        summary.setRatingDistribution(new RatingDistributionDTO(stars[1], stars[2], stars[3], stars[4], stars[5]));
-
-        summary.setResponseRate(BigDecimal.valueOf((double) repliedCount * 100 / reviews.size())
-                .setScale(1, RoundingMode.HALF_UP));
-
-        // Average response time not available easily, mock it or leave 0
-        summary.setAverageResponseTime(BigDecimal.ZERO);
+        var stats=interactionServiceClient.statistics(restaurantId,null,null);
+        var page=interactionServiceClient.recent("restaurant",restaurantId,1,10);
+        if(stats==null || page==null || page.result()==null)throw dependencyFailure();
+        List<ReviewClientDTO> reviews=page.result();
+        ReviewSummaryDTO summary=new ReviewSummaryDTO();
+        summary.setTotalReviews(stats.totalReviews());summary.setAverageRating(stats.averageRating());
+        summary.setRatingDistribution(new RatingDistributionDTO(stats.oneStar(),stats.twoStars(),stats.threeStars(),stats.fourStars(),stats.fiveStars()));
+        summary.setResponseRate(stats.totalReviews()==0?BigDecimal.ZERO:BigDecimal.valueOf(stats.repliedCount()).multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(stats.totalReviews()),1,RoundingMode.HALF_UP));
+        summary.setAverageResponseTime(null);
 
         List<ReviewReportItemDTO> recent = reviews.stream()
                 .sorted(Comparator.comparing(ReviewClientDTO::getCreatedAt).reversed())
@@ -311,6 +235,7 @@ public class RestaurantReportService {
 
         for (OrderClientDTO order : orders) {
             if ("DELIVERED".equals(order.getOrderStatus())) {
+                if(order.getSubtotal()==null || order.getRestaurantNetEarning()==null)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Historical report earnings require reconciliation");
                 completed++;
                 totalRev = totalRev.add(order.getSubtotal() != null ? order.getSubtotal() : BigDecimal.ZERO);
                 netRev = netRev.add(
@@ -373,6 +298,7 @@ public class RestaurantReportService {
 
         for (OrderClientDTO order : orders) {
             if ("DELIVERED".equals(order.getOrderStatus())) {
+                if(order.getSubtotal()==null || order.getRestaurantNetEarning()==null)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Historical report earnings require reconciliation");
                 LocalDate orderDate = order.getCreatedAt().atZone(ZoneId.systemDefault()).toLocalDate();
                 RevenueReportItemDTO item = map.get(orderDate);
                 if (item != null) {
@@ -445,33 +371,5 @@ public class RestaurantReportService {
         }
     }
 
-    private List<ReviewClientDTO> getRestaurantReviews(Long restaurantId, Instant startDate, Instant endDate) {
-        try {
-            com.eatzy.restaurant.domain.Restaurant restaurant = restaurantRepository.findById(restaurantId).orElse(null);
-            if (restaurant == null) {
-                log.warn("Restaurant not found for id {}", restaurantId);
-                return Collections.emptyList();
-            }
-
-            log.info("Fetching reviews for restaurant with name {}", restaurant.getName());
-            List<ReviewClientDTO> reviews = interactionServiceClient.getReviewsByTarget("restaurant",
-                    restaurant.getName());
-            
-            log.info("interactionServiceClient returned {} reviews", (reviews != null ? reviews.size() : "null"));
-
-            if (reviews == null)
-                return Collections.emptyList();
-
-            if (startDate != null && endDate != null) {
-                return reviews.stream()
-                        .filter(r -> r.getCreatedAt() != null && !r.getCreatedAt().isBefore(startDate)
-                                && !r.getCreatedAt().isAfter(endDate))
-                        .collect(Collectors.toList());
-            }
-            return reviews;
-        } catch (Exception e) {
-            log.warn("Failed to fetch reviews: {}", e.getMessage(), e);
-            return Collections.emptyList();
-        }
-    }
+    private org.springframework.web.server.ResponseStatusException dependencyFailure(){return new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Report dependency unavailable");}
 }

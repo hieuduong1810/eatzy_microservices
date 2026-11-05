@@ -4,7 +4,7 @@ import com.eatzy.common.event.RestaurantApprovedEvent;
 import com.eatzy.restaurant.domain.Restaurant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
+import com.eatzy.restaurant.kafka.DurableEvents;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
@@ -14,9 +14,9 @@ import java.util.Map;
 @Component
 public class RestaurantEventProducer {
     private static final Logger log = LoggerFactory.getLogger(RestaurantEventProducer.class);
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final DurableEvents kafkaTemplate;
 
-    public RestaurantEventProducer(KafkaTemplate<String, Object> kafkaTemplate) {
+    public RestaurantEventProducer(DurableEvents kafkaTemplate) {
         this.kafkaTemplate = kafkaTemplate;
     }
 
@@ -29,7 +29,7 @@ public class RestaurantEventProducer {
         event.put("restaurantTypeIds", typeIds);
 
         log.info("📤 Publishing Interaction Event for Restaurant {}: {}", action, event);
-        kafkaTemplate.send("search_events_topic", event);
+        kafkaTemplate.append("search_events_topic", null, event);
     }
 
     /**
@@ -44,13 +44,13 @@ public class RestaurantEventProducer {
         RestaurantApprovedEvent event = new RestaurantApprovedEvent(
                 restaurant.getId(),
                 restaurant.getName(),
-                // ownerEmail: use placeholder — communication-service will resolve via auth-service
-                "owner-" + restaurant.getOwnerId() + "@placeholder.com",
+                null,
                 "Owner"
         );
+        event.setOwnerId(restaurant.getOwnerId());
 
         log.info("📤 Publishing RestaurantApprovedEvent for restaurant {} (ID: {})",
                 restaurant.getName(), restaurant.getId());
-        kafkaTemplate.send("restaurant-events", event);
+        kafkaTemplate.append("restaurant-events", null, event);
     }
 }
