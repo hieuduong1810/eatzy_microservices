@@ -1,0 +1,163 @@
+# Isolated team/demo data. Use with docker-compose.yml and --env-file .env.demo -p eatzy-demo.
+# Requires Docker Compose >= 2.24.4 for !reset / !override.
+x-demo-database: &demo-database
+  DB_HOST: demo-db
+  DB_PORT: "3306"
+  DB_USERNAME: root
+  DB_PASSWORD: ${DB_PASSWORD:?Initialize .env.demo first}
+  SPRING_MAIL_HOST: demo-mail
+  SPRING_MAIL_PORT: "1025"
+  SPRING_MAIL_USERNAME: "eatzy-demo@example.test"
+  SPRING_MAIL_PASSWORD: ""
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+
+services:
+  demo-db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:?Initialize .env.demo first}
+    ports:
+      - "127.0.0.1:13327:3306"
+    volumes:
+      - demo-db-data:/var/lib/mysql
+      - ./database/init-demo.sh:/docker-entrypoint-initdb.d/01-demo.sh:ro
+      - ./database/eatzy-dev-seed.sql:/seed/eatzy-dev-seed.sql:ro
+      - ./database/demo-baseline.sql:/seed/demo-baseline.sql:ro
+      - ./database/eatzy-demo-seed.sql:/seed/eatzy-demo-seed.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  demo-mail:
+    image: axllent/mailpit:v1.27.0
+    ports:
+      - "127.0.0.1:18025:8025"
+    volumes:
+      - demo-mail-data:/data
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "500"
+    restart: unless-stopped
+  zookeeper:
+    container_name: !reset null
+    ports: !reset []
+    volumes:
+      - demo-zookeeper-data:/var/lib/zookeeper/data
+      - demo-zookeeper-log:/var/lib/zookeeper/log
+  kafka:
+    container_name: !reset null
+    ports: !reset []
+    volumes:
+      - demo-kafka-data:/var/lib/kafka/data
+  redis:
+    # The base volume is project-scoped: eatzy-demo_eatzy-redis-data, never the owner's volume.
+    restart: unless-stopped
+  eatzy-discovery-server:
+    container_name: eatzy-demo-discovery-server
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-discovery-server:local
+  eatzy-config-server:
+    container_name: eatzy-demo-config-server
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-config-server:local
+  eatzy-api-gateway:
+    container_name: eatzy-demo-api-gateway
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-api-gateway:local
+    ports: !override
+      - "127.0.0.1:18880:8080"
+  eatzy-auth-service:
+    container_name: eatzy-demo-auth-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-auth-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+      demo-mail:
+        condition: service_started
+  eatzy-restaurant-service:
+    container_name: eatzy-demo-restaurant-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-restaurant-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-order-service:
+    container_name: eatzy-demo-order-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-order-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-communication-service:
+    container_name: eatzy-demo-communication-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-communication-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+      demo-mail:
+        condition: service_started
+  eatzy-cart-service:
+    container_name: eatzy-demo-cart-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-cart-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-payment-service:
+    container_name: eatzy-demo-payment-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-payment-service:local
+    environment:
+      <<: *demo-database
+      EATZY_PAYMENT_TREASURY_USER_ID: "16"
+      PAYMENT_TREASURY_USER_ID: "16"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-interaction-service:
+    container_name: eatzy-demo-interaction-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-interaction-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-system-config-service:
+    container_name: eatzy-demo-system-config-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+    image: eatzy-demo/eatzy-system-config-service:local
+    environment: *demo-database
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-ai-service:
+    container_name: eatzy-demo-ai-service
+    ports: !reset []
+    env_file: !override [.env.demo]
+
+volumes:
+  demo-db-data:
+  demo-mail-data:
+  demo-kafka-data:
+  demo-zookeeper-data:
+  demo-zookeeper-log:

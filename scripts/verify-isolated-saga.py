@@ -101,7 +101,7 @@ class Smoke:
         self.fixture_port = bound[-1]
         self.compose_path = self.folder / "compose.json"
         self.created = False
-        self.proof = {"scope": "Synthetic HTTP COD Saga recovery; no provider, Gateway/Eureka or load certification",
+        self.proof = {"scope": "Synthetic HTTP COD create/cancel/recovery and fulfillment/settlement; no provider, Gateway/Eureka or load certification",
                       "project": self.project, "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checks": []}
 
     def compose(self, *args, timeout=120, required=True, input_text=None):
@@ -263,9 +263,10 @@ class Smoke:
         check(self.scalar(f"SELECT COUNT(*) FROM eatzy_payment_db.payment_operations WHERE order_id={order_id};") == operations, "Unexpected participant operation count")
         check(self.scalar("SELECT COUNT(*) FROM eatzy_payment_db.wallet_transactions;") == 0, "Undelivered COD smoke must not write the wallet ledger")
 
-    def create(self, user_id, token, key):
+    def create(self, user_id, token, key, method="COD"):
+        check(method in ("COD", "WALLET"), "External payment providers are excluded from this fixture")
         _, quote = self.api("order", "/api/v1/orders/delivery-fee", method="POST", token=token, payload={"restaurantId": 1, "deliveryLatitude": 10.5, "deliveryLongitude": 106.5})
-        request = {"customer": {"id": user_id}, "restaurant": {"id": 1}, "deliveryAddress": "Synthetic test address", "deliveryLatitude": 10.5, "deliveryLongitude": 106.5, "deliveryFee": quote["deliveryFee"], "subtotal": 20000, "totalAmount": 20000 + quote["deliveryFee"], "paymentMethod": "COD", "orderItems": [{"dish": {"id": 1}, "quantity": 2, "orderItemOptions": []}]}
+        request = {"customer": {"id": user_id}, "restaurant": {"id": 1}, "deliveryAddress": "Synthetic test address", "deliveryLatitude": 10.5, "deliveryLongitude": 106.5, "deliveryFee": quote["deliveryFee"], "subtotal": 20000, "totalAmount": 20000 + quote["deliveryFee"], "paymentMethod": method, "orderItems": [{"dish": {"id": 1}, "quantity": 2, "orderItemOptions": []}]}
         return request, self.api("order", "/api/v1/orders", method="POST", token=token, payload=request, headers={"Idempotency-Key": key}, expected=(201, 202), timeout=45)[1]
 
     def cancel(self, order_id, token):
@@ -344,11 +345,104 @@ class Smoke:
         self.assert_stock(99998)
         self.cancel(ambiguous_id, token)
         self.record("participant committed but response lost before Order SIGKILL", orderId=ambiguous_id)
+        self.fulfill_order(user_id, token, foreign_token)
         self.wait(lambda: self.scalar("SELECT COUNT(*) FROM eatzy_order_db.order_outbox WHERE published=0;") == 0, "Order Kafka outbox publication", seconds=90)
         check(self.scalar("SELECT COUNT(*) FROM eatzy_order_db.order_operations WHERE state <> 'COMPLETED';") == 0, "Unfinished Saga operation")
         state = http(self.fixture_url + "/control")[1]
         check(state["providerCalls"] == 0, "An excluded provider path was invoked")
         self.record("all operations done, Order outbox published, zero provider calls", fixtureCounts=state)
+
+    def fulfill_order(self, customer_id, customer_token, foreign_token, method="COD"):
+        """Actual HTTP commands and synthetic money, confined to this disposable project."""
+        self.sql("USE eatzy_auth_db; INSERT INTO roles(id,name,active,version) VALUES(4,'DRIVER',1,0);")
+        self.sql(f"USE eatzy_auth_db; INSERT INTO users(id,email,name,password,is_active,account_blocked,role_id) "
+                 f"SELECT 10003,'driver@example.test','Synthetic driver',password,1,0,4 FROM users WHERE id={customer_id}; "
+                 f"UPDATE users owner JOIN users credential_source ON credential_source.id={customer_id} "
+                 "SET owner.password=credential_source.password WHERE owner.id=10001;")
+        profile = {
+            "user_id": 10003, "status": "OFFLINE", "completed_trips": 0, "cod_limit": 1000000,
+            "current_latitude": "10.5", "current_longitude": "106.5", "vehicle_details": "Synthetic vehicle",
+            "national_id_front": "https://images.example.test/front", "national_id_back": "https://images.example.test/back",
+            "national_id_number": "TEST-ID-123456", "profile_photo": "https://images.example.test/photo",
+            "driver_license_image": "https://images.example.test/license", "driver_license_number": "TEST-LICENSE-123456",
+            "driver_license_class": "A1", "driver_license_expiry": "2099-12-31", "bank_name": "Synthetic bank",
+            "bank_account_holder": "Synthetic driver", "bank_account_number": "000000123456", "tax_code": "TEST-TAX-123456",
+            "vehicle_type": "MANUAL", "vehicle_brand": "Synthetic", "vehicle_model": "Model", "vehicle_year": 2022,
+            "vehicle_license_plate": "TEST-123456", "vehicle_registration_image": "https://images.example.test/registration",
+            "vehicle_insurance_image": "https://images.example.test/insurance", "vehicle_insurance_expiry": "2099-12-31",
+            "vehicle_photo": "https://images.example.test/vehicle", "criminal_record_image": "https://images.example.test/record",
+            "criminal_record_number": "TEST-RECORD-123456", "criminal_record_issue_date": "2020-01-01",
+        }
+        # StatusEnum order is PENDING, APPROVED, REJECTED; V1 stores these as ordinal tinyints.
+        for field in ("national_id", "profile_photo", "driver_license", "bank_account", "vehicle_registration",
+                      "vehicle_insurance", "vehicle_photo", "criminal_record"):
+            profile[field + "_status"] = 1
+        values = ",".join("'" + str(value).replace("'", "''") + "'" for value in profile.values())
+        self.sql("USE eatzy_auth_db; INSERT INTO driver_profiles(" + ",".join(profile) + ") VALUES(" + values + ");")
+        self.sql("USE eatzy_payment_db; INSERT INTO wallets(user_id,balance) VALUES(10003,1000000);")
+        _, driver = self.api("auth", "/api/v1/auth/login", method="POST",
+                             payload={"username": "driver@example.test", "password": self.password})
+        _, owner = self.api("auth", "/api/v1/auth/login", method="POST",
+                            payload={"username": "owner@example.test", "password": self.password})
+        driver_token, owner_token = driver["access_token"], owner["access_token"]
+        self.api("auth", "/api/v1/driver-profiles/go-online", method="POST", token=driver_token)
+        self.wait(lambda: self.scalar("SELECT COUNT(*) FROM eatzy_auth_db.driver_geo_projections "
+                                      "WHERE user_id=10003 AND online=1 AND published=1;") == 1,
+                  "eligible driver's Redis GEO projection")
+        _, order = self.create(customer_id, customer_token, "synthetic-fulfillment-" + uuid.uuid4().hex, method)
+        order_id = int(order["id"])
+        self.wait(lambda: self.workflow(order_id, customer_token)["workflowStatus"] == "ACTIVE", "fulfillment intent")
+        prefix = f"/api/v1/orders/{order_id}"
+        self.api("order", prefix + "/restaurant/accept", method="PATCH", token=foreign_token, expected=(403,))
+        self.api("order", prefix + "/restaurant/accept", method="PATCH", token=owner_token)
+        self.api("order", prefix + "/restaurant/accept", method="PATCH", token=owner_token)
+        self.api("order", prefix + "/assign-driver", method="PATCH", token=owner_token)
+        self.wait(lambda: self.scalar(f"SELECT COUNT(*) FROM eatzy_order_db.orders WHERE id={order_id} "
+                                      "AND driver_id=10003 AND workflow_status='ACTIVE';") == 1, "driver reservation")
+        self.api("auth", "/api/v1/driver-profiles/go-offline", method="POST", token=driver_token, expected=(400,))
+        for _ in range(2):
+            self.api("order", prefix + "/driver/accept", method="PATCH", token=driver_token)
+        self.wait(lambda: self.scalar(f"SELECT COUNT(*) FROM eatzy_payment_db.wallet_transactions WHERE order_id={order_id};") == 2,
+                  "single capture/collection pair after accept replay")
+        self.api("order", prefix + "/restaurant/ready", method="PATCH", token=owner_token)
+        self.api("order", prefix + "/driver/picked-up", method="PATCH", token=driver_token)
+        self.api("order", prefix + "/driver/arrived", method="PATCH", token=driver_token)
+        held_before = http(self.fixture_url + "/control")[1]["heldResponses"]
+        http(self.fixture_url + "/control/hold-next-settle", method="POST", payload={})
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending_delivery = pool.submit(self.api, "order", prefix + "/driver/delivered",
+                                           method="PATCH", token=driver_token)
+            self.wait(lambda: http(self.fixture_url + "/control")[1]["heldResponses"] == held_before + 1,
+                      "committed settlement response held before driver release", seconds=45)
+            check(self.scalar(f"SELECT COUNT(*) FROM eatzy_payment_db.wallet_transactions WHERE order_id={order_id};") == 5,
+                  "Settlement must already have committed before Order is killed")
+            run("docker", "kill", "--signal", "KILL", self.container("order"))
+            http(self.fixture_url + "/control/release", method="POST", payload={})
+            try:
+                pending_delivery.result(timeout=30)
+            except (OSError, RuntimeError, urllib.error.URLError):
+                pass  # The request is intentionally ambiguous after the owning JVM is killed.
+        self.compose("up", "-d", service_name("order"))
+        self.wait(lambda: self.healthy("order"), "Order restart after committed settlement")
+        self.wait(lambda: self.workflow(order_id, customer_token)["workflowStatus"] == "COMPLETED", "settlement and driver release")
+        self.api("order", prefix + "/driver/delivered", method="PATCH", token=driver_token)
+        check(self.scalar(f"SELECT COUNT(*) FROM eatzy_payment_db.wallet_transactions WHERE order_id={order_id};") == 5,
+              "Delivery replay must not duplicate capture/collection or settlement ledger")
+        check(self.scalar("SELECT COALESCE(SUM(amount),0)=0 FROM eatzy_payment_db.wallet_transactions;") == 1,
+              "Synthetic ledger must balance")
+        expected_total = 1000000 if method == "COD" else 2000000
+        check(self.scalar(f"SELECT SUM(balance)={expected_total} FROM eatzy_payment_db.wallets;") == 1,
+              "Synthetic fulfillment must conserve wallet balances")
+        check(self.scalar("SELECT COUNT(*) FROM eatzy_auth_db.driver_profiles WHERE user_id=10003 "
+                          "AND reserved_order_id IS NULL AND completed_trips=1;") == 1,
+              "Driver trip completion/release must happen exactly once")
+        check(self.scalar(f"SELECT COUNT(*) FROM eatzy_payment_db.order_payments WHERE order_id={order_id} "
+                          "AND settled=1 AND status='SETTLED';") == 1, "Payment must be durably settled")
+        self.assert_stock(99998)
+        self.api("auth", "/api/v1/driver-profiles/go-offline", method="POST", token=driver_token)
+        self.record(method + " fulfillment with committed settlement response loss, Order SIGKILL/restart and delivery replay",
+                    orderId=order_id, ledgerEntries=5, balancedLedger=True, releasedDriverTrips=1,
+                    settlementCommittedBeforeKill=True)
 
     def cleanup(self):
         if not self.created:

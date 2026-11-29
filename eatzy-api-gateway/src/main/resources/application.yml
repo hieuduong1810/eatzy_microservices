@@ -30,7 +30,7 @@ spring:
             - id: eatzy-communication-service
               uri: lb://EATZY-COMMUNICATION-SERVICE
               predicates:
-                - Path=/api/v1/chat/**
+                - Path=/api/v1/chat/**,/api/v1/notifications,/api/v1/notifications/**
             - id: eatzy-communication-service-ws
               uri: lb://EATZY-COMMUNICATION-SERVICE
               predicates:

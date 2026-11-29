@@ -27,7 +27,7 @@ public final class CurrentAccountAuthenticationFilter extends OncePerRequestFilt
     private final URI endpoint;
     private final Clock clock;
     private final ObjectMapper json = new ObjectMapper();
-    private final Semaphore lookups = new Semaphore(16);
+    private final Semaphore lookups = new Semaphore(16, true);
     private final Map<String, Account> accounts =
             Collections.synchronizedMap(
                     new LinkedHashMap<>(128, .75f, true) {
@@ -110,8 +110,14 @@ public final class CurrentAccountAuthenticationFilter extends OncePerRequestFilt
     }
 
     private Account load(String bearer) {
-        if (!lookups.tryAcquire()) throw new IllegalStateException("Account validation is busy");
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
+        try {
+            if (!lookups.tryAcquire(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+                throw new IllegalStateException("Account validation is busy");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Account validation was interrupted", interrupted);
+        }
         try {
             return http.execute(
                     endpoint,

@@ -14,9 +14,26 @@ function Get-LocalValue([string]$Name) {
     if ($taskMatch.Success) { return $taskMatch.Groups[1].Value.Trim().Trim('"').Trim("'") }
     return ''
 }
+$taskKeyFile = Get-LocalValue 'JWT_KEYSTORE_FILE'
+if (-not $taskKeyFile) {
+    # Match Compose's legacy default without replacing an existing signing identity.
+    $taskLegacyKey = 'eatzy-auth-service/src/main/resources/eatzy.jks'
+    if (Test-Path -LiteralPath (Join-Path $taskRoot $taskLegacyKey) -PathType Leaf) {
+        $taskKeyFile = $taskLegacyKey
+    } else {
+        throw 'Set JWT_KEYSTORE_FILE in the local env file.'
+    }
+}
+$taskKeyPath = [IO.Path]::GetFullPath((Join-Path $taskRoot $taskKeyFile))
+if (-not $taskKeyPath.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Generated keystore must be inside this repository.'
+}
+if ((Test-Path -LiteralPath $taskKeyPath) -and -not (Get-LocalValue 'JWT_KEYSTORE_PASSWORD')) {
+    throw 'Existing keystore requires its matching JWT_KEYSTORE_PASSWORD. Refusing to generate a new password for it; no existing env values were changed.'
+}
 $taskKeys = @('JWT_KEYSTORE_PASSWORD','OTP_DELIVERY_KEY','INTERNAL_AUTH_TOKEN','INTERNAL_ORDER_TOKEN',
     'INTERNAL_RESTAURANT_TOKEN','INTERNAL_CART_TOKEN','INTERNAL_PAYMENT_TOKEN',
-    'INTERNAL_COMMUNICATION_TOKEN','INTERNAL_INTERACTION_TOKEN')
+    'INTERNAL_COMMUNICATION_TOKEN','INTERNAL_INTERACTION_TOKEN','EATZY_METRICS_TOKEN')
 $taskRng = [Security.Cryptography.RandomNumberGenerator]::Create()
 try {
     foreach ($taskKey in $taskKeys) {
@@ -31,11 +48,20 @@ try {
     }
 } finally { $taskRng.Dispose() }
 [IO.File]::WriteAllText($taskEnvPath, $taskText, (New-Object Text.UTF8Encoding($false)))
-$taskKeyFile = Get-LocalValue 'JWT_KEYSTORE_FILE'
-if (-not $taskKeyFile) { throw 'Set JWT_KEYSTORE_FILE in the local env file.' }
-$taskKeyPath = [IO.Path]::GetFullPath((Join-Path $taskRoot $taskKeyFile))
-if (-not $taskKeyPath.StartsWith($taskRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Generated keystore must be inside this repository.'
+$taskMonitoringName = if ([IO.Path]::GetFileName($taskEnvPath) -eq '.env') { 'monitoring' } else { [IO.Path]::GetFileName($taskEnvPath) + '.monitoring' }
+$taskMonitoringDirectory = Join-Path (Split-Path -Parent $taskEnvPath) ('local/' + $taskMonitoringName)
+$taskMetricsToken = Get-LocalValue 'EATZY_METRICS_TOKEN'
+if ($taskMetricsToken.Length -lt 32 -or $taskMetricsToken.Length -gt 512) { throw 'EATZY_METRICS_TOKEN must contain 32..512 characters; existing values were not replaced.' }
+New-Item -ItemType Directory -Force -Path $taskMonitoringDirectory | Out-Null
+[IO.File]::WriteAllText((Join-Path $taskMonitoringDirectory 'metrics-token'), $taskMetricsToken, (New-Object Text.UTF8Encoding($false)))
+$taskGrafanaPasswordFile = Join-Path $taskMonitoringDirectory 'grafana-admin-password'
+if (-not (Test-Path -LiteralPath $taskGrafanaPasswordFile)) {
+    $taskMonitoringRng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $taskMonitoringBytes = New-Object byte[] 32
+        $taskMonitoringRng.GetBytes($taskMonitoringBytes)
+        [IO.File]::WriteAllText($taskGrafanaPasswordFile, [Convert]::ToBase64String($taskMonitoringBytes), (New-Object Text.UTF8Encoding($false)))
+    } finally { $taskMonitoringRng.Dispose() }
 }
 if (-not (Test-Path -LiteralPath $taskKeyPath)) {
     $taskDirectory = Split-Path -Parent $taskKeyPath

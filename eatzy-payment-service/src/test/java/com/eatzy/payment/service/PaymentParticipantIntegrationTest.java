@@ -102,7 +102,7 @@ class PaymentParticipantIntegrationTest {
     @Test void voucherReservationRollsBackWhenFundsAreInsufficient() {
         var voucher=new Voucher();voucher.setCode("test-only");voucher.setActive(true);voucher.setDiscountType("FIXED");
         voucher.setDiscountValue(new BigDecimal("5"));voucher.setRemainingQuantity(1);voucher.setUsageLimitPerUser(1);vouchers.saveAndFlush(voucher);
-        var req=request("INITIATE","WALLET");req.setAmount(new BigDecimal("2000"));req.setVoucherIds(List.of(voucher.getId()));req.setDiscountAmount(new BigDecimal("5"));
+        var req=request("INITIATE","WALLET");req.setSubtotal(new BigDecimal("1995"));req.setAmount(new BigDecimal("2000"));req.setVoucherIds(List.of(voucher.getId()));req.setDiscountAmount(new BigDecimal("5"));
         assertThat(participant.execute("order:10:initiate",req).get("success")).isEqualTo(false);
         assertThat(vouchers.findById(voucher.getId()).orElseThrow().getRemainingQuantity()).isOne();
         assertThat(reservations.count()).isZero();assertThat(ledger.count()).isZero();

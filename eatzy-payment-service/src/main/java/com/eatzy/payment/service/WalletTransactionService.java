@@ -19,7 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import com.eatzy.payment.dto.response.WalletTransactionRow;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import java.util.HashMap;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.Map;
 
@@ -276,6 +280,29 @@ public class WalletTransactionService {
         }
     }
 
+    public ResultPaginationDTO searchTransactions(Specification<WalletTransaction> spec, Pageable pageable, String search) {
+        return getWalletTransactionsByWalletIdWithSpec(null, withSearch(spec, search, null), pageable);
+    }
+
+    private Specification<WalletTransaction> withSearch(Specification<WalletTransaction> spec, String search, Long transactionId) {
+        if (search != null && search.length() > 100) throw new IllegalArgumentException("Search exceeds 100 characters");
+        if (transactionId != null && transactionId <= 0) throw new IllegalArgumentException("Valid transaction ID is required");
+        Specification<WalletTransaction> keyword = null;
+        if (search != null && !search.isBlank()) {
+            String literal = search.trim().toLowerCase(java.util.Locale.ROOT)
+                    .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+            String pattern = "%" + literal + "%";
+            keyword = (root, query, cb) -> cb.or(
+                    cb.like(cb.lower(root.get("description")), pattern, '!'),
+                    cb.like(cb.lower(root.get("transactionType").as(String.class)), pattern, '!'));
+        }
+        if (transactionId != null) {
+            Specification<WalletTransaction> identity = (root, query, cb) -> cb.equal(root.get("id"), transactionId);
+            keyword = keyword == null ? identity : keyword.or(identity);
+        }
+        return keyword == null ? spec : spec == null ? keyword : spec.and(keyword);
+    }
+
     public ResultPaginationDTO getWalletTransactionsByWalletIdWithSpec(Long walletId,
             Specification<WalletTransaction> spec, Pageable pageable) {
         // Build base spec only if walletId is provided
@@ -290,7 +317,12 @@ public class WalletTransactionService {
             combinedSpec = baseSpec != null ? baseSpec.and(spec) : spec;
         }
 
-        Page<WalletTransaction> page = walletTransactionRepository.findAll(combinedSpec, pageable);
+        pageable = boundedPage(pageable);
+        Specification<WalletTransaction> selected = combinedSpec == null ? (root, query, cb) -> null : combinedSpec;
+        Pageable bounded = pageable;
+        Page<WalletTransactionRow> page = walletTransactionRepository.findBy(selected,
+                query -> query.as(WalletTransactionRow.class).page(bounded));
+        Map<Long, String> names = displayNames(page.getContent());
 
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
@@ -299,14 +331,67 @@ public class WalletTransactionService {
         meta.setTotal(page.getTotalElements());
         meta.setPages(page.getTotalPages());
         result.setMeta(meta);
-        result.setResult(page.getContent().stream().map(this::convertToDTO).collect(Collectors.toList()));
+        result.setResult(page.getContent().stream().map(row -> convertRow(row, names)).collect(Collectors.toList()));
         return result;
+    }
+
+    private Pageable boundedPage(Pageable pageable) {
+        Set<String> fields = Set.of("id", "createdAt", "transactionDate", "amount", "balanceAfter",
+                "transactionType", "status", "orderId");
+        Sort sort = pageable.getSort();
+        for (Sort.Order order : sort) {
+            if (!fields.contains(order.getProperty())) throw new IllegalArgumentException("Unsupported transaction sort");
+        }
+        if (sort.isUnsorted()) sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        if (sort.getOrderFor("id") == null) sort = sort.and(Sort.by(Sort.Direction.DESC, "id"));
+        return PageRequest.of(pageable.isPaged() ? pageable.getPageNumber() : 0,
+                pageable.isPaged() ? Math.min(100, pageable.getPageSize()) : 100, sort);
+    }
+
+    private Map<Long, String> displayNames(List<WalletTransactionRow> rows) {
+        List<Long> ids = rows.stream().map(WalletTransactionRow::walletUserId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, String> names = new HashMap<>();
+        if (ids.isEmpty()) return names;
+        try {
+            var display = authServiceClient.getUserDisplays(ids);
+            if (display != null) for (var user : display) {
+                if (user != null && ids.contains(user.id())) names.put(user.id(), user.name());
+            }
+        } catch (Exception unavailable) {
+            // Optional display enrichment must not hide the user's own ledger during an Auth outage.
+        }
+        return names;
+    }
+
+    private ResWalletTransactionDTO convertRow(WalletTransactionRow row, Map<Long, String> names) {
+        var dto = new ResWalletTransactionDTO();
+        dto.setId(row.id());
+        if (row.walletId() != null) {
+            var wallet = new ResWalletTransactionDTO.Wallet();
+            wallet.setId(row.walletId());
+            if (row.walletUserId() != null) wallet.setUser(new ResWalletTransactionDTO.Wallet.User(
+                    row.walletUserId(), names.get(row.walletUserId())));
+            dto.setWallet(wallet);
+        }
+        if (row.orderId() != null) dto.setOrder(new ResWalletTransactionDTO.Order(row.orderId()));
+        dto.setAmount(row.amount()); dto.setBalanceAfter(row.balanceAfter());
+        dto.setTransactionType(row.transactionType()); dto.setDescription(row.description());
+        dto.setStatus(row.status()); dto.setCreatedAt(row.createdAt()); dto.setTransactionDate(row.transactionDate());
+        return dto;
     }
 
     /**
      * Lấy danh sách giao dịch của current user (dựa vào userId từ JWT)
      */
     public ResultPaginationDTO getMyTransactions(Pageable pageable) throws IdInvalidException {
+        return getMyTransactions(null, pageable, null, null);
+    }
+
+    public ResultPaginationDTO getMyTransactions(Specification<WalletTransaction> spec, Pageable pageable,
+            String search, Long transactionId) throws IdInvalidException {
+        spec = withSearch(spec, search, transactionId);
+        pageable = boundedPage(pageable);
         Long userId = SecurityUtils.getCurrentUserId();
         Wallet wallet = walletService.getWalletByUserId(userId);
         if (wallet == null) {
@@ -321,6 +406,6 @@ public class WalletTransactionService {
             result.setResult(List.of());
             return result;
         }
-        return getWalletTransactionsByWalletIdWithSpec(wallet.getId(), null, pageable);
+        return getWalletTransactionsByWalletIdWithSpec(wallet.getId(), spec, pageable);
     }
 }

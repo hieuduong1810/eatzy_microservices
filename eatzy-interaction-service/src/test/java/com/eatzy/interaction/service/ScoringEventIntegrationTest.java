@@ -24,6 +24,7 @@ class ScoringEventIntegrationTest {
     @Autowired ScoringInboxRepository inbox;
     @Autowired UserRestaurantScoreRepository restaurants;
     @Autowired UserTypeScoreRepository types;
+    @Autowired DataSource dataSource;
     @BeforeEach void reset() {inbox.deleteAll();restaurants.deleteAll();types.deleteAll();}
     ConsumerRecord<String,Map<String,Object>> event(long offset,List<?> ids) {
         return new ConsumerRecord<>("order_events_topic",0,offset,"user",Map.of("action","PLACED","userId",1,"restaurantId",2,"restaurantTypeIds",ids));
@@ -32,6 +33,45 @@ class ScoringEventIntegrationTest {
         processor.process(event(1,List.of(3,4)));processor.process(event(1,List.of(3,4)));
         assertThat(restaurants.findByUserIdAndRestaurantId(1L,2L).orElseThrow().getScore()).isEqualTo(10);
         assertThat(types.findByUserIdAndRestaurantTypeId(1L,3L).orElseThrow().getScore()).isEqualTo(5);assertThat(inbox.count()).isOne();
+    }
+    @Test
+    @SuppressWarnings("unchecked")
+    void actualJsonSerializerRoundTripKeepsSmallIntegerAndLargeLongTypeIds() {
+        try (var serializer = new org.springframework.kafka.support.serializer.JsonSerializer<Map<String,Object>>();
+             var deserializer = new org.springframework.kafka.support.serializer.JsonDeserializer<>(Map.class, false)) {
+            var headers = new org.apache.kafka.common.header.internals.RecordHeaders();
+            Map<String,Object> original = Map.of("action", "PLACED", "userId", 1, "restaurantId", 2,
+                    "restaurantTypeIds", List.of(3, 2147483648L));
+            var bytes = serializer.serialize("order_events_topic", headers, original);
+            Map<String,Object> decoded = deserializer.deserialize("order_events_topic", headers, bytes);
+            var ids = (List<?>) decoded.get("restaurantTypeIds");
+            assertThat(ids.get(0)).isInstanceOf(Integer.class);
+            assertThat(ids.get(1)).isInstanceOf(Long.class);
+            var record = new ConsumerRecord<String,Map<String,Object>>("order_events_topic", 0, 99, "user", decoded);
+            processor.process(record);
+            assertThat(types.findByUserIdAndRestaurantTypeId(1L,3L).orElseThrow().getScore()).isEqualTo(5);
+            assertThat(types.findByUserIdAndRestaurantTypeId(1L,2147483648L).orElseThrow().getScore()).isEqualTo(5);
+            assertThat(restaurants.findByUserIdAndRestaurantId(1L,2L).orElseThrow().getScore()).isEqualTo(10);
+        }
+    }
+    @Test
+    void realTypeWriteFailureRollsBackEarlierRestaurantTypeAndInboxWritesThenCanReplay() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.execute("alter table user_type_scores add constraint ck_audit_type_failure check (restaurant_type_id <> 4)");
+        try {
+            assertThatThrownBy(() -> processor.process(event(7, List.of(3,4))))
+                    .hasRootCauseInstanceOf(java.sql.SQLException.class);
+            assertThat(inbox.count()).isZero();
+            assertThat(restaurants.count()).isZero();
+            assertThat(types.count()).isZero();
+        } finally {
+            jdbc.execute("alter table user_type_scores drop constraint ck_audit_type_failure");
+        }
+        processor.process(event(7, List.of(3,4)));
+        assertThat(inbox.count()).isOne();
+        assertThat(restaurants.findByUserIdAndRestaurantId(1L,2L).orElseThrow().getScore()).isEqualTo(10);
+        assertThat(types.findByUserIdAndRestaurantTypeId(1L,3L).orElseThrow().getScore()).isEqualTo(5);
+        assertThat(types.findByUserIdAndRestaurantTypeId(1L,4L).orElseThrow().getScore()).isEqualTo(5);
     }
     @Test void stableOutboxIdDeduplicatesAcrossKafkaOffsets() {
         var first=event(1,List.of(3));var replay=event(2,List.of(3));

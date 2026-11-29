@@ -1,5 +1,7 @@
 global:
   scrape_interval: 15s
+  scrape_timeout: 5s
+  evaluation_interval: 15s
 
 alerting:
   alertmanagers:
@@ -12,6 +14,11 @@ rule_files:
 scrape_configs:
   - job_name: 'eatzy-microservices'
     metrics_path: /actuator/prometheus
+    follow_redirects: false
+    sample_limit: 50000
+    http_headers:
+      X-Eatzy-Metrics-Token:
+        files: [/run/secrets/eatzy-metrics-token]
     static_configs:
       - targets: ['eatzy-api-gateway:8080']
         labels:
@@ -40,9 +47,6 @@ scrape_configs:
       - targets: ['eatzy-system-config-service:8088']
         labels:
           application: 'eatzy-system-config-service'
-      - targets: ['eatzy-ai-service:8089']
-        labels:
-          application: 'eatzy-ai-service'
 
   - job_name: 'prometheus'
     static_configs:

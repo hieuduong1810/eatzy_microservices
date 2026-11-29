@@ -77,6 +77,14 @@ class JsonWireContractTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {204, 205, 304})
+    void contentForbiddenStatusesNeverReceiveAnEnvelope(int status) throws Exception {
+        var response = get("/wire/no-content/" + status);
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.body()).isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(
             strings = {"deadlock", "pessimistic", "optimistic", "unique"})
     void databaseContentionReturnsSanitized409(String kind) throws Exception {
@@ -212,6 +220,10 @@ class JsonWireContractTest {
 
     @RestController
     static class Endpoint {
+        @GetMapping("/wire/no-content/{status}")
+        org.springframework.http.ResponseEntity<Map<String, Object>> noContent(@PathVariable int status) {
+            return org.springframework.http.ResponseEntity.status(status).body(Map.of("mustNotAppear", true));
+        }
         @GetMapping("/wire/database-conflict/{kind}")
         Object databaseConflict(@PathVariable String kind) {
             String detail = "SQL private-table internal-credential 1213";

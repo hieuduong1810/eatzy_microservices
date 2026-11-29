@@ -63,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
 Tại root frontend, với dependency workspace đã cài:
 
 ```powershell
-npm run dev
+pnpm dev
 ```
 
 Đây là lệnh chạy script hiện có `turbo run dev`; không phải `npm dev`. Khi cần cài dependency, repo vẫn dùng `pnpm install --frozen-lockfile`, giữ nguyên pnpm lockfile. Development mặc định gọi backend `http://127.0.0.1:8080`; Socket dùng `http://localhost:8080/ws`. Nếu có env override thì đặt về local và khởi động lại frontend.

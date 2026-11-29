@@ -1,8 +1,6 @@
 package com.eatzy.communication.kafka;
 
-import com.eatzy.common.event.OrderCreatedEvent;
 import com.eatzy.common.event.OrderDeliveredEvent;
-import com.eatzy.common.event.OrderStatusChangedEvent;
 import com.eatzy.communication.designpattern.adapter.AuthServiceClient;
 import com.eatzy.communication.designpattern.factory.NotificationFactory;
 import com.eatzy.communication.designpattern.factory.OrderNotification;
@@ -39,12 +37,11 @@ public class OrderEventListener {
     }
 
     @KafkaListener(topics = "order-events", groupId = "communication-group", containerFactory = "kafkaListenerContainerFactory")
-    public void handleOrderEvents(@org.springframework.messaging.handler.annotation.Payload Object event) {
-        if (event instanceof org.apache.kafka.clients.consumer.ConsumerRecord) {
-            event = ((org.apache.kafka.clients.consumer.ConsumerRecord<?, ?>) event).value();
-        }
+    public void handleOrderEvents(org.apache.kafka.clients.consumer.ConsumerRecord<String, Object> delivery) {
+        Object event = delivery.value();
+        String deliveryKey = NotificationDelivery.key(delivery);
         
-        log.info("📥 Received event on order-events topic: {}", event);
+        log.debug("Received order notification delivery {}", deliveryKey);
 
         // Convert whatever POJO/Map is received into a Map<String, Object>
         com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -55,62 +52,47 @@ public class OrderEventListener {
         try {
             record = mapper.convertValue(event, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
         } catch (IllegalArgumentException e) {
-            log.error("Failed to convert event to Map: {}", e.getMessage());
-            return;
+            throw new IllegalArgumentException("Malformed order notification event", e);
         }
 
         try {
             if (!record.containsKey("orderId"))
-                return;
+                throw new IllegalArgumentException("Order notification identity required");
 
             Long orderId = getLongValue(record, "orderId");
             String status = record.containsKey("newStatus") ? (String) record.get("newStatus")
-                    : (String) record.get("status");
+                    : record.containsKey("orderStatus") ? (String) record.get("orderStatus")
+                    : event instanceof OrderDeliveredEvent ? "DELIVERED" : (String) record.get("status");
             Long customerId = getLongValue(record, "customerId");
             Long restaurantId = getLongValue(record, "restaurantId");
             Long driverId = record.containsKey("driverId") ? getLongValue(record, "driverId") : null;
+            if (orderId == null || customerId == null || restaurantId == null || status == null || status.isBlank())
+                throw new IllegalArgumentException("Order notification identity, recipients and status are required");
 
             String message = record.containsKey("message") ? (String) record.get("message")
                     : "Đơn hàng của bạn đã có cập nhật mới";
 
-            // Get emails for routing
-            String customerEmail = getEmail(customerId);
-            
-            // Look up restaurant owner's email
-            String restaurantEmail = null;
+            var recipients = new java.util.HashSet<Long>();
+            var failures = new java.util.ArrayList<RuntimeException>();
+            notifyUser(customerId, orderId, status, message, record, deliveryKey, recipients, failures);
+
+            // A missing owner must reach DLT, but must not erase delivery to known recipients.
             if (restaurantId != null) {
                 try {
                     Map<String, Object> restData = restaurantServiceClient.getRestaurantById(restaurantId);
-                    if (restData != null && restData.containsKey("ownerId")) {
-                        Long ownerId = getLongValue(restData, "ownerId");
-                        restaurantEmail = getEmail(ownerId);
-                    }
-                } catch (Exception e) {
-                    log.warn("Failed to fetch restaurant owner for restaurantId {}: {}", restaurantId, e.getMessage());
+                    Long ownerId = restData == null ? null : getLongValue(restData, "ownerId");
+                    if (ownerId == null)
+                        throw new IllegalStateException("Restaurant owner identity unavailable");
+                    notifyUser(ownerId, orderId, status, message, record, deliveryKey, recipients, failures);
+                } catch (RuntimeException e) {
+                    failures.add(e);
                 }
             }
-
-            String driverEmail = getEmail(driverId);
-
-            // Push to customer
-            if (customerEmail != null) {
-                OrderNotification notification = notificationFactory.createOrderNotification(
-                        customerEmail, orderId, status, message, record);
-                webSocketService.pushNotification(notification);
-            }
-
-            // Push to restaurant
-            if (restaurantEmail != null) {
-                OrderNotification notification = notificationFactory.createOrderNotification(
-                        restaurantEmail, orderId, status, message, record);
-                webSocketService.pushNotification(notification);
-            }
-
-            // Push to driver
-            if (driverEmail != null) {
-                OrderNotification notification = notificationFactory.createOrderNotification(
-                        driverEmail, orderId, status, message, record);
-                webSocketService.pushNotification(notification);
+            notifyUser(driverId, orderId, status, message, record, deliveryKey, recipients, failures);
+            if (!failures.isEmpty()) {
+                var unavailable = new IllegalStateException("One or more notification recipients unavailable");
+                failures.forEach(unavailable::addSuppressed);
+                throw unavailable;
             }
 
             // Clean up chat history upon delivery
@@ -124,26 +106,29 @@ public class OrderEventListener {
         }
     }
 
-    private String getEmail(Long userId) {
-        if (userId == null)
-            return null;
-        Map<String, Object> userData = authServiceClient.getUserById(userId);
-        if (userData != null && userData.containsKey("email")) {
-            return (String) userData.get("email");
+    private void notifyUser(Long userId, Long orderId, String status, String message,
+            Map<String, Object> record, String deliveryKey, java.util.Set<Long> recipients,
+            java.util.List<RuntimeException> failures) {
+        if (userId == null || !recipients.add(userId)) return;
+        try {
+            String email = NotificationRecipient.email(authServiceClient, userId);
+            OrderNotification notification = notificationFactory.createOrderNotification(email, orderId, status, message, record);
+            webSocketService.pushNotification(notification, deliveryKey, userId);
+        } catch (RuntimeException failure) {
+            failures.add(failure);
         }
-        return null;
     }
 
     private Long getLongValue(Map<String, Object> map, String key) {
         Object value = map.get(key);
         if (value == null)
             return null;
-        if (value instanceof Long)
-            return (Long) value;
-        if (value instanceof Integer)
-            return ((Integer) value).longValue();
-        if (value instanceof Number)
-            return ((Number) value).longValue();
-        return Long.parseLong(value.toString());
+        try {
+            long id = new java.math.BigDecimal(value.toString()).longValueExact();
+            if (id <= 0) throw new IllegalArgumentException("Invalid event identity");
+            return id;
+        } catch (NumberFormatException | ArithmeticException invalid) {
+            throw new IllegalArgumentException("Invalid event identity");
+        }
     }
 }

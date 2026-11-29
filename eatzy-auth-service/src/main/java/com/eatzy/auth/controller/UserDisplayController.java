@@ -18,7 +18,7 @@ public class UserDisplayController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('INTERNAL_INTERACTION')")
+    @PreAuthorize("hasAnyRole('INTERNAL_INTERACTION', 'INTERNAL_PAYMENT')")
     public List<UserDisplay> display(@RequestBody List<Long> ids) {
         if (ids == null || ids.size() > 100 || ids.stream().anyMatch(id -> id == null || id <= 0))
             throw new IllegalArgumentException("Provide at most 100 valid user IDs");

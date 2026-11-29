@@ -17,7 +17,8 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class DriverProfile {
+@org.hibernate.annotations.DynamicUpdate
+public class DriverProfile implements DriverProfileRead {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private long id;

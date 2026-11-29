@@ -1,5 +1,9 @@
 spring:
   application:
     name: eatzy-order-service
+  # Ownership reads must release their connection before a REQUIRES_NEW snapshot.
+  # Keeping a request-wide EntityManager can exhaust the pool under concurrent reads.
+  jpa:
+    open-in-view: false
   config:
     import: optional:configserver:http://localhost:8888

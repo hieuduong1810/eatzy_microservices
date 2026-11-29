@@ -1,6 +1,6 @@
 package com.eatzy.auth.service;
 
-import com.eatzy.auth.domain.DriverProfile;
+import com.eatzy.auth.domain.DriverProfileRead;
 import com.eatzy.auth.util.SecurityUtil;
 import com.eatzy.common.constant.StatusEnum;
 
@@ -14,7 +14,7 @@ public final class DriverKycEligibility {
         return LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
     }
 
-    public static boolean allApproved(DriverProfile p) {
+    public static boolean allApproved(DriverProfileRead p) {
         return Stream.of(
                         p.getNationalIdStatus(),
                         p.getProfilePhotoStatus(),
@@ -27,7 +27,7 @@ public final class DriverKycEligibility {
                 .allMatch(s -> s == StatusEnum.APPROVED);
     }
 
-    public static boolean completeDocuments(DriverProfile p, LocalDate today) {
+    public static boolean completeDocuments(DriverProfileRead p, LocalDate today) {
         if (!Stream.of(
                         p.getNationalIdFront(),
                         p.getNationalIdBack(),
@@ -67,10 +67,11 @@ public final class DriverKycEligibility {
                         || !p.getVehicleInsuranceExpiry().isBefore(today));
     }
 
-    public static boolean eligible(DriverProfile p) {
-        return p.getUser() != null
-                && Boolean.TRUE.equals(p.getUser().getIsActive())
-                && SecurityUtil.authorities(p.getUser().getRole()).contains("ROLE_DRIVER")
+    public static boolean eligible(DriverProfileRead p) {
+        var user = p.getUser();
+        return user != null
+                && Boolean.TRUE.equals(user.getIsActive())
+                && SecurityUtil.authorities(user.getRole()).contains("ROLE_DRIVER")
                 && allApproved(p)
                 && completeDocuments(p, today());
     }

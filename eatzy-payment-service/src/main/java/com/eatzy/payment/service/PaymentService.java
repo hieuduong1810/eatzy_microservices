@@ -206,80 +206,24 @@ public class PaymentService {
         return commissions;
     }
 
+    @Transactional(readOnly = true)
     public BigDecimal calculateVoucherDiscount(List<Long> voucherIds, BigDecimal subtotal, Long restaurantId,
             Long customerId, BigDecimal deliveryFee) {
-        if (voucherIds == null || voucherIds.isEmpty() || subtotal == null)
-            return BigDecimal.ZERO;
-
-        BigDecimal totalDiscount = BigDecimal.ZERO;
+        if (voucherIds == null || voucherIds.isEmpty()) return BigDecimal.ZERO;
+        if (voucherIds.size() > 20 || voucherIds.stream().anyMatch(id -> id == null || id <= 0)
+                || restaurantId == null || restaurantId <= 0 || customerId != null && customerId <= 0)
+            throw new IllegalArgumentException("Valid quote identities and at most 20 vouchers are required");
+        BigDecimal shipping = deliveryFee == null ? BigDecimal.ZERO : deliveryFee;
+        VoucherDiscountPolicy.validateOrderAmounts(subtotal, shipping);
+        var eligible = new java.util.ArrayList<Voucher>();
         Instant now = Instant.now();
-
-        for (Long vId : new LinkedHashSet<>(voucherIds)) {
-            Voucher v = voucherService.findVoucherEntityById(vId);
-            if (v == null || !v.getActive())
-                continue;
-
-            // Time validation
-            if (v.getStartDate() != null && now.isBefore(v.getStartDate()))
-                continue;
-            if (v.getEndDate() != null && now.isAfter(v.getEndDate()))
-                continue;
-
-            // Quantity validation
-            if (v.getRemainingQuantity() != null && v.getRemainingQuantity() <= 0)
-                continue;
-
-            // Minimum order value validation
-            if (v.getMinOrderValue() != null && subtotal.compareTo(v.getMinOrderValue()) < 0)
-                continue;
-
-            // Restaurant validation
-            if (v.getRestaurantIds() != null && !v.getRestaurantIds().isEmpty()) {
-                if (!v.getRestaurantIds().contains(restaurantId))
-                    continue;
-            }
-
-            // Usage validation
-            if (customerId != null && v.getUsageLimitPerUser() != null) {
-                try {
-                    Long usageCount = voucherService.countUsage(customerId, vId);
-                    if (usageCount != null && usageCount >= v.getUsageLimitPerUser()) {
-                        continue; // limit reached
-                    }
-                } catch (Exception e) {
-                    continue; // fail-safe: ignore voucher if checking fails
-                }
-            }
-
-            BigDecimal currentDiscount = BigDecimal.ZERO;
-            if ("PERCENTAGE".equalsIgnoreCase(v.getDiscountType())) {
-                currentDiscount = subtotal.multiply(v.getDiscountValue()).divide(new BigDecimal("100"), 2,
-                        BigDecimal.ROUND_HALF_UP);
-                if (v.getMaxDiscountAmount() != null && currentDiscount.compareTo(v.getMaxDiscountAmount()) > 0) {
-                    currentDiscount = v.getMaxDiscountAmount();
-                }
-            } else if ("FIXED".equalsIgnoreCase(v.getDiscountType())) {
-                currentDiscount = v.getDiscountValue();
-            } else if ("FREESHIP".equalsIgnoreCase(v.getDiscountType()) && deliveryFee != null) {
-                // Free shipping: discount is limited by voucher's discountValue
-                // If deliveryFee < discountValue, only deduct deliveryFee (don't over-discount)
-                // If deliveryFee >= discountValue, only deduct discountValue (cap at voucher
-                // value)
-                if (deliveryFee.compareTo(v.getDiscountValue()) < 0) {
-                    currentDiscount = deliveryFee;
-                } else {
-                    currentDiscount = v.getDiscountValue();
-                }
-            }
-
-            totalDiscount = totalDiscount.add(currentDiscount);
-            // Optionally, we could limit discount so it doesn't exceed subtotal
-            if (totalDiscount.compareTo(subtotal) >= 0) {
-                return subtotal;
-            }
+        for (Long id : voucherIds.stream().distinct().sorted().toList()) {
+            Voucher v = voucherService.findVoucherEntityById(id);
+            if (!VoucherDiscountPolicy.eligible(v, restaurantId, subtotal, customerId, 0, now)) continue;
+            long used = v.getUsageLimitPerUser() == null ? 0 : voucherService.countUsage(customerId, id);
+            if (VoucherDiscountPolicy.eligible(v, restaurantId, subtotal, customerId, used, now)) eligible.add(v);
         }
-
-        return totalDiscount;
+        return VoucherDiscountPolicy.discount(eligible, subtotal, shipping);
     }
 
     private BigDecimal getSystemConfigValue(String key, BigDecimal defaultValue) {

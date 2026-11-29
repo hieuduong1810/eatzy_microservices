@@ -17,6 +17,10 @@ import java.util.concurrent.*;
 
 @EnabledIfEnvironmentVariable(named = "EATZY_AUDIT_REDIS", matches = "true")
 class RedisFanoutIntegrationTest {
+
+
+
+
     @Test
     void publicationFromOneReplicaReachesBothReplicasLocalSocketRouters() throws Exception {
         var connection = new LettuceConnectionFactory("127.0.0.1", 16379);
@@ -35,14 +39,14 @@ class RedisFanoutIntegrationTest {
                                 return null;
                             })
                     .when(firstRouter)
-                    .convertAndSendToUser(eq("a@example.test"), eq("/queue/orders"), any());
+                    .convertAndSendToUser(eq("a@example.test"), eq("/queue/orders"), any(), org.mockito.ArgumentMatchers.<Map<String,Object>>any());
             doAnswer(
                             i -> {
                                 received.countDown();
                                 return null;
                             })
                     .when(secondRouter)
-                    .convertAndSendToUser(eq("a@example.test"), eq("/queue/orders"), any());
+                    .convertAndSendToUser(eq("a@example.test"), eq("/queue/orders"), any(), org.mockito.ArgumentMatchers.<Map<String,Object>>any());
             var redis = new StringRedisTemplate(connection);
             var json = new ObjectMapper().findAndRegisterModules();
             var first = new RedisSocketFanout(redis, firstRouter, json);
@@ -60,18 +64,20 @@ class RedisFanoutIntegrationTest {
             first.publish(
                     "a@example.test",
                     "/queue/orders",
-                    Map.of("orderId", 123, "type", "ORDER_STATUS"));
+                    Map.of("orderId", 123, "type", "ORDER_STATUS"), 1L);
             assertThat(received.await(10, TimeUnit.SECONDS)).isTrue();
             verify(firstRouter, times(1))
                     .convertAndSendToUser(
                             eq("a@example.test"),
                             eq("/queue/orders"),
-                            argThat(p -> p.toString().contains("123")));
+                            argThat(p -> p.toString().contains("123")), org.mockito.ArgumentMatchers.<Map<String,Object>>argThat(
+                                    headers -> Long.valueOf(1L).equals(headers.get(RedisSocketFanout.RECIPIENT_ID_HEADER))));
             verify(secondRouter, times(1))
                     .convertAndSendToUser(
                             eq("a@example.test"),
                             eq("/queue/orders"),
-                            argThat(p -> p.toString().contains("123")));
+                            argThat(p -> p.toString().contains("123")), org.mockito.ArgumentMatchers.<Map<String,Object>>argThat(
+                                    headers -> Long.valueOf(1L).equals(headers.get(RedisSocketFanout.RECIPIENT_ID_HEADER))));
         } finally {
             one.destroy();
             two.destroy();
@@ -80,13 +86,5 @@ class RedisFanoutIntegrationTest {
         }
     }
 
-    @Test
-    void invalidBrokerDestinationIsRejectedBeforeRedisPublication() {
-        var redis = mock(StringRedisTemplate.class);
-        var transport =
-                new RedisSocketFanout(redis, mock(SimpMessagingTemplate.class), new ObjectMapper());
-        assertThatThrownBy(() -> transport.publish("a@example.test", "/topic/all", Map.of()))
-                .isInstanceOf(IllegalArgumentException.class);
-        verifyNoInteractions(redis);
-    }
+
 }

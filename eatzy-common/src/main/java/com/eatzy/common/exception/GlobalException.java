@@ -91,6 +91,17 @@ public class GlobalException {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<RestResponse<Object>> handleAllException(Exception ex) {
+        // Hibernate can wrap MariaDB ER_CHECKREAD as JpaSystemException rather than a
+        // Spring locking exception. Classify the vendor code, never the SQL/error text.
+        if (isSnapshotConflict(ex)) return handleConflict(ex);
+        // Spring Filter is optional (and absent from Gateway). Recognize its parser exception
+        // without adding servlet filter auto-configuration to every common consumer.
+        Throwable syntaxCause = ex;
+        for (int depth = 0; syntaxCause != null && depth < 32; depth++, syntaxCause = syntaxCause.getCause()) {
+            if (syntaxCause.getClass().getName().equals("com.turkraft.springfilter.parser.InvalidSyntaxException")) {
+                return handleInvalidInput(ex);
+            }
+        }
         RestResponse<Object> res = new RestResponse<Object>();
         res.setStatusCode(HttpStatus.INTERNAL_SERVER_ERROR.value());
         org.slf4j.LoggerFactory.getLogger(GlobalException.class)
@@ -98,6 +109,15 @@ public class GlobalException {
         res.setMessage("An unexpected error occurred");
         res.setError("Internal Server Error");
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(res);
+    }
+
+    private boolean isSnapshotConflict(Throwable failure) {
+        for (int depth = 0; failure != null && depth < 32; depth++, failure = failure.getCause()) {
+            if (failure instanceof java.sql.SQLException sql
+                    && sql.getErrorCode() == 1020
+                    && "HY000".equals(sql.getSQLState())) return true;
+        }
+        return false;
     }
 
     @ExceptionHandler(

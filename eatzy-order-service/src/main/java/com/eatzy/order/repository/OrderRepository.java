@@ -111,6 +111,22 @@ public interface OrderRepository
             Instant createdAt,
             org.springframework.data.domain.Pageable pageable);
 
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.query.timeout", value = "5000"))
+    List<Order> findByPaymentMethodAndPaymentStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
+            String method, String paymentStatus, Instant cutoff, org.springframework.data.domain.Pageable pageable);
+
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.query.timeout", value = "5000"))
+    List<Order> findByOrderStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
+            String status, Instant cutoff, org.springframework.data.domain.Pageable pageable);
+
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.query.timeout", value = "5000"))
+    List<Order> findByOrderStatusAndDriverIdIsNullAndRequestKeyIsNotNullAndPreparingAtBefore(
+            String status, Instant cutoff, org.springframework.data.domain.Pageable pageable);
+
+    @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.query.timeout", value = "5000"))
+    List<Order> findByOrderStatusInAndDriverIdIsNotNullAndRequestKeyIsNotNullAndAssignedAtBefore(
+            List<String> states, Instant cutoff, org.springframework.data.domain.Pageable pageable);
+
     List<Order> findByOrderStatusAndCreatedAtBefore(
             String orderStatus,
             Instant createdAt,

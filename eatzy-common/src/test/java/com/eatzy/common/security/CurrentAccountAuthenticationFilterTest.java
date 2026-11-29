@@ -20,6 +20,61 @@ import java.time.*;
 import java.util.*;
 
 class CurrentAccountAuthenticationFilterTest {
+    @Test
+    void aShortBurstWaitsForBoundedValidationCapacityInsteadOfRejectingValidAccounts()
+            throws Exception {
+        var entered = new java.util.concurrent.CountDownLatch(16);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var active = new java.util.concurrent.atomic.AtomicInteger();
+        var maximum = new java.util.concurrent.atomic.AtomicInteger();
+        var upstream = org.mockito.Mockito.mock(RestTemplate.class);
+        org.mockito.Mockito.when(
+                        upstream.execute(
+                                org.mockito.ArgumentMatchers.eq(uri),
+                                org.mockito.ArgumentMatchers.eq(HttpMethod.GET),
+                                org.mockito.ArgumentMatchers.any(org.springframework.web.client.RequestCallback.class),
+                                org.mockito.ArgumentMatchers.any(org.springframework.web.client.ResponseExtractor.class)))
+                .thenAnswer(invocation -> {
+                    maximum.accumulateAndGet(active.incrementAndGet(), Math::max);
+                    entered.countDown();
+                    try {
+                        assertThat(release.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                        var response = new org.springframework.mock.http.client.MockClientHttpResponse(
+                                body(1, "CUSTOMER", true).getBytes(java.nio.charset.StandardCharsets.UTF_8), HttpStatus.OK);
+                        org.springframework.web.client.ResponseExtractor<?> extractor = invocation.getArgument(3);
+                        return extractor.extractData(response);
+                    } finally { active.decrementAndGet(); }
+                });
+        filter = new CurrentAccountAuthenticationFilter(upstream, uri, time);
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(17);
+        var requests = new ArrayList<java.util.concurrent.Future<Integer>>();
+        try {
+            for (int i = 0; i < 16; i++) {
+                final String bearer = "burst-" + i;
+                requests.add(workers.submit(() -> {
+                    login(1, "CUSTOMER", bearer);
+                    try { return request().getStatus(); }
+                    finally { SecurityContextHolder.clearContext(); }
+                }));
+            }
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var waiting = workers.submit(() -> {
+                login(1, "CUSTOMER", "burst-17");
+                try { return request().getStatus(); }
+                finally { SecurityContextHolder.clearContext(); }
+            });
+            assertThatThrownBy(() -> waiting.get(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            release.countDown();
+            requests.add(waiting);
+            for (var request : requests)
+                assertThat(request.get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(maximum.get()).isEqualTo(16);
+        } finally {
+            release.countDown();
+            workers.shutdownNow();
+        }
+    }
     static class Time extends Clock {
         Instant now = Instant.parse("2026-10-29T00:00:00Z");
 

@@ -107,6 +107,24 @@ public class OrderSagaService {
     }
 
     public String submit(Long id, String action, Long driver, String reason) {
+        return submit(id, action, driver, reason, null);
+    }
+
+    public String submitExpiredCancellation(Long id, OrderTimeout timeout, Instant cutoff, String reason) {
+        Objects.requireNonNull(timeout, "Timeout rule required");
+        Objects.requireNonNull(cutoff, "Timeout cutoff required");
+        return submit(id, "CANCEL", null, reason, order -> timeout.matches(order, cutoff));
+    }
+
+    public String submitUnrespondedAcceptance(Long id, Long driver, Instant cutoff) {
+        Objects.requireNonNull(cutoff, "Assignment cutoff required");
+        return submit(id, "ACCEPT_DRIVER", driver, null, order ->
+                driver != null && driver > 0 && ("PREPARING".equals(order.getOrderStatus()) || "READY".equals(order.getOrderStatus()))
+                        && Objects.equals(driver, order.getDriverId()) && order.getAssignedAt() != null
+                        && order.getAssignedAt().isBefore(cutoff));
+    }
+
+    private String submit(Long id, String action, Long driver, String reason, java.util.function.Predicate<Order> expected) {
         String effectiveAction = "CANCEL_CUSTOMER".equals(action) ? "CANCEL" : action;
         return tx.execute(
                 status -> {
@@ -116,6 +134,7 @@ public class OrderSagaService {
                                             () ->
                                                     new ResponseStatusException(
                                                             HttpStatus.NOT_FOUND));
+                    if (expected != null && !expected.test(order)) return null;
                     if (order.getRequestKey() == null)
                         conflict(
                                 "Historical orders require payment reconciliation before Saga"

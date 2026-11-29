@@ -1,6 +1,5 @@
 package com.eatzy.order.service;
 
-import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.order.designpattern.adapter.AuthServiceClient;
 import com.eatzy.order.domain.Order;
 import com.eatzy.order.repository.OrderRepository;
@@ -23,7 +22,8 @@ public class OrderCleanupService {
 
     private final OrderRepository orderRepository;
     private final OrderService orderService;
-    private final AuthServiceClient authServiceClient;
+    private final java.util.function.LongSupplier monotonic;
+    private static final long WORK_BUDGET_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
 
     @Value("${app.cleanup.vnpay-expiry-minutes:15}")
     private int vnpayExpiryMinutes;
@@ -37,115 +37,84 @@ public class OrderCleanupService {
     @Value("${app.cleanup.driver-accept-timeout-seconds:30}")
     private int driverAcceptTimeoutSeconds;
 
-    public OrderCleanupService(
-            OrderRepository orderRepository,
-            OrderService orderService,
-            AuthServiceClient authServiceClient) {
-        this.orderRepository = orderRepository;
-        this.orderService = orderService;
-        this.authServiceClient = authServiceClient;
+    @org.springframework.beans.factory.annotation.Autowired
+    public OrderCleanupService(OrderRepository repository, OrderService orders, AuthServiceClient auth) {
+        this(repository, orders, auth, System::nanoTime);
     }
 
-    /** Cleanup expired VNPAY orders that were never paid. Runs every 5 minutes. */
+    OrderCleanupService(OrderRepository repository, OrderService orders, AuthServiceClient auth,
+                        java.util.function.LongSupplier monotonic) {
+        this.orderRepository = repository;
+        this.orderService = orders;
+        this.monotonic = monotonic;
+    }
+
+    private boolean withinBudget(long started) { return monotonic.getAsLong() - started < WORK_BUDGET_NANOS; }
+    private org.springframework.data.domain.Pageable page(String timestamp) {
+        return org.springframework.data.domain.PageRequest.of(0, 100, org.springframework.data.domain.Sort.by(timestamp, "id"));
+    }
+    private void cancelBatch(List<Order> candidates, OrderTimeout timeout, Instant cutoff, String reason, long started) {
+        for (Order candidate : candidates) {
+            if (!withinBudget(started)) return;
+            try {
+                if (orderService.cancelExpiredOrder(candidate.getId(), timeout, cutoff, reason))
+                    log.info("Timeout cancellation requested: orderId={}, rule={}", candidate.getId(), timeout);
+            } catch (Exception failure) {
+                log.warn("Timeout cancellation deferred: orderId={}, rule={}, failure={}",
+                        candidate.getId(), timeout, failure.getClass().getSimpleName());
+            }
+        }
+    }
+
     @Scheduled(fixedRate = 300000)
     public void cleanupExpiredVNPayOrders() {
+        long started = monotonic.getAsLong();
         try {
-            Instant cutoffTime = Instant.now().minus(vnpayExpiryMinutes, ChronoUnit.MINUTES);
-            List<Order> expiredOrders =
-                    orderRepository.findByPaymentMethodAndPaymentStatusAndCreatedAtBefore(
-                            "VNPAY",
-                            "UNPAID",
-                            cutoffTime,
-                            org.springframework.data.domain.PageRequest.of(0, 100));
-
-            if (!expiredOrders.isEmpty()) {
-                log.info("Found {} expired VNPAY orders to cleanup", expiredOrders.size());
-                for (Order order : expiredOrders) {
-                    log.info(
-                            "Cancelling expired VNPAY order: orderId={}, age={}min",
-                            order.getId(),
-                            ChronoUnit.MINUTES.between(order.getCreatedAt(), Instant.now()));
-                    orderService.cancelOrder(order.getId(), "Payment window expired");
-                }
-                log.info("Successfully cleaned up {} expired VNPAY orders", expiredOrders.size());
-            }
-        } catch (Exception e) {
-            log.error("Error during VNPAY order cleanup: {}", e.getMessage(), e);
+            Instant cutoff = Instant.now().minus(vnpayExpiryMinutes, ChronoUnit.MINUTES);
+            var candidates = orderRepository.findByPaymentMethodAndPaymentStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
+                    "VNPAY", "UNPAID", cutoff, page("createdAt"));
+            cancelBatch(candidates, OrderTimeout.PAYMENT, cutoff, "Payment window expired", started);
+        } catch (Exception failure) {
+            log.warn("Payment timeout scan deferred: failure={}", failure.getClass().getSimpleName());
         }
     }
 
-    /** Auto-cancel PENDING and PREPARING orders that exceed timeout. Runs every 5 minutes. */
     @Scheduled(fixedRate = 300000)
     public void autoCancelStaleOrders() {
+        long started = monotonic.getAsLong();
         try {
-            // PENDING orders: restaurant didn't respond
-            Instant restaurantCutoff =
-                    Instant.now().minus(restaurantTimeoutMinutes, ChronoUnit.MINUTES);
-            List<Order> pendingOrders =
-                    orderRepository.findByOrderStatusAndCreatedAtBefore(
-                            "PENDING",
-                            restaurantCutoff,
-                            org.springframework.data.domain.PageRequest.of(0, 100));
-            for (Order order : pendingOrders) {
-                try {
-                    orderService.cancelOrder(order.getId(), "Restaurant did not respond in time");
-                    log.info("Auto-cancelled PENDING order {}", order.getId());
-                } catch (IdInvalidException e) {
-                    log.error(
-                            "Failed to cancel PENDING order {}: {}", order.getId(), e.getMessage());
-                }
-            }
-
-            // PREPARING orders: no driver found
+            Instant restaurantCutoff = Instant.now().minus(restaurantTimeoutMinutes, ChronoUnit.MINUTES);
+            var pending = orderRepository.findByOrderStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
+                    "PENDING", restaurantCutoff, page("createdAt"));
+            cancelBatch(pending, OrderTimeout.RESTAURANT_RESPONSE, restaurantCutoff, "Restaurant did not respond in time", started);
+            if (!withinBudget(started)) return;
             Instant driverCutoff = Instant.now().minus(driverTimeoutMinutes, ChronoUnit.MINUTES);
-            List<Order> preparingOrders =
-                    orderRepository.findByOrderStatusAndPreparingAtBefore(
-                            "PREPARING",
-                            driverCutoff,
-                            org.springframework.data.domain.PageRequest.of(0, 100));
-            for (Order order : preparingOrders) {
-                try {
-                    orderService.cancelOrder(order.getId(), "No driver available");
-                    log.info("Auto-cancelled PREPARING order {}", order.getId());
-                } catch (IdInvalidException e) {
-                    log.error(
-                            "Failed to cancel PREPARING order {}: {}",
-                            order.getId(),
-                            e.getMessage());
-                }
-            }
-        } catch (Exception e) {
-            log.error("Error during auto-cancel cleanup: {}", e.getMessage(), e);
+            var preparing = orderRepository.findByOrderStatusAndDriverIdIsNullAndRequestKeyIsNotNullAndPreparingAtBefore(
+                    "PREPARING", driverCutoff, page("preparingAt"));
+            cancelBatch(preparing, OrderTimeout.DRIVER_SEARCH, driverCutoff, "No driver available", started);
+        } catch (Exception failure) {
+            log.warn("Order timeout scan deferred: failure={}", failure.getClass().getSimpleName());
         }
     }
 
-    /** Auto-accept orders assigned to drivers who haven't responded. Runs every 10 seconds. */
     @Scheduled(fixedRate = 10000)
     public void autoAcceptUnrespondedOrders() {
-        // Each proxied acceptance owns its transaction. One failed payment must not roll back other
-        // orders.
+        long started = monotonic.getAsLong();
         try {
-            Instant cutoffTime =
-                    Instant.now().minus(driverAcceptTimeoutSeconds, ChronoUnit.SECONDS);
-            List<Order> unrespondedOrders =
-                    orderRepository.findByOrderStatusInAndDriverIdIsNotNullAndAssignedAtBefore(
-                            List.of("PREPARING", "READY"),
-                            cutoffTime,
-                            org.springframework.data.domain.PageRequest.of(0, 100));
-
-            for (Order order : unrespondedOrders) {
+            Instant cutoff = Instant.now().minus(driverAcceptTimeoutSeconds, ChronoUnit.SECONDS);
+            var candidates = orderRepository.findByOrderStatusInAndDriverIdIsNotNullAndRequestKeyIsNotNullAndAssignedAtBefore(
+                    List.of("PREPARING", "READY"), cutoff, page("assignedAt"));
+            for (Order candidate : candidates) {
+                if (!withinBudget(started)) return;
                 try {
-                    orderService.acceptOrderByDriver(order.getId(), order.getDriverId());
-                    log.info(
-                            "✅ Auto-accepted order {} for driver {}",
-                            order.getId(),
-                            order.getDriverId());
-                } catch (IdInvalidException e) {
-                    log.error("Failed to auto-accept order {}: {}", order.getId(), e.getMessage());
+                    if (orderService.acceptUnrespondedOrder(candidate.getId(), candidate.getDriverId(), cutoff))
+                        log.info("Unresponded assignment acceptance requested: orderId={}", candidate.getId());
+                } catch (Exception failure) {
+                    log.warn("Assignment acceptance deferred: orderId={}, failure={}", candidate.getId(), failure.getClass().getSimpleName());
                 }
             }
-        } catch (Exception e) {
-            log.error("Error during auto-accept cleanup: {}", e.getMessage(), e);
+        } catch (Exception failure) {
+            log.warn("Assignment timeout scan deferred: failure={}", failure.getClass().getSimpleName());
         }
     }
 }

@@ -131,7 +131,7 @@ class AuthOwnershipHttpTest {
     DriverProfile profile;
 
     @BeforeEach
-    void setup() {
+    void setup() throws Exception {
         reset(users, addresses, customers, drivers, reservations, kyc);
         alice =
                 User.builder()
@@ -143,6 +143,7 @@ class AuthOwnershipHttpTest {
                         .isActive(true)
                         .build();
         bob = User.builder().id(2L).email("bob@example.test").name("Bob").isActive(true).build();
+        when(users.updateCurrentPersonalDetails(any(User.class))).thenReturn(alice);
         when(users.getUserById(1L)).thenReturn(alice);
         when(users.getUserById(2L)).thenReturn(bob);
         when(users.handleGetUserByUsername(alice.getEmail())).thenReturn(alice);

@@ -34,6 +34,8 @@ import java.util.concurrent.*;
 class ProfileOwnershipIntegrationTest {
     @Configuration
     @Import({
+        CustomerProfileService.class,
+        CustomerProfileMapper.class,
         AddressService.class,
         AddressMapper.class,
         DriverProfileService.class,
@@ -55,6 +57,8 @@ class ProfileOwnershipIntegrationTest {
         }
     }
 
+    @Autowired CustomerProfileService customers;
+    @Autowired CustomerProfileRepository customerRows;
     @Autowired AddressService addresses;
     @Autowired AddressRepository addressRows;
     @Autowired UserRepository users;
@@ -66,6 +70,7 @@ class ProfileOwnershipIntegrationTest {
     @Autowired DriverKycRevisionRepository kycRows;
     @Autowired DriverReservationService allocation;
     @Autowired PlatformTransactionManager manager;
+    @Autowired javax.sql.DataSource ratingDataSource;
     User alice, bob;
     Address address;
 
@@ -76,6 +81,7 @@ class ProfileOwnershipIntegrationTest {
         reservations.deleteAll();
         driverRows.deleteAll();
         addressRows.deleteAll();
+        customerRows.deleteAll();
         users.deleteAll();
         roles.deleteAll();
         alice =
@@ -248,6 +254,51 @@ class ProfileOwnershipIntegrationTest {
     }
 
     @Test
+    void firstCustomerProfileSaveAndLaterEditCannotChangeIdentityOrCredentials() throws Exception {
+        as(alice, "CUSTOMER");
+        var injected = User.builder().id(bob.getId()).email(bob.getEmail()).password("injected")
+                .isActive(false).sessionId("injected").refreshToken("injected")
+                .role(new Role()).name("Alice edited").phoneNumber("0900000048").build();
+        injected.getRole().setId(999L);
+        var saved = customers.createCurrentUserProfile(CustomerProfile.builder().user(injected)
+                .dateOfBirth(java.time.LocalDate.of(2000, 11, 3)).hometown("Demo").build());
+        assertThat(saved.getUser().getId()).isEqualTo(alice.getId());
+        assertThat(saved.getDateOfBirth()).isEqualTo(java.time.LocalDate.of(2000, 11, 3));
+        var current = users.findById(alice.getId()).orElseThrow();
+        assertThat(current.getName()).isEqualTo("Alice edited");
+        assertThat(current.getEmail()).isEqualTo(alice.getEmail());
+        assertThat(current.getPassword()).isEqualTo("test-only");
+        assertThat(current.getIsActive()).isTrue();
+        assertThat(current.getRole()).isNull();
+        assertThat(current.getSessionId()).isNull();
+        assertThat(current.getRefreshToken()).isNull();
+        assertThat(users.findById(bob.getId()).orElseThrow().getName()).isEqualTo("Bob");
+        customers.updateCurrentUserProfile(CustomerProfile.builder().user(User.builder().name("Alice final").build())
+                .hometown("Demo edited").build());
+        assertThat(customerRows.findByUserId(alice.getId()).orElseThrow().getHometown()).isEqualTo("Demo edited");
+        assertThat(users.findById(alice.getId()).orElseThrow().getName()).isEqualTo("Alice final");
+        assertThat(customerRows.count()).isOne();
+    }
+
+    @Test
+    void twoOrdersCompetingForOneDriverRetainExactlyOneReservation() throws Exception {
+        var profile = driver();
+        var gate = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var first = executor.submit(() -> { gate.await(10, TimeUnit.SECONDS); return allocation.reserve(alice.getId(), 901L); });
+            var second = executor.submit(() -> { gate.await(10, TimeUnit.SECONDS); return allocation.reserve(alice.getId(), 902L); });
+            boolean a = first.get(15, TimeUnit.SECONDS), b = second.get(15, TimeUnit.SECONDS);
+            assertThat(a ^ b).isTrue();
+            var retained = driverRows.findById(profile.getId()).orElseThrow();
+            assertThat(retained.getReservedOrderId()).isEqualTo(a ? 901L : 902L);
+            assertThat(retained.getStatus()).isEqualTo("UNAVAILABLE");
+            assertThat(allocation.reserve(alice.getId(), a ? 902L : 901L)).isFalse();
+            assertThat(allocation.reserve(alice.getId(), a ? 901L : 902L)).isTrue();
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test
     void profileEditWaitsForReservationAndRetainsItsState() throws Exception {
         DriverProfile profile = driver();
         var locked = new CountDownLatch(1);
@@ -342,6 +393,24 @@ class ProfileOwnershipIntegrationTest {
         assertThat(retained.getStatus()).isEqualTo("UNAVAILABLE");
         assertThat(retained.getVehicleDetails()).isEqualTo("Synthetic approved vehicle");
         assertThat(DriverKycDocuments.decode(kycRows.findById(retained.getPendingKycRevisionId()).orElseThrow().getDocuments(),1).path("vehicleDetails").asText()).isEqualTo("After stale read");
+    }
+
+    @Test
+    void editingOperationalDetailsDoesNotOverwriteConcurrentDriverRating() {
+        DriverProfile profile = driver();
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ratingDataSource);
+        var outer = new TransactionTemplate(manager);
+        outer.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        outer.executeWithoutResult(status -> {
+            var stale = driverRows.findById(profile.getId()).orElseThrow();
+            var inner = new TransactionTemplate(manager);
+            inner.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            // The lightweight ORM test configuration uses camelCase column names.
+            inner.executeWithoutResult(other -> jdbc.update("update driver_profiles set averageRating=4 where id=?", profile.getId()));
+            stale.setVehicleDetails("Updated vehicle display");
+            driverRows.saveAndFlush(stale);
+        });
+        assertThat(driverRows.findById(profile.getId()).orElseThrow().getAverageRating()).isEqualByComparingTo("4");
     }
 
     private DriverProfile driver() {

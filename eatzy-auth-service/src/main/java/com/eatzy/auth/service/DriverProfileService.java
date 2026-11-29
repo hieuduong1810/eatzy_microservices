@@ -16,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -333,7 +334,10 @@ public class DriverProfileService {
                 "Use the order-scoped driver reservation or release command");
     }
 
-    @Transactional
+    // GPS can commit between loading the user/profile and taking the profile lock. A
+    // fresh statement snapshot avoids ER_CHECKREAD on modern MariaDB; row locks still
+    // serialize status/reservation writes and the SQL projection commits atomically.
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public ResDriverProfileDTO goOnline() throws IdInvalidException {
         String currentUserEmail =
                 SecurityUtils.getCurrentUserLogin()
@@ -380,7 +384,7 @@ public class DriverProfileService {
         return driverProfileMapper.convertToResDriverProfileDTO(savedProfile);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public ResDriverProfileDTO goOffline() throws IdInvalidException {
         String currentUserEmail =
                 SecurityUtils.getCurrentUserLogin()
@@ -409,7 +413,7 @@ public class DriverProfileService {
         return driverProfileMapper.convertToResDriverProfileDTO(savedProfile);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public void updateDriverLocation(
             Long userId, java.math.BigDecimal latitude, java.math.BigDecimal longitude)
             throws IdInvalidException {
@@ -432,7 +436,10 @@ public class DriverProfileService {
     @Transactional(readOnly = true)
     public ResultPaginationDTO getAllDriverProfiles(
             Specification<DriverProfile> spec, Pageable pageable) {
-        Page<DriverProfile> page = this.driverProfileRepository.findAll(spec, pageable);
+        Page<com.eatzy.auth.domain.res.driverProfile.DriverPageRow> page =
+                this.driverProfileRepository.findBy(
+                        spec == null ? (root, query, cb) -> null : spec,
+                        query -> query.as(com.eatzy.auth.domain.res.driverProfile.DriverPageRow.class).page(pageable));
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
         meta.setPage(pageable.getPageNumber() + 1);

@@ -164,10 +164,19 @@ public class DishService {
         return result;
     }
 
-    public void deleteDish(Long id) {
-        Dish dish = getDishById(id);
-        CatalogAccess.owner(dish == null ? null : dish.getRestaurant());
-        this.dishRepository.deleteById(id);
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteDish(Long id) throws IdInvalidException {
+        // Serialize deletion with the stock participant using the same dish row lock.
+        Dish dish = dishRepository.findLockedByIds(List.of(id)).stream().findFirst()
+                .orElseThrow(() -> new IdInvalidException("Dish not found with id: " + id));
+        CatalogAccess.owner(dish.getRestaurant());
+        if (dishRepository.countStockHistoryProbe(id) > 0) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "Dish has stock history; set stock to zero instead of deleting it");
+        }
+        dishRepository.delete(dish);
+        dishRepository.flush();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -255,22 +264,20 @@ public class DishService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Dish updateDishWithMenuOptions(ReqDishDTO dto) throws IdInvalidException {
-        // Get restaurant from current logged-in owner
-        Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
-        Restaurant restaurant = this.restaurantService.getRestaurantByOwnerId(ownerId);
-        if (restaurant == null) {
-            throw new IdInvalidException("Restaurant not found for current owner");
-        }
-
-        // Check dish exists
         Dish currentDish = getDishById(dto.getId());
         if (currentDish == null) {
             throw new IdInvalidException("Dish not found with id: " + dto.getId());
         }
 
-        // Verify dish belongs to current user's restaurant
-        if (!currentDish.getRestaurant().getId().equals(restaurant.getId())) {
-            throw new IdInvalidException("You can only update dishes in your own restaurant");
+        // An administrator edits the persisted restaurant tree; ownership is never taken from input.
+        Restaurant restaurant = currentDish.getRestaurant();
+        if (!CatalogAccess.hasRole("ADMIN")) {
+            Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
+            Restaurant owned = this.restaurantService.getRestaurantByOwnerId(ownerId);
+            if (owned == null) throw new IdInvalidException("Restaurant not found for current owner");
+            if (!restaurant.getId().equals(owned.getId())) {
+                throw new IdInvalidException("You can only update dishes in your own restaurant");
+            }
         }
         CatalogAccess.owner(restaurant);
         validateTree(dto, currentDish);

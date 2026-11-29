@@ -24,7 +24,9 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.CookieValue;
+import com.eatzy.auth.util.RefreshCookies;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -71,8 +73,10 @@ public class AuthController {
 
     @PostMapping("/auth/login")
     @ApiMessage("User login")
-    public ResponseEntity<ResLoginDTO> login(@Valid @RequestBody ReqLoginDTO loginDTO)
+    public ResponseEntity<ResLoginDTO> login(@Valid @RequestBody ReqLoginDTO loginDTO,
+            @RequestHeader(name = RefreshCookies.APP_HEADER, required = false) String app)
             throws IdInvalidException {
+        String cookieName = RefreshCookies.name(app);
         admission.requireIdentity(
                 com.eatzy.auth.service.AuthAdmissionService.Action.LOGIN, loginDTO.getUsername());
         UsernamePasswordAuthenticationToken authenticationToken =
@@ -113,7 +117,7 @@ public class AuthController {
         resLoginDTO.setAccessToken(access_token);
 
         ResponseCookie resCookies =
-                ResponseCookie.from("refresh_token", refresh_token)
+                ResponseCookie.from(cookieName, refresh_token)
                         .httpOnly(true)
                         .secure(true)
                         .path("/")
@@ -128,35 +132,21 @@ public class AuthController {
     @GetMapping("/auth/account")
     @ApiMessage("fetch account")
     public ResponseEntity<ResLoginDTO.UserGetAccount> getAccount() {
-        String email =
-                SecurityUtils.getCurrentUserLogin().isPresent()
-                        ? SecurityUtils.getCurrentUserLogin().get()
-                        : "";
+        String email = SecurityUtils.getCurrentUserLogin().orElse("");
         ResLoginDTO resLoginDTO = new ResLoginDTO();
-        User currentUserDB = this.userService.handleGetUserByUsername(email);
-        if (currentUserDB == null
-                || !Boolean.TRUE.equals(currentUserDB.getIsActive())
-                || currentUserDB.isAccountBlocked()
-                || currentUserDB.getRole() == null
-                || !currentUserDB.getRole().isActive())
-            throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED, "An active account and role are required");
-        ResLoginDTO.UserLogin userLogin = responses.create(currentUserDB);
         ResLoginDTO.UserGetAccount userGetAccount = resLoginDTO.new UserGetAccount();
-        if (currentUserDB != null) {
-            userGetAccount.setUser(userLogin);
-        }
+        userGetAccount.setUser(responses.currentAccount(email));
         return ResponseEntity.ok(userGetAccount);
     }
 
     @GetMapping("/auth/refresh")
     @ApiMessage("Get user by refresh token")
     public ResponseEntity<ResLoginDTO> getRefreshToken(
-            @CookieValue(name = "refresh_token", defaultValue = "abc") String refresh_token)
+            HttpServletRequest request,
+            @RequestHeader(name = RefreshCookies.APP_HEADER, required = false) String app)
             throws IdInvalidException {
-        if (refresh_token.equals("abc")) {
-            throw new IdInvalidException("Bạn không có refresh token ở cookie");
-        }
+        String cookieName = RefreshCookies.name(app);
+        String refresh_token = RefreshCookies.read(request, app);
 
         Jwt decodedToken = this.securityUtil.checkValidRefreshToken(refresh_token);
         String email = decodedToken.getSubject();
@@ -195,7 +185,7 @@ public class AuthController {
         }
 
         ResponseCookie resCookies =
-                ResponseCookie.from("refresh_token", new_refresh_token)
+                ResponseCookie.from(cookieName, new_refresh_token)
                         .httpOnly(true)
                         .secure(true)
                         .path("/")
@@ -209,7 +199,10 @@ public class AuthController {
 
     @PostMapping("/auth/logout")
     @ApiMessage("User logout")
-    public ResponseEntity<Void> logout() throws IdInvalidException {
+    public ResponseEntity<Void> logout(
+            @RequestHeader(name = RefreshCookies.APP_HEADER, required = false) String app)
+            throws IdInvalidException {
+        String cookieName = RefreshCookies.name(app);
         String email =
                 SecurityUtils.getCurrentUserLogin().isPresent()
                         ? SecurityUtils.getCurrentUserLogin().get()
@@ -227,7 +220,7 @@ public class AuthController {
         sessions.revoke(email, jwt.getToken().getClaimAsString("session_id"));
 
         ResponseCookie deleteSpringCookie =
-                ResponseCookie.from("refresh_token", null)
+                ResponseCookie.from(cookieName, null)
                         .httpOnly(true)
                         .secure(true)
                         .path("/")

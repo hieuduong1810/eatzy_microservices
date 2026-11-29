@@ -20,8 +20,9 @@ import java.util.Set;
 @Component
 public class RedisSocketFanout implements MessageListener {
     public static final String CHANNEL = "eatzy:ws:fanout:v1";
+    public static final String RECIPIENT_ID_HEADER = "eatzyRecipientUserId";
 
-    public record Envelope(String recipient, String destination, JsonNode payload) {}
+    public record Envelope(String recipient, String destination, JsonNode payload, Long recipientId) {}
 
     private static final Set<String> QUEUES =
             Set.of("/queue/orders", "/queue/system", "/queue/driver-location");
@@ -37,11 +38,18 @@ public class RedisSocketFanout implements MessageListener {
     }
 
     public void publish(String recipient, String destination, Object payload) {
+        publish(recipient, destination, payload, null);
+    }
+
+    public void publish(String recipient, String destination, Object payload, Long recipientId) {
         validate(recipient, destination);
+        if (requiresStableRecipient(destination) && recipientId == null)
+            throw new IllegalArgumentException("Stable recipient ID required for durable notifications");
+        if (recipientId != null && recipientId < 1) throw new IllegalArgumentException("Positive recipient ID required");
         try {
             String body =
                     json.writeValueAsString(
-                            new Envelope(recipient, destination, json.valueToTree(payload)));
+                            new Envelope(recipient, destination, json.valueToTree(payload), recipientId));
             if (body.getBytes(StandardCharsets.UTF_8).length > 262144)
                 throw new IllegalArgumentException("Notification exceeds limit");
             Long receivers = redis.convertAndSend(CHANNEL, body);
@@ -60,13 +68,28 @@ public class RedisSocketFanout implements MessageListener {
                 throw new IllegalArgumentException("Fanout payload too large");
             Envelope event = json.readValue(message.getBody(), Envelope.class);
             validate(event.recipient(), event.destination());
-            sockets.convertAndSendToUser(event.recipient(), event.destination(), event.payload());
+            if (requiresStableRecipient(event.destination()) && event.recipientId() == null)
+                throw new IllegalArgumentException("Unresolved notification recipient");
+            if (event.recipientId() == null) {
+                sockets.convertAndSendToUser(event.recipient(), event.destination(), event.payload());
+            } else {
+                if (event.recipientId() < 1) throw new IllegalArgumentException("Positive recipient ID required");
+                var headers = org.springframework.messaging.simp.SimpMessageHeaderAccessor.create(
+                        org.springframework.messaging.simp.SimpMessageType.MESSAGE);
+                headers.setHeader(RECIPIENT_ID_HEADER, event.recipientId());
+                headers.setLeaveMutable(true);
+                sockets.convertAndSendToUser(event.recipient(), event.destination(), event.payload(), headers.getMessageHeaders());
+            }
         } catch (Exception failure) {
             org.slf4j.LoggerFactory.getLogger(RedisSocketFanout.class)
                     .error(
                             "Realtime fanout delivery failed: {}",
                             failure.getClass().getSimpleName());
         }
+    }
+
+    private static boolean requiresStableRecipient(String destination) {
+        return "/queue/orders".equals(destination) || "/queue/system".equals(destination);
     }
 
     private void validate(String recipient, String destination) {

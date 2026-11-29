@@ -35,7 +35,11 @@ public final class OutboxClaimCrashFixture {
                     throw new AssertionError("Synthetic row could not be claimed");
             }
             if (args[2].equals("after-commit")) c.commit();
-            Files.writeString(marker, args[2]);
+            // Publish the signal only after its contents are complete. Seeing a newly created
+            // empty file must not make the parent kill the worker before reading its phase.
+            Path pendingMarker = marker.resolveSibling(marker.getFileName() + ".pending");
+            Files.writeString(pendingMarker, args[2]);
+            Files.move(pendingMarker, marker, StandardCopyOption.ATOMIC_MOVE);
             while (true) Thread.sleep(1000);
         }
     }

@@ -17,13 +17,19 @@ public class KafkaProducerService {
         this.kafkaTemplate = kafkaTemplate;
     }
 
-    public void publishReviewCreatedEvent(String target, String targetName, Integer rating) {
+    public void publishReviewRatingEvent(com.eatzy.interaction.domain.Review review, boolean deleted) {
+        // Historical rows without a stable target require explicit reconciliation, never name guessing.
+        if (review.getTargetId() == null) return;
+        if (review.getVersion() == null) throw new IllegalStateException("Flush review before publishing rating");
         Map<String, Object> event = new HashMap<>();
-        event.put("target", target); // "restaurant" or "driver"
-        event.put("targetName", targetName);
-        event.put("rating", rating);
+        event.put("reviewId", review.getId());
+        event.put("target", review.getReviewTarget());
+        event.put("targetId", review.getTargetId());
+        event.put("revision", deleted ? Math.addExact(review.getVersion(), 1L) : review.getVersion());
+        event.put("rating", deleted ? null : review.getRating());
+        event.put("deleted", deleted);
 
-        kafkaTemplate.append("review_created_topic", null, event);
+        kafkaTemplate.append("review_rating_topic", review.getReviewTarget() + ":" + review.getTargetId(), event);
     }
 
 

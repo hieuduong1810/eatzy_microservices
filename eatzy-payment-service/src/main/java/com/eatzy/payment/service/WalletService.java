@@ -15,10 +15,12 @@ import java.math.BigDecimal;
 public class WalletService {
     private final WalletRepository walletRepository;
     private final EntityManager entityManager;
+    private final WalletProvisioner provisioner;
 
-    public WalletService(WalletRepository walletRepository, EntityManager entityManager) {
+    public WalletService(WalletRepository walletRepository, EntityManager entityManager, WalletProvisioner provisioner) {
         this.walletRepository = walletRepository;
         this.entityManager = entityManager;
+        this.provisioner = provisioner;
     }
 
     public Wallet getWalletById(Long id) {
@@ -81,12 +83,18 @@ public class WalletService {
     /**
      * Lấy wallet của current user (dựa vào userId từ JWT)
      */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ResWalletDTO getMyWallet() throws IdInvalidException {
         Long userId = SecurityUtils.getCurrentUserId();
         Wallet wallet = walletRepository.findByUserId(userId).orElse(null);
         if (wallet == null) {
             // Auto-create wallet nếu chưa có
-            wallet = createWallet(userId);
+            try {
+                wallet = provisioner.getOrCreate(userId);
+            } catch (org.springframework.dao.DataIntegrityViolationException concurrentInsert) {
+                // The losing insert has finished rolling back. A fresh transaction sees the winner.
+                wallet = provisioner.getOrCreate(userId);
+            }
         }
         return convertToDTO(wallet);
     }

@@ -53,6 +53,9 @@ public class PaymentParticipantService {
         this.vnpay = vnpay;
         this.json = json;
         this.transaction = new TransactionTemplate(manager);
+        // Commands own their receipt/ledger transaction; a caller's older snapshot must not defeat usage limits.
+        this.transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.treasuryUserId = treasuryUserId;
         this.entityManager = entityManager;
@@ -271,50 +274,30 @@ public class PaymentParticipantService {
     }
 
     private void reserveVouchers(PaymentOperationRequest req) {
-        if (req.getVoucherIds() == null || req.getVoucherIds().isEmpty()) {
-            if (req.getDiscountAmount() != null && req.getDiscountAmount().signum() != 0)
-                throw new Rejected("Discount requires an eligible voucher");
-            return;
-        }
-        if (req.getVoucherIds().size() > 20 || req.getVoucherIds().stream().anyMatch(id -> id == null || id <= 0))
-            throw new Rejected("At most 20 valid voucher IDs are allowed");
         BigDecimal subtotal = money(req.getSubtotal(), true);
         BigDecimal delivery = money(req.getDeliveryFee(), true);
-        BigDecimal discount = BigDecimal.ZERO;
+        var ids = req.getVoucherIds() == null ? List.<Long>of() : req.getVoucherIds();
+        if (ids.size() > 20 || ids.stream().anyMatch(id -> id == null || id <= 0))
+            throw new Rejected("At most 20 valid voucher IDs are allowed");
         Instant now = Instant.now();
-        for (Long id : req.getVoucherIds().stream().distinct().sorted().toList()) {
+        var selected = new ArrayList<Voucher>();
+        for (Long id : ids.stream().distinct().sorted().toList()) {
             Voucher voucher = vouchers.findLockedById(id).orElseThrow(() -> new Rejected("Voucher does not exist"));
-            if (!Boolean.TRUE.equals(voucher.getActive())
-                    || (voucher.getStartDate() != null && now.isBefore(voucher.getStartDate()))
-                    || (voucher.getEndDate() != null && now.isAfter(voucher.getEndDate()))
-                    || (voucher.getRemainingQuantity() != null && voucher.getRemainingQuantity() <= 0)
-                    || (voucher.getMinOrderValue() != null && subtotal.compareTo(voucher.getMinOrderValue()) < 0)
-                    || (voucher.getRestaurantIds() != null && !voucher.getRestaurantIds().isEmpty()
-                        && !voucher.getRestaurantIds().contains(req.getRestaurantId()))
-                    || (voucher.getUsageLimitPerUser() != null && reservations.countByVoucherIdAndCustomerIdAndActiveTrue(id, req.getCustomerId()) >= voucher.getUsageLimitPerUser())) {
+            long usage = voucher.getUsageLimitPerUser() == null ? 0
+                    : reservations.countByVoucherIdAndCustomerIdAndActiveTrue(id, req.getCustomerId());
+            if (!VoucherDiscountPolicy.eligible(voucher, req.getRestaurantId(), subtotal, req.getCustomerId(), usage, now))
                 throw new Rejected("Voucher is no longer eligible; request a new quote");
-            }
-            BigDecimal value = money(voucher.getDiscountValue(), true);
-            BigDecimal part = switch (Objects.toString(voucher.getDiscountType(), "").toUpperCase(Locale.ROOT)) {
-                case "FIXED" -> value;
-                case "FREESHIP" -> delivery.min(value);
-                case "PERCENTAGE" -> subtotal.multiply(value).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-                default -> throw new Rejected("Voucher discount type is invalid");
-            };
-            if ("PERCENTAGE".equalsIgnoreCase(voucher.getDiscountType()) && voucher.getMaxDiscountAmount() != null) {
-                part = part.min(voucher.getMaxDiscountAmount());
-            }
-            discount = discount.add(part);
+            selected.add(voucher);
+        }
+        BigDecimal discount = VoucherDiscountPolicy.discount(selected, subtotal, delivery);
+        BigDecimal quoted = req.getDiscountAmount() == null ? BigDecimal.ZERO : money(req.getDiscountAmount(), true);
+        if (discount.compareTo(quoted) != 0 || money(req.getAmount(), true).compareTo(subtotal.add(delivery).subtract(discount)) != 0)
+            throw new Rejected("Voucher quote or payable amount changed; request a new quote");
+        for (Voucher voucher : selected) {
             if (voucher.getRemainingQuantity() != null) voucher.setRemainingQuantity(voucher.getRemainingQuantity() - 1);
             VoucherReservation reservation = new VoucherReservation();
-            reservation.setOrderId(req.getOrderId());
-            reservation.setCustomerId(req.getCustomerId());
-            reservation.setVoucherId(id);
-            reservation.setActive(true);
-            reservations.save(reservation);
-        }
-        if (req.getDiscountAmount() == null || discount.min(subtotal).compareTo(req.getDiscountAmount()) != 0) {
-            throw new Rejected("Voucher quote changed; request a new quote");
+            reservation.setOrderId(req.getOrderId()); reservation.setCustomerId(req.getCustomerId());
+            reservation.setVoucherId(voucher.getId()); reservation.setActive(true); reservations.save(reservation);
         }
     }
 

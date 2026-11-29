@@ -2,13 +2,13 @@ package com.eatzy.auth.mapper;
 
 import org.springframework.stereotype.Component;
 
-import com.eatzy.auth.domain.DriverProfile;
+import com.eatzy.auth.domain.DriverProfileRead;
 import com.eatzy.auth.domain.res.driverProfile.ResDriverProfileDTO;
 
 @Component
 public class DriverProfileMapper {
 
-    public ResDriverProfileDTO convertToResDriverProfileDTO(DriverProfile profile) {
+    public ResDriverProfileDTO convertToResDriverProfileDTO(DriverProfileRead profile) {
         if (profile == null) return null;
         ResDriverProfileDTO dto = new ResDriverProfileDTO();
 
@@ -21,16 +21,17 @@ public class DriverProfileMapper {
         dto.setCodLimit(profile.getCodLimit());
         dto.setCompletedTrips(profile.getCompletedTrips());
 
-        if (profile.getUser() != null) {
+        var user = profile.getUser();
+        if (user != null) {
             ResDriverProfileDTO.UserDriver userDriver = new ResDriverProfileDTO.UserDriver();
-            userDriver.setId(profile.getUser().getId());
-            userDriver.setName(profile.getUser().getName());
-            userDriver.setEmail(profile.getUser().getEmail());
-            userDriver.setPhoneNumber(profile.getUser().getPhoneNumber());
-            userDriver.setIsActive(profile.getUser().getIsActive());
-            userDriver.setGender(profile.getUser().getGender());
-            userDriver.setAge(profile.getUser().getAge());
-            userDriver.setAddress(profile.getUser().getAddress());
+            userDriver.setId(user.getId());
+            userDriver.setName(user.getName());
+            userDriver.setEmail(user.getEmail());
+            userDriver.setPhoneNumber(user.getPhoneNumber());
+            userDriver.setIsActive(user.getIsActive());
+            userDriver.setGender(user.getGender());
+            userDriver.setAge(user.getAge());
+            userDriver.setAddress(user.getAddress());
             dto.setUser(userDriver);
         }
 

@@ -12,7 +12,8 @@ import time
 import urllib.parse
 
 LOCK = threading.Lock()
-STATE = {"mailAccepted": 0, "providerCalls": 0, "heldResponses": 0, "holdNextInitiate": False, "participantUnavailable": False}
+STATE = {"mailAccepted": 0, "providerCalls": 0, "heldResponses": 0, "holdNextInitiate": False,
+         "holdNextSettle": False, "participantUnavailable": False}
 RELEASE = threading.Event()
 
 
@@ -29,9 +30,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def forward_smoke(self, body=None):
-        """Expose only the six synthetic apps, never an arbitrary URL or local file."""
+        """Expose only allowlisted synthetic apps, never an arbitrary URL or local file."""
         parts = self.path.split('/', 3)
-        allowed = {'auth', 'restaurant', 'order', 'cart', 'payment', 'system-config'}
+        allowed = {'auth', 'restaurant', 'order', 'cart', 'payment', 'system-config', 'communication'}
         if len(parts) != 4 or parts[2] not in allowed:
             self.reply(404, {})
             return
@@ -101,6 +102,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 STATE["holdNextInitiate"] = True
             RELEASE.clear()
             self.reply(200, {"armed": True})
+        elif self.path == "/control/hold-next-settle":
+            with LOCK:
+                STATE["holdNextSettle"] = True
+            RELEASE.clear()
+            self.reply(200, {"armed": True})
         elif self.path == "/control/release":
             RELEASE.set()
             self.reply(200, {"released": True})
@@ -120,8 +126,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 parsed = json.loads(body)
                 hold = False
                 with LOCK:
-                    if response.status == 200 and parsed.get("action") == "INITIATE" and STATE["holdNextInitiate"]:
-                        STATE["holdNextInitiate"] = False
+                    action = parsed.get("action")
+                    flag = {"INITIATE": "holdNextInitiate", "SETTLE": "holdNextSettle"}.get(action)
+                    if response.status == 200 and flag and STATE[flag]:
+                        STATE[flag] = False
                         STATE["heldResponses"] += 1
                         hold = True
                 if hold:

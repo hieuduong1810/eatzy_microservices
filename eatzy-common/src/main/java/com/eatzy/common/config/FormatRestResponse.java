@@ -36,6 +36,11 @@ public class FormatRestResponse implements ResponseBodyAdvice<Object> {
         HttpServletResponse servletResponse = ((ServletServerHttpResponse) response).getServletResponse();
         int status = servletResponse.getStatus();
 
+        // These HTTP statuses forbid content, even when a converter/advice sees a null body.
+        if (status < 200 || status == 204 || status == 205 || status == 304) {
+            return null;
+        }
+
         RestResponse<Object> res = new RestResponse<Object>();
         res.setStatusCode(status);
 

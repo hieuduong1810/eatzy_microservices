@@ -410,6 +410,7 @@ public class ReviewService {
         review.setCreatedAt(Instant.now());
 
         Review savedReview = reviewRepository.save(review);
+        reviewRepository.flush();
 
         // 6. Update user score if restaurant
         if (reviewTarget.equals("restaurant")) {
@@ -420,8 +421,7 @@ public class ReviewService {
 
         // 7. Publish review event to Kafka for Restaurant/Auth services to update
         // global ratings
-        kafkaProducerService.publishReviewCreatedEvent(
-                reviewTarget, review.getTargetName(), review.getRating());
+        kafkaProducerService.publishReviewRatingEvent(savedReview, false);
 
         return convertToDTO(savedReview);
     }
@@ -471,10 +471,8 @@ public class ReviewService {
         Review updatedReview = reviewRepository.save(currentReview);
 
         if (ratingChanged) {
-            kafkaProducerService.publishReviewCreatedEvent(
-                    updatedReview.getReviewTarget(),
-                    updatedReview.getTargetName(),
-                    updatedReview.getRating());
+            reviewRepository.flush();
+            kafkaProducerService.publishReviewRatingEvent(updatedReview, false);
         }
 
         return convertToDTO(updatedReview);
@@ -494,9 +492,8 @@ public class ReviewService {
                                 review.getCustomerId(), SecurityUtils.getCurrentUserId())))
             denied();
         this.reviewRepository.deleteById(id);
-
-        // Let external services recalculate rating if they want by publishing event
-        // (optional)
+        reviewRepository.flush();
+        kafkaProducerService.publishReviewRatingEvent(review, true);
     }
 
     public ResultPaginationDTO getAllReviews(Specification<Review> spec, Pageable pageable) {

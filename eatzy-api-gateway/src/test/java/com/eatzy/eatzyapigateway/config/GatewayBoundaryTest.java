@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.reactive.config.EnableWebFlux;
 
 @SpringJUnitConfig({SecurityConfig.class,GatewayBoundaryTest.Config.class})
+@org.springframework.test.context.TestPropertySource(properties = "EATZY_METRICS_TOKEN=synthetic-gateway-metrics-credential-only")
 class GatewayBoundaryTest {
     @Autowired ApplicationContext context;
     WebTestClient client;
@@ -20,6 +21,15 @@ class GatewayBoundaryTest {
     }
     @Test void normalApplicationRouteRemainsAvailable() {
         client.get().uri("/api/v1/orders").exchange().expectStatus().isOk();
+    }
+    @Test void metricsCredentialIsExactPathAndCannotBypassInternalBoundary() {
+        String token = "synthetic-gateway-metrics-credential-only";
+        String header = com.eatzy.common.security.MetricsCredentials.HEADER;
+        client.get().uri("/actuator/prometheus").exchange().expectStatus().isForbidden();
+        client.get().uri("/actuator/prometheus").header(header, token).exchange().expectStatus().isOk();
+        client.get().uri("/actuator/prometheus").header(header, token, token).exchange().expectStatus().isForbidden();
+        client.post().uri("/actuator/prometheus").header(header, token).exchange().expectStatus().isForbidden();
+        client.get().uri("/api/v1/internal/payment/test").header(header, token).exchange().expectStatus().isForbidden();
     }
     @Test void unknownOriginCannotMakeCredentialedRequests() {
         var source=context.getBean(org.springframework.web.cors.reactive.CorsConfigurationSource.class);

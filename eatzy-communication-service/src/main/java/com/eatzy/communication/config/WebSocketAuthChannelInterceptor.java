@@ -76,6 +76,12 @@ public class WebSocketAuthChannelInterceptor implements ChannelInterceptor {
     public Message<?> outbound(Message<?> message) {
         String id=SimpMessageHeaderAccessor.getSessionId(message.getHeaders());
         if(id==null)return message;
-        try{sessions.require(id);return message;}catch(RuntimeException denied){sessions.close(id);return null;}
+        try {
+            var session = sessions.require(id);
+            Object recipient = message.getHeaders().get(com.eatzy.communication.service.RedisSocketFanout.RECIPIENT_ID_HEADER);
+            // A reused email can route to a different current account. Drop that message, keep its session.
+            if (recipient != null && (!(recipient instanceof Long expected) || !session.userId.equals(expected))) return null;
+            return message;
+        } catch(RuntimeException denied){sessions.close(id);return null;}
     }
 }

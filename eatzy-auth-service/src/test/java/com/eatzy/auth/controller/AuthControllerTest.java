@@ -77,6 +77,101 @@ class AuthControllerTest {
                                         user.getRole()));
     }
 
+    private org.springframework.mock.web.MockHttpServletRequest refreshRequest() {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setCookies(new jakarta.servlet.http.Cookie("refresh_token", "old-token"));
+        return request;
+    }
+
+    @Test
+    void refreshSelectsOnlyTheRequestedAppAndRotatesItsCookie() throws Exception {
+        var request = refreshRequest();
+        request.setCookies(
+                new jakarta.servlet.http.Cookie("refresh_token", "legacy-other-account"),
+                new jakarta.servlet.http.Cookie("refresh_token_driver", "driver-other-account"),
+                new jakarta.servlet.http.Cookie("refresh_token_customer", "old-token"));
+        when(security.createAccessToken(eq(user.getEmail()), any(), eq(user.getSessionId())))
+                .thenReturn("new-access");
+        when(security.createRefreshToken(eq(user.getEmail()), any())).thenReturn("new-refresh");
+        when(users.rotateRefreshToken(1L, "old-token", "new-refresh")).thenReturn(true);
+
+        var response = controller.getRefreshToken(request, "customer");
+
+        assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE))
+                .startsWith("refresh_token_customer=new-refresh;")
+                .contains("HttpOnly", "Secure", "Path=/", "Max-Age=3600");
+        verify(security).checkValidRefreshToken("old-token");
+        verify(security, never()).checkValidRefreshToken("legacy-other-account");
+        verify(security, never()).checkValidRefreshToken("driver-other-account");
+    }
+
+    @Test
+    void missingAppCookieDoesNotUseLegacyCookieOrTouchSessions() {
+        assertThatThrownBy(() -> controller.getRefreshToken(refreshRequest(), "driver"))
+                .isInstanceOf(IdInvalidException.class)
+                .hasMessageContaining("sign in again");
+        verifyNoInteractions(security, users);
+    }
+
+    @Test
+    void unknownContextIsRejectedBeforeLoginOrLogoutSideEffects() {
+        assertThatThrownBy(() -> controller.login(new com.eatzy.auth.domain.req.ReqLoginDTO(), "DRIVER"))
+                .isInstanceOf(IdInvalidException.class).hasMessage("Unknown app context");
+        assertThatThrownBy(() -> controller.logout("unknown"))
+                .isInstanceOf(IdInvalidException.class).hasMessage("Unknown app context");
+    }
+
+    @Test
+    void httpRefreshResolvesHeaderAndCookieWithoutChangingTheBodyContract() throws Exception {
+        when(security.createAccessToken(eq(user.getEmail()), any(), eq(user.getSessionId())))
+                .thenReturn("new-access");
+        when(security.createRefreshToken(eq(user.getEmail()), any())).thenReturn("new-refresh");
+        when(users.rotateRefreshToken(1L, "old-token", "new-refresh")).thenReturn(true);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .setMessageConverters(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter(
+                        new ObjectMapper())).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/auth/refresh").header("X-Eatzy-App", "driver")
+                        .cookie(new jakarta.servlet.http.Cookie("refresh_token_customer", "other"),
+                                new jakarta.servlet.http.Cookie("refresh_token_driver", "old-token")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.startsWith("refresh_token_driver=new-refresh;")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.access_token").value("new-access"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.refresh_token").doesNotExist());
+    }
+
+    @Test
+    void logoutDeletesOnlyRequestedCookieAndRevokesOnlyBearerSession() throws Exception {
+        var jwt = Jwt.withTokenValue("access").header("alg", "RS256")
+                .subject(user.getEmail()).claim("session_id", user.getSessionId()).build();
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt));
+        var response = controller.logout("driver");
+        assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE))
+                .startsWith("refresh_token_driver=;").contains("Max-Age=0", "HttpOnly", "Secure", "Path=/");
+        var sessions = (com.eatzy.auth.service.AccountSessionService)
+                ReflectionTestUtils.getField(controller, "sessions");
+        verify(sessions).revoke(user.getEmail(), user.getSessionId());
+    }
+
+    @Test
+    void loginSetsOnlyTheRequestedAppCookieWithoutChangingAccountRole() throws Exception {
+        var builder = (AuthenticationManagerBuilder) ReflectionTestUtils.getField(controller, "authenticationManagerBuilder");
+        var manager = mock(org.springframework.security.authentication.AuthenticationManager.class);
+        when(builder.getObject()).thenReturn(manager);
+        when(manager.authenticate(any())).thenReturn(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(user.getEmail(), null));
+        var sessions = (com.eatzy.auth.service.AccountSessionService) ReflectionTestUtils.getField(controller, "sessions");
+        when(sessions.open(user.getEmail(), "new-refresh")).thenReturn(user.getSessionId());
+        when(security.createRefreshToken(eq(user.getEmail()), any())).thenReturn("new-refresh");
+        when(security.createAccessToken(eq(user.getEmail()), any(), eq(user.getSessionId()))).thenReturn("new-access");
+        var result = controller.login(new com.eatzy.auth.domain.req.ReqLoginDTO(user.getEmail(), "synthetic"), "driver");
+        assertThat(result.getHeaders().getFirst(HttpHeaders.SET_COOKIE)).startsWith("refresh_token_driver=new-refresh;")
+                .contains("HttpOnly", "Secure", "Path=/", "Max-Age=3600");
+        assertThat(result.getBody().getUser().getRole().getName()).isEqualTo("CUSTOMER");
+    }
+
     @Test
     void successfulRotationPreservesSecureCookieAndJsonContract() throws Exception {
         when(security.createAccessToken(eq(user.getEmail()), any(), eq(user.getSessionId())))
@@ -84,7 +179,7 @@ class AuthControllerTest {
         when(security.createRefreshToken(eq(user.getEmail()), any())).thenReturn("new-refresh");
         when(users.rotateRefreshToken(1L, "old-token", "new-refresh")).thenReturn(true);
 
-        var response = controller.getRefreshToken("old-token");
+        var response = controller.getRefreshToken(refreshRequest(), null);
 
         assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE))
                 .contains(
@@ -107,7 +202,7 @@ class AuthControllerTest {
                 .thenReturn("new-access");
         when(users.rotateRefreshToken(1L, "old-token", "new-refresh")).thenReturn(false);
 
-        assertThatThrownBy(() -> controller.getRefreshToken("old-token"))
+        assertThatThrownBy(() -> controller.getRefreshToken(refreshRequest(), null))
                 .isInstanceOf(IdInvalidException.class)
                 .hasMessage("Refresh token is no longer valid");
         verify(users, never()).updateUserToken(any(), any());
@@ -117,7 +212,7 @@ class AuthControllerTest {
     void inactiveOrUnknownActiveStateCannotRefresh() {
         for (Boolean active : new Boolean[] {false, null}) {
             user.setIsActive(active);
-            assertThatThrownBy(() -> controller.getRefreshToken("old-token"))
+            assertThatThrownBy(() -> controller.getRefreshToken(refreshRequest(), null))
                     .isInstanceOf(IdInvalidException.class)
                     .hasMessage("User account is inactive");
         }
@@ -129,32 +224,10 @@ class AuthControllerTest {
     @Test
     void replacedTokenCannotRefresh() {
         user.setRefreshToken("login-from-another-session");
-        assertThatThrownBy(() -> controller.getRefreshToken("old-token"))
+        assertThatThrownBy(() -> controller.getRefreshToken(refreshRequest(), null))
                 .isInstanceOf(IdInvalidException.class);
         verify(users, never()).rotateRefreshToken(anyLong(), anyString(), anyString());
     }
 
-    @Test
-    void currentAccountRejectsDeactivatedUserEvenWithAnUnexpiredAccessToken() {
-        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                .setAuthentication(
-                        new org.springframework.security.authentication
-                                .UsernamePasswordAuthenticationToken("audit@example.test", null));
-        user.setIsActive(false);
-        assertThatThrownBy(controller::getAccount).hasMessageContaining("401");
-    }
-
-    @Test
-    void currentAccountRejectsDisabledRolesAndUnknownUsers() {
-        org.springframework.security.core.context.SecurityContextHolder.getContext()
-                .setAuthentication(
-                        new org.springframework.security.authentication
-                                .UsernamePasswordAuthenticationToken("audit@example.test", null));
-        var role = new com.eatzy.auth.domain.Role();
-        role.setActive(false);
-        user.setRole(role);
-        assertThatThrownBy(controller::getAccount).hasMessageContaining("401");
-        when(users.handleGetUserByUsername("audit@example.test")).thenReturn(null);
-        assertThatThrownBy(controller::getAccount).hasMessageContaining("401");
-    }
+    // Current-account state/identity checks use committed JPA in CurrentAccountQueryIntegrationTest.
 }

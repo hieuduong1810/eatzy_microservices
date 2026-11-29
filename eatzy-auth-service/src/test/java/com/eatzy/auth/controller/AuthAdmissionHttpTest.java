@@ -17,6 +17,24 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class AuthAdmissionHttpTest {
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"/api/v1/auth/login", "/api/v1/auth/register"})
+    void oversizedPublicJsonCannotReachHashingAuthenticationOrDatabase(String path) throws Exception {
+        var authentication = mock(AuthenticationManagerBuilder.class);
+        var users = mock(UserService.class);
+        var encoder = mock(PasswordEncoder.class);
+        var registration = mock(RegistrationService.class);
+        var controller = new AuthController(authentication, mock(SecurityUtil.class), users,
+                new UserMapper(), encoder, registration, mock(AccountSessionService.class),
+                mock(AuthAdmissionService.class), mock(AuthResponseSnapshot.class));
+        http(controller)
+                .addFilters(new com.eatzy.auth.web.AnonymousAuthBodyLimitFilter())
+                .build().perform(post(path).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + "x".repeat(70_000) + "\"}"))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.statusCode").value(413));
+        verifyNoInteractions(authentication, users, encoder, registration);
+    }
     private static org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder http(
             Object controller) {
         // Match the explicitly retained Boot 4 Jackson 2 wire contract, rather than MockMvc's

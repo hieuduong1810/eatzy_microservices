@@ -368,6 +368,22 @@ public class OrderService {
         return orderMapper.toResOrderDTO(snapshotReader.read(orderId));
     }
 
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public boolean cancelExpiredOrder(Long orderId, OrderTimeout timeout, java.time.Instant cutoff, String reason) {
+        String key = saga.submitExpiredCancellation(orderId, timeout, cutoff, reason);
+        if (key == null) return false;
+        saga.run(key);
+        return true;
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public boolean acceptUnrespondedOrder(Long orderId, Long driverId, java.time.Instant cutoff) {
+        String key = saga.submitUnrespondedAcceptance(orderId, driverId, cutoff);
+        if (key == null) return false;
+        saga.run(key);
+        return true;
+    }
+
     public ResOrderDTO markOrderAsReady(Long orderId) throws IdInvalidException {
         requireNoCallerTransaction();
         fulfillment.ready(orderId);

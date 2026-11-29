@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 // File: eatzy-microservices/build.gradle.kts
 plugins {
@@ -77,6 +78,16 @@ subprojects {
     tasks.withType<Test> {
         useJUnitPlatform()
     }
+
+    // Signing keys belong in runtime mounts, including when a developer builds from a legacy checkout.
+    val privateResources = listOf("**/*.jks", "**/*.p12", "**/*.pfx", "**/*.pem", "**/*.key", "**/.env", "**/.env.*")
+    tasks.withType<org.gradle.language.jvm.tasks.ProcessResources>().configureEach {
+        exclude(privateResources)
+    }
+    tasks.withType<org.gradle.api.tasks.bundling.Jar>().configureEach {
+        // Also exclude stale resource outputs left by a previous build.
+        exclude(privateResources)
+    }
 }
 
 
@@ -132,6 +143,19 @@ tasks.register<Sync>("prepareDockerArtifacts") {
         dependsOn(serviceJar)
         from(serviceJar.flatMap { it.archiveFile }) {
             rename { "$serviceName.jar" }
+        }
+    }
+    doLast {
+        // Inspect the actual archives, not just the source tree or Docker context.
+        dockerJavaServices.forEach { serviceName ->
+            ZipFile(layout.projectDirectory.file("docker-artifacts/$serviceName.jar").asFile).use { archive ->
+                val containsPrivateResource = archive.entries().asSequence().any { entry ->
+                    val name = entry.name.substringAfterLast('/').lowercase()
+                    !entry.isDirectory && (name == ".env" || name.startsWith(".env.") ||
+                        listOf(".jks", ".p12", ".pfx", ".pem", ".key").any { name.endsWith(it) })
+                }
+                check(!containsPrivateResource) { "Refusing Docker artifacts: private credential resource in $serviceName" }
+            }
         }
     }
 }

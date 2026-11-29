@@ -1,4 +1,6 @@
-param([int[]]$VirtualUsers=@(100,1000),[string]$Duration='60s',[int]$Port=18080,[int]$RestaurantCpus=1,[int]$RestaurantMemoryMb=512,[int]$RestaurantHeapMb=192,[int]$GatewayCpus=1)
+param([int[]]$VirtualUsers=@(100,1000),[string]$Duration='60s',[int]$Port=18080,[int]$RestaurantCpus=1,[int]$RestaurantMemoryMb=512,[int]$RestaurantHeapMb=192,[int]$GatewayCpus=1,
+    [ValidateSet('soak','stress','spike','arrival')][string]$Profile='soak',
+    [string]$StepDuration='30s',[string]$HoldDuration='60s',[ValidateRange(1,1000)][int]$Rate=100)
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path $PSScriptRoot -Parent
 $taskProject='eatzy-audit-load-'+[guid]::NewGuid().ToString('N').Substring(0,10)
@@ -11,11 +13,18 @@ $failedLoads=[System.Collections.Generic.List[int]]::new()
 $services=@('eatzy-discovery-server','eatzy-config-server','eatzy-restaurant-service','eatzy-api-gateway')
 function Check([string]$step){if($LASTEXITCODE -ne 0){throw "$step failed"}}
 function Compose([string[]]$arguments){& docker compose -p $taskProject -f $taskCompose @arguments;Check ('Compose '+($arguments -join ' '))}
+function DurationSeconds([string]$value){
+    if($value -notmatch '^([1-9][0-9]*)([sm])$'){throw 'Durations must be positive whole seconds or minutes'}
+    $seconds=[long]$Matches[1];if($Matches[2] -eq 'm'){$seconds*=60}
+    if($seconds -gt 3600){throw 'An isolated stage may not exceed one hour'}
+    return $seconds
+}
 Push-Location $repoRoot
 try {
     foreach($vu in $VirtualUsers){if($vu -lt 1 -or $vu -gt 1000){throw 'VirtualUsers must be 1..1000'}}
     if($RestaurantCpus -lt 1 -or $RestaurantCpus -gt 4 -or $RestaurantHeapMb -lt 128 -or $RestaurantHeapMb -gt 1024 -or $RestaurantMemoryMb -lt ($RestaurantHeapMb+256) -or $RestaurantMemoryMb -gt 2048){throw 'Invalid isolated Restaurant resource budget'}
-    if($Duration -notmatch '^\d+[sm]$' -or $Port -lt 1024 -or $Port -gt 65535){throw 'Invalid duration or loopback port'}
+    $null=DurationSeconds $Duration;$null=DurationSeconds $StepDuration;$null=DurationSeconds $HoldDuration
+    if($Port -lt 1024 -or $Port -gt 65535){throw 'Invalid loopback port'}
     if($GatewayCpus -lt 1 -or $GatewayCpus -gt 4){throw 'GatewayCpus must be 1..4'}
     foreach($service in $services){
         if(-not(Test-Path ('docker-artifacts/'+$service+'.jar'))){throw 'Run prepareDockerArtifacts first'}
@@ -26,7 +35,7 @@ try {
     if(-not $bootMatch.Success){throw 'Cannot identify the capacity baseline'}
     $artifactHashes=@{}
     foreach($service in $services){$artifactHashes[$service]=(Get-FileHash -Algorithm SHA256 -LiteralPath ('docker-artifacts/'+$service+'.jar')).Hash.ToLowerInvariant()}
-    $metadata=@{baseline=$bootMatch.Groups[1].Value;capturedAt=[DateTime]::UtcNow.ToString('o');scope='Disposable public catalog only';virtualUsers=$VirtualUsers;duration=$Duration;gatewayCpus=$GatewayCpus;restaurantCpus=$RestaurantCpus;restaurantMemoryMb=$RestaurantMemoryMb;artifactSha256=$artifactHashes}
+    $metadata=@{baseline=$bootMatch.Groups[1].Value;capturedAt=[DateTime]::UtcNow.ToString('o');scope='Disposable public catalog only';profile=$Profile;virtualUsers=$VirtualUsers;duration=$Duration;stepDuration=$StepDuration;holdDuration=$HoldDuration;rate=$Rate;gatewayCpus=$GatewayCpus;gatewayMemoryMb=512;gatewayHeapMb=192;restaurantCpus=$RestaurantCpus;restaurantMemoryMb=$RestaurantMemoryMb;restaurantHeapMb=$RestaurantHeapMb;syntheticRestaurants=100;syntheticDishes=2000;artifactSha256=$artifactHashes}
     [IO.File]::WriteAllText((Join-Path $taskFolder 'baseline.json'),($metadata|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
     $yaml=@"
 services:
@@ -130,8 +139,9 @@ services:
             --mount "type=bind,source=$resultsPath,target=/fixtures,readonly" `
             --mount "type=bind,source=$runPath,target=/work" --workdir /work `
             -e BASE_URL=http://eatzy-api-gateway:8080 -e TARGET_ENV=isolated -e ALLOW_NONLOCAL=true `
-            -e FIXTURE_FILE=/fixtures/fixtures.json -e PROFILE=soak -e WORKLOAD=read `
+            -e FIXTURE_FILE=/fixtures/fixtures.json -e PROFILE=$Profile -e WORKLOAD=read `
             -e MAX_VUS=$vu -e VUS=$vu -e DURATION=$Duration -e INCLUDE_NEARBY=false `
+            -e STEP_DURATION=$StepDuration -e HOLD_DURATION=$HoldDuration -e RATE=$Rate `
             grafana/k6:1.4.0 run /scripts/eatzy.k6.js
         $k6Exit=$LASTEXITCODE
         } finally {

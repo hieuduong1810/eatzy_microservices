@@ -18,13 +18,18 @@ public class SecurityConfig {
     private String allowedOrigins;
 
     @Bean
-    public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http) {
+    public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http, org.springframework.core.env.Environment environment) {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(
                         new org.springframework.security.web.server.authentication.HttpStatusServerEntryPoint(org.springframework.http.HttpStatus.FORBIDDEN)))
                 .authorizeExchange(exchanges -> exchanges
+                        .pathMatchers("/actuator/prometheus").access((authentication, context) -> reactor.core.publisher.Mono.just(
+                                new org.springframework.security.authorization.AuthorizationDecision(
+                                        org.springframework.http.HttpMethod.GET.equals(context.getExchange().getRequest().getMethod())
+                                                && com.eatzy.common.security.MetricsCredentials.matches(environment,
+                                                context.getExchange().getRequest().getHeaders().get(com.eatzy.common.security.MetricsCredentials.HEADER)))))
                         .anyExchange().access((authentication, context) -> reactor.core.publisher.Mono.just(
                                 new org.springframework.security.authorization.AuthorizationDecision(
                                         context.getExchange().getRequest().getPath().elements().stream().noneMatch(

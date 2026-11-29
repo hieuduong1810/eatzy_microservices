@@ -73,6 +73,19 @@ class WebSocketAuthorizationTest {
     }
 
     @Test
+    void notificationForPriorEmailOwnerIsDroppedWithoutClosingTheCurrentOwnersSession() {
+        connect();
+        var a = StompHeaderAccessor.create(StompCommand.MESSAGE);
+        a.setSessionId("s1");
+        a.setHeader(com.eatzy.communication.service.RedisSocketFanout.RECIPIENT_ID_HEADER, 2L);
+        a.setLeaveMutable(true);
+        assertThat(guard.outbound(MessageBuilder.createMessage(new byte[0], a.getMessageHeaders()))).isNull();
+        assertThat(sessions.require("s1").userId()).isEqualTo(1L);
+        a.setHeader(com.eatzy.communication.service.RedisSocketFanout.RECIPIENT_ID_HEADER, 1L);
+        assertThat(guard.outbound(MessageBuilder.createMessage(new byte[0], a.getMessageHeaders()))).isNotNull();
+    }
+
+    @Test
     void validSessionCanSubscribeToItsOwnOrder() {
         connect();
         assertThat(guard.preSend(frame(StompCommand.SUBSCRIBE, "/user/queue/chat/order/10"), null))

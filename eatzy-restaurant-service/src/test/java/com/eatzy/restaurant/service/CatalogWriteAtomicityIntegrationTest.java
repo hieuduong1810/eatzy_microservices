@@ -36,6 +36,7 @@ class CatalogWriteAtomicityIntegrationTest {
     @Autowired RestaurantRepository restaurants;
     @Autowired RestaurantService restaurantLookup;
     @Autowired EntityManagerFactory emf;
+    @Autowired StockReservationRepository reservations;
 
     @Autowired
     @Qualifier("menuOptionGroupRepository")
@@ -116,6 +117,7 @@ class CatalogWriteAtomicityIntegrationTest {
     }
 
     void clearData() {
+        reservations.deleteAll();
         actualOptions.deleteAll();
         actualGroups.deleteAll();
         dishes.deleteAll();
@@ -163,6 +165,46 @@ class CatalogWriteAtomicityIntegrationTest {
         dto.setPrice(BigDecimal.valueOf(20));
         dto.setAvailabilityQuantity(0);
         return dto;
+    }
+
+    @Test
+    void unusedDishDeletionRemovesItsOwnGroupsAndOptionsTogether() throws Exception {
+        service.deleteDish(own.getId());
+        assertThat(dishes.existsById(own.getId())).isFalse();
+        assertThat(actualGroups.existsById(ownGroup.getId())).isFalse();
+        assertThat(actualOptions.existsById(ownOption.getId())).isFalse();
+        assertThat(dishes.existsById(foreign.getId())).isTrue();
+        assertThat(actualGroups.existsById(foreignGroup.getId())).isTrue();
+        assertThat(actualOptions.existsById(foreignOption.getId())).isTrue();
+    }
+
+    @Test
+    void stockHistoryRejectsDeletionBeforeAnyChildRowsAreRemoved() {
+        for (String state : List.of("RESERVED", "CONSUMED", "RELEASED")) {
+            var receipt = new StockReservation();
+            receipt.setOrderId(900L);
+            receipt.setRestaurantId(own.getRestaurant().getId());
+            receipt.setState(state);
+            receipt.setQuantities(new TreeMap<>(Map.of(own.getId(), 1)));
+            reservations.saveAndFlush(receipt);
+            assertThatThrownBy(() -> service.deleteDish(own.getId()))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("409").hasMessageContaining("stock history");
+            assertThat(dishes.existsById(own.getId())).isTrue();
+            assertThat(actualGroups.existsById(ownGroup.getId())).isTrue();
+            assertThat(actualOptions.existsById(ownOption.getId())).isTrue();
+            assertThat(reservations.existsById(900L)).isTrue();
+            reservations.deleteAll();
+        }
+    }
+
+    @Test
+    void foreignOwnerCannotDeleteDishOrItsNestedOptions() {
+        assertThatThrownBy(() -> service.deleteDish(foreign.getId()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(dishes.existsById(foreign.getId())).isTrue();
+        assertThat(actualGroups.existsById(foreignGroup.getId())).isTrue();
+        assertThat(actualOptions.existsById(foreignOption.getId())).isTrue();
     }
 
     ReqDishDTO.MenuOptionGroup groupRequest(

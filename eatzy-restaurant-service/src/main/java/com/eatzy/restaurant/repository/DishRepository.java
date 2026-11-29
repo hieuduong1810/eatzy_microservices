@@ -47,6 +47,11 @@ public interface DishRepository extends JpaRepository<Dish, Long>, JpaSpecificat
             "select d from Dish d where d.id in :ids order by d.id")
     List<Dish> findLockedByIds(java.util.Collection<Long> ids);
 
+    @org.springframework.data.jpa.repository.Query(
+            value = "select count(*) from (select 1 from stock_reservation_items where dish_id=:dishId limit 1) receipt",
+            nativeQuery = true)
+    long countStockHistoryProbe(@org.springframework.data.repository.query.Param("dishId") Long dishId);
+
     List<Dish> findByRestaurantId(Long restaurantId);
 
     List<Dish> findByRestaurantId(

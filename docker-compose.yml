@@ -1,7 +1,15 @@
 x-env-mapping: &env-mapping
   OTP_DELIVERY_KEY: ${OTP_DELIVERY_KEY:?Set a persistent Base64-encoded 32-byte OTP delivery key}
+  EATZY_METRICS_TOKEN: ${EATZY_METRICS_TOKEN:-}
   EUREKA_URL: http://eatzy-discovery-server:8761/eureka/
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eatzy-discovery-server:8761/eureka/
+  # Single-instance local services keep their identity when Docker replaces a container.
+  EUREKA_INSTANCE_INSTANCE_ID: "$${spring.application.name}:$${server.port}"
+  EUREKA_CLIENT_REGISTRY_FETCH_INTERVAL_SECONDS: "5"
+  EUREKA_CLIENT_INITIAL_INSTANCE_INFO_REPLICATION_INTERVAL_SECONDS: "5"
+  EUREKA_INSTANCE_LEASE_RENEWAL_INTERVAL_IN_SECONDS: "10"
+  EUREKA_INSTANCE_LEASE_EXPIRATION_DURATION_IN_SECONDS: "30"
+  SPRING_CLOUD_LOADBALANCER_CACHE_ENABLED: "false"
   DB_HOST: ${LOCAL_DB_HOST:-host.docker.internal}
   DB_PORT: ${LOCAL_DB_PORT:-3307}
   REDIS_HOST: redis
@@ -110,6 +118,10 @@ services:
     restart: always
     environment:
       JAVA_TOOL_OPTIONS: ${LOCAL_JAVA_TOOL_OPTIONS:--Xms64m -Xmx384m}
+      # Local only: expire dead containers promptly; production keeps its separate policy.
+      EUREKA_SERVER_ENABLE_SELF_PRESERVATION: "false"
+      EUREKA_SERVER_EVICTION_INTERVAL_TIMER_IN_MS: "5000"
+      EUREKA_SERVER_USE_READ_ONLY_RESPONSE_CACHE: "false"
     ports:
       - "8761:8761"
     healthcheck:

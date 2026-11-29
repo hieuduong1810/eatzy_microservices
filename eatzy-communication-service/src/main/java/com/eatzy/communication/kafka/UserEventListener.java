@@ -21,19 +21,21 @@ public class UserEventListener {
     private final WebSocketService webSocketService;
 
     private final NotificationFactory notificationFactory;
+    private final com.eatzy.communication.designpattern.adapter.AuthServiceClient auth;
 
-    public UserEventListener(WebSocketService webSocketService, NotificationFactory notificationFactory) {
+    public UserEventListener(WebSocketService webSocketService, NotificationFactory notificationFactory,
+            com.eatzy.communication.designpattern.adapter.AuthServiceClient auth) {
         this.webSocketService = webSocketService;
         this.notificationFactory = notificationFactory;
+        this.auth = auth;
     }
 
     @KafkaListener(topics = "user-events", groupId = "communication-group")
-    public void handleUserEvents(@org.springframework.messaging.handler.annotation.Payload Object event) {
-        if (event instanceof org.apache.kafka.clients.consumer.ConsumerRecord) {
-            event = ((org.apache.kafka.clients.consumer.ConsumerRecord<?, ?>) event).value();
-        }
+    public void handleUserEvents(org.apache.kafka.clients.consumer.ConsumerRecord<String, Object> delivery) {
+        Object event = delivery.value();
+        String deliveryKey = NotificationDelivery.key(delivery);
         
-        log.info("📥 Received event on user-events topic: {}", event);
+        log.debug("Received user notification delivery {}", deliveryKey);
         
         com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         mapper.configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -43,20 +45,20 @@ public class UserEventListener {
         try {
             record = mapper.convertValue(event, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
         } catch (IllegalArgumentException e) {
-            log.error("Failed to convert event to Map: {}", e.getMessage());
-            return;
+            throw new IllegalArgumentException("Malformed user notification event", e);
         }
         
         try {
             if (record.containsKey("isActive") && Boolean.FALSE.equals(record.get("isActive"))) {
                 // User deactivated -> send system notification requiring them to log out or indicating account closure
-                String email = (String) record.get("email");
-                if (email != null) {
+                long userId = NotificationRecipient.id(record.get("userId"));
+                String email = NotificationRecipient.email(auth, userId);
+                if (email != null && !email.isBlank()) {
                     SystemNotification notification = notificationFactory.createSystemNotification(
                             email, "Account Deactivated", "Your account has been deactivated. Please contact support.", "ERROR"
                     );
-                    webSocketService.pushNotification(notification);
-                }
+                    webSocketService.pushNotification(notification, deliveryKey, userId);
+                } else throw new IllegalArgumentException("Notification recipient required");
             }
         } catch (Exception e) {
             log.error("Error processing user event: {}", e.getMessage(), e);

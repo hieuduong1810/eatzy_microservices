@@ -12,6 +12,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 public abstract class Notification {
+    private Long notificationId;
     private String type;
     private String recipientEmail;
     private String message;

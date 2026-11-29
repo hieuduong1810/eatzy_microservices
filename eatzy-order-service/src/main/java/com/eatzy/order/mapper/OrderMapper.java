@@ -232,6 +232,16 @@ public class OrderMapper {
                 dto.setRestaurantNetEarning(summary.getRestaurantNetEarning());
                 dto.setDriverCommissionAmount(summary.getDriverCommissionAmount());
                 dto.setDriverNetEarning(summary.getDriverNetEarning());
+            } else {
+                // Checkout snapshots stay authoritative even if commission settings change later.
+                dto.setRestaurantNetEarning(order.getRestaurantEarningSnapshot());
+                dto.setDriverNetEarning(order.getDriverEarningSnapshot());
+                if (order.getRestaurantEarningSnapshot() != null && order.getSubtotal() != null)
+                    dto.setRestaurantCommissionAmount(
+                            order.getSubtotal().subtract(order.getRestaurantEarningSnapshot()));
+                if (order.getDriverEarningSnapshot() != null && order.getDeliveryFee() != null)
+                    dto.setDriverCommissionAmount(
+                            order.getDeliveryFee().subtract(order.getDriverEarningSnapshot()));
             }
             result.add(dto);
         }

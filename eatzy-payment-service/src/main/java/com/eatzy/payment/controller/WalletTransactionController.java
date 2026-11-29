@@ -49,11 +49,10 @@ public class WalletTransactionController {
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<ResultPaginationDTO> getAllTransactions(
-            @Filter Specification<WalletTransaction> spec, Pageable pageable) {
-        // Here we could enforce security to only allow the user to see their own
-        // transactions
+            @Filter Specification<WalletTransaction> spec, Pageable pageable,
+            @RequestParam(required = false) String search) {
         return ResponseEntity
-                .ok(walletTransactionService.getWalletTransactionsByWalletIdWithSpec(null, spec, pageable));
+                .ok(walletTransactionService.searchTransactions(spec, pageable, search));
     }
 
     @PreAuthorize("@paymentAccess.canReadWallet(#walletId)")
@@ -70,8 +69,9 @@ public class WalletTransactionController {
      * Hỗ trợ phân trang: ?page=1&size=15&sort=createdAt,desc
      */
     @GetMapping("/my-transactions")
-    public ResponseEntity<ResultPaginationDTO> getMyTransactions(Pageable pageable)
+    public ResponseEntity<ResultPaginationDTO> getMyTransactions(@Filter Specification<WalletTransaction> spec, Pageable pageable,
+            @RequestParam(required = false) String search, @RequestParam(required = false) Long transactionId)
             throws IdInvalidException {
-        return ResponseEntity.ok(walletTransactionService.getMyTransactions(pageable));
+        return ResponseEntity.ok(walletTransactionService.getMyTransactions(spec, pageable, search, transactionId));
     }
 }

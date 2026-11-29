@@ -434,6 +434,74 @@ class OrderTransactionIntegrationTest {
         verifyNoInteractions(participant);
     }
 
+    /** Both calls enter together; only controlled business conflicts may lose the race. */
+    private List<Boolean> race(Callable<?> first, Callable<?> second) throws Exception {
+        var pool = Executors.newFixedThreadPool(2);
+        var gate = new CyclicBarrier(2);
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (var command : List.of(first, second)) results.add(pool.submit(() -> {
+                authenticate();
+                try {
+                    gate.await(10, TimeUnit.SECONDS);
+                    command.call();
+                    return true;
+                } catch (org.springframework.web.server.ResponseStatusException conflict) {
+                    assertThat(conflict.getStatusCode().value()).isEqualTo(409);
+                    return false;
+                } catch (com.eatzy.common.exception.IdInvalidException conflict) {
+                    assertThat(conflict.getMessage()).contains("Cannot transition");
+                    return false;
+                } finally { SecurityContextHolder.clearContext(); }
+            }));
+            return List.of(results.get(0).get(20, TimeUnit.SECONDS), results.get(1).get(20, TimeUnit.SECONDS));
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test
+    void cancellationRacingDriverAcceptanceLeavesOneConsistentWorkflow() throws Exception {
+        var order = assigned("PREPARING");
+        var outcomes = race(() -> service.cancelOrder(order.getId(), "race"),
+                () -> service.acceptOrderByDriver(order.getId(), 7L));
+        assertThat(outcomes).contains(true);
+        // Drain durable work, including a command superseded while its remote call was in flight.
+        saga.runForOrder(order.getId());
+        var saved = orders.findById(order.getId()).orElseThrow();
+        if ("REJECTED".equals(saved.getOrderStatus())) {
+            assertThat(saved.getWorkflowStatus()).isEqualTo("CANCELLED");
+            verify(stock, times(1)).release(order.getId());
+        } else {
+            assertThat(saved.getOrderStatus()).isEqualTo("DRIVER_ASSIGNED");
+            assertThat(saved.getWorkflowStatus()).isEqualTo("ACTIVE");
+            assertThat(saved.getAssignedAt()).isNull();
+            verify(stock, never()).release(order.getId());
+        }
+        verify(auth, never()).completeDriverTrip(anyLong(), anyLong());
+        verify(stock, never()).consume(anyLong());
+    }
+
+    @Test
+    void cancellationRacingReadyCannotResurrectCancelledOrder() throws Exception {
+        var order = assigned("PREPARING");
+        var outcomes = race(() -> service.cancelOrder(order.getId(), "race"),
+                () -> service.markOrderAsReady(order.getId()));
+        assertThat(outcomes).containsExactlyInAnyOrder(true, false);
+        var saved = orders.findById(order.getId()).orElseThrow();
+        if ("REJECTED".equals(saved.getOrderStatus())) {
+            assertThat(saved.getWorkflowStatus()).isEqualTo("CANCELLED");
+            verify(stock, times(1)).release(order.getId());
+            assertThatThrownBy(() -> service.markOrderAsReady(order.getId())).isInstanceOfAny(
+                    org.springframework.web.server.ResponseStatusException.class,
+                    com.eatzy.common.exception.IdInvalidException.class);
+        } else {
+            assertThat(saved.getOrderStatus()).isEqualTo("READY");
+            assertThat(saved.getWorkflowStatus()).isEqualTo("ACTIVE");
+            verify(stock, never()).release(order.getId());
+        }
+        verify(stock, never()).consume(anyLong());
+        verify(auth, never()).completeDriverTrip(anyLong(), anyLong());
+    }
+
     @Test
     void outboxSurvivesBrokerFailureAndRetriesSameEventId() throws Exception {
         create("outbox-request-0001");

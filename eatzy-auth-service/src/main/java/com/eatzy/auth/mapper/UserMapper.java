@@ -10,6 +10,28 @@ import com.eatzy.auth.domain.res.user.ResUserDTO;
 @Component
 public class UserMapper {
 
+    public ResUserDTO fromPage(com.eatzy.auth.domain.res.user.UserPageView user) {
+        ResUserDTO dto = new ResUserDTO();
+        dto.setId(user.getId());
+        dto.setName(user.getName());
+        dto.setEmail(user.getEmail());
+        dto.setPhoneNumber(user.getPhoneNumber());
+        dto.setGender(user.getGender());
+        dto.setAddress(user.getAddress());
+        dto.setAge(user.getAge());
+        dto.setIsActive(user.getIsActive());
+        dto.setCreatedAt(user.getCreatedAt());
+        dto.setUpdatedAt(user.getUpdatedAt());
+        if (user.getRole() != null) {
+            var role = new ResUserDTO.Role();
+            role.setId(user.getRole().getId());
+            role.setName(user.getRole().getName());
+            role.setActive(user.getRole().isActive());
+            dto.setRole(role);
+        }
+        return dto;
+    }
+
     public ResCreateUserDTO convertToResCreateUserDTO(User user) {
         if (user == null) return null;
         ResCreateUserDTO resUserDTO = new ResCreateUserDTO();

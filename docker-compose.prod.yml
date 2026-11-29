@@ -1,5 +1,6 @@
 x-env-mapping: &env-mapping
   EATZY_PRODUCTION_GUARD: 'true'
+  EATZY_METRICS_TOKEN: ${EATZY_METRICS_TOKEN:-}
   OTP_DELIVERY_KEY: ${OTP_DELIVERY_KEY:?Set a persistent Base64-encoded 32-byte OTP delivery key}
   EUREKA_URL: http://eatzy-discovery-server:8761/eureka/
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eatzy-discovery-server:8761/eureka/

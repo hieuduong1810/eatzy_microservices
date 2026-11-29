@@ -89,9 +89,11 @@ public class UserService {
         return userOpt.orElse(null);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public ResultPaginationDTO getAllUsers(Specification<User> spec, Pageable pageable) {
-        Page<User> page = this.userRepository.findAll(spec, pageable);
+        Page<com.eatzy.auth.domain.res.user.UserPageView> page = this.userRepository.findBy(
+                spec == null ? (root, query, cb) -> null : spec,
+                query -> query.as(com.eatzy.auth.domain.res.user.UserPageView.class).page(pageable));
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
         meta.setPage(pageable.getPageNumber() + 1);
@@ -102,7 +104,7 @@ public class UserService {
 
         List<ResUserDTO> listUser =
                 page.getContent().stream()
-                        .map(userMapper::convertToResUserDTO)
+                        .map(userMapper::fromPage)
                         .collect(Collectors.toList());
         result.setResult(listUser);
         return result;
@@ -143,6 +145,23 @@ public class UserService {
             currentUser.setRole(requestedRole);
         }
         return userRepository.save(currentUser);
+    }
+
+    /** Whitelisted self-profile edits; ownership and credentials never come from the request. */
+    @Transactional
+    public User updateCurrentPersonalDetails(User patch) throws com.eatzy.common.exception.IdInvalidException {
+        String email = com.eatzy.common.util.SecurityUtils.getCurrentUserLogin()
+                .orElseThrow(() -> new com.eatzy.common.exception.IdInvalidException("No authenticated user found"));
+        User current = userRepository.findLockedByEmail(email)
+                .orElseThrow(() -> new com.eatzy.common.exception.IdInvalidException("Current user not found"));
+        if (patch.getName() != null) {
+            if (patch.getName().isBlank()) throw new com.eatzy.common.exception.IdInvalidException("Name is required");
+            current.setName(patch.getName());
+        }
+        if (patch.getPhoneNumber() != null) current.setPhoneNumber(patch.getPhoneNumber());
+        if (patch.getGender() != null) current.setGender(patch.getGender());
+        if (patch.getAddress() != null) current.setAddress(patch.getAddress());
+        return current;
     }
 
     public User handleGetUserByUsername(String username) {

@@ -15,9 +15,10 @@ import java.util.*;
 class RestaurantApprovalDeliveryTest {
     AuthServiceClient auth = mock(AuthServiceClient.class);
     EmailSenderService mail = mock(EmailSenderService.class);
+    WebSocketService socket = mock(WebSocketService.class);
     RestaurantEventListener listener =
             new RestaurantEventListener(
-                    mail, mock(WebSocketService.class), mock(NotificationFactory.class), auth);
+                    mail, socket, mock(NotificationFactory.class), auth);
 
     Map<String, Object> event() {
         return Map.of(
@@ -31,10 +32,14 @@ class RestaurantApprovalDeliveryTest {
                 "spoofed@invalid.test");
     }
 
+    org.apache.kafka.clients.consumer.ConsumerRecord<String, Object> delivery(Object event) {
+        return new org.apache.kafka.clients.consumer.ConsumerRecord<>("restaurant-events", 0, 42, "key", event);
+    }
+
     @Test
     void recipientIsResolvedByOwnerIdInsteadOfTrustingEventEmail() {
-        when(auth.getUserById(7L)).thenReturn(Map.of("email", "owner@invalid.test"));
-        listener.handleRestaurantEvents(event());
+        when(auth.getUserById(7L)).thenReturn(Map.of("id", 7L, "email", "owner@invalid.test"));
+        listener.handleRestaurantEvents(delivery(event()));
         var captured = org.mockito.ArgumentCaptor.forClass(Email.class);
         verify(mail).send(captured.capture());
         assertThat(captured.getValue().getTo()).isEqualTo("owner@invalid.test");
@@ -42,10 +47,13 @@ class RestaurantApprovalDeliveryTest {
 
     @Test
     void mailFailureEscapesListenerSoKafkaCanRetryOrRecoverToDlt() {
-        when(auth.getUserById(7L)).thenReturn(Map.of("email", "owner@invalid.test"));
+        when(auth.getUserById(7L)).thenReturn(Map.of("id", 7L, "email", "owner@invalid.test"));
         doThrow(new IllegalStateException("synthetic SMTP failure")).when(mail).send(any());
-        assertThatThrownBy(() -> listener.handleRestaurantEvents(event()))
+        assertThatThrownBy(() -> listener.handleRestaurantEvents(delivery(event())))
                 .hasMessageContaining("retried");
+        var deliveryOrder = inOrder(socket, mail);
+        deliveryOrder.verify(socket).pushNotification(any(), eq("kafka:restaurant-events:0:42"), eq(7L));
+        deliveryOrder.verify(mail).send(any());
     }
 
     @Test
@@ -53,12 +61,21 @@ class RestaurantApprovalDeliveryTest {
         assertThatThrownBy(
                         () ->
                                 listener.handleRestaurantEvents(
-                                        Map.of(
+                                        delivery(Map.of(
                                                 "restaurantId",
                                                 10,
                                                 "ownerEmail",
-                                                "owner-7@placeholder.com")))
+                                                "owner-7@placeholder.com"))))
                 .hasMessageContaining("retried");
         verifyNoInteractions(mail);
+    }
+
+    @Test
+    void fractionalOwnerIdIsNotTruncatedIntoAnotherAccount() {
+        var invalid = new HashMap<String, Object>(event());
+        invalid.put("ownerId", 7.5);
+        assertThatThrownBy(() -> listener.handleRestaurantEvents(delivery(invalid)))
+                .hasMessageContaining("retried");
+        verifyNoInteractions(auth, mail, socket);
     }
 }

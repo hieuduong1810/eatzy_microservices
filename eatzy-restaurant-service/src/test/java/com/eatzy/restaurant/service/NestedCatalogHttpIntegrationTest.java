@@ -261,6 +261,20 @@ class NestedCatalogHttpIntegrationTest {
                 .put("availabilityQuantity", 0);
     }
 
+    @Test
+    void administratorWithoutRestaurantCanEditExistingDishButCannotMoveItsCategoryAcrossRestaurants() throws Exception {
+        as(99L, "ADMIN");
+        mvc.perform(put("/api/v1/dishes").contentType(MediaType.APPLICATION_JSON).content(body().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("Tampered"));
+        var before = snapshot();
+        var move = body();
+        move.putObject("category").put("id", foreignCategory.getId());
+        mvc.perform(put("/api/v1/dishes").contentType(MediaType.APPLICATION_JSON).content(move.toString()))
+                .andExpect(status().isBadRequest());
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(dishes.findById(own.getId()).orElseThrow().getRestaurant().getId()).isEqualTo(ownRestaurant.getId());
+    }
+
     List<String> snapshot() {
         var s = new ArrayList<String>();
         dishes.findAll().stream()

@@ -94,6 +94,14 @@ class SagaSmokeSafetyTests(unittest.TestCase):
         self.assertNotIn("synthetic-", value)
         self.assertNotIn("eyJ", value)
 
+    def test_external_payment_provider_is_rejected_before_any_http_call(self):
+        smoke = self.shell()
+        smoke.api = Mock()
+        for method in ("VNPAY", "MOMO", "BANK", "https://provider.example.test"):
+            with self.subTest(method=method), self.assertRaisesRegex(RuntimeError, "providers are excluded"):
+                smoke.create(1, "synthetic-token", "synthetic-key", method)
+        smoke.api.assert_not_called()
+
     def test_external_fault_fixture_never_serves_local_files(self):
         fixture = runpy.run_path(str(ROOT / "scripts/saga-fixture-server.py"))
         handler = fixture["Handler"].__new__(fixture["Handler"])

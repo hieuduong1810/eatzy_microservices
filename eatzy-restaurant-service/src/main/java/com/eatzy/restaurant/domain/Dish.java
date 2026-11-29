@@ -39,6 +39,6 @@ public class Dish {
 
     // TODO: orderItems, cartItems thuoc domain Order/Cart -> se giao tiep qua REST API
 
-    @OneToMany(mappedBy = "dish")
+    @OneToMany(mappedBy = "dish", cascade = CascadeType.REMOVE)
     private List<MenuOptionGroup> menuOptionGroups;
 }

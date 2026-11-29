@@ -20,6 +20,22 @@ class SharedRedisConfigurationTest {
     @Autowired EnvironmentRepository repository;
 
     @ParameterizedTest
+    @ValueSource(strings = {"restaurant", "order", "payment", "communication", "interaction"})
+    void kafkaConsumersContainDeserializationFailuresAndRestrictEventTypes(String service) {
+        var configuration = repository.findOne("eatzy-" + service + "-service", "default", null);
+        var properties = new java.util.LinkedHashMap<String, Object>();
+        var ordered = new java.util.ArrayList<>(configuration.getPropertySources());
+        java.util.Collections.reverse(ordered);
+        ordered.forEach(source -> source.getSource().forEach((key, value) -> properties.put(key.toString(), value)));
+        assertThat(properties.get("spring.kafka.consumer.value-deserializer"))
+                .isEqualTo("org.springframework.kafka.support.serializer.ErrorHandlingDeserializer");
+        assertThat(properties.get("spring.kafka.consumer.properties.spring.deserializer.value.delegate.class"))
+                .isEqualTo("org.springframework.kafka.support.serializer.JsonDeserializer");
+        assertThat(properties.get("spring.kafka.consumer.properties.spring.json.trusted.packages").toString())
+                .doesNotContain("*").contains("com.eatzy.common.event");
+    }
+
+    @ParameterizedTest
     @ValueSource(
             strings = {
                 "auth",

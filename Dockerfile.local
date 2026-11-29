@@ -23,6 +23,8 @@ RUN --mount=type=cache,target=/root/.gradle \
     ./gradlew prepareDockerArtifacts --no-daemon --no-parallel --console=plain
 
 FROM eclipse-temurin:17-jre-alpine AS runtime
+# CVE-2026-109908: update the font parser within the current Alpine release.
+RUN apk upgrade --no-cache libfontenc
 ARG SERVICE_NAME
 WORKDIR /app
 COPY --from=java-build /workspace/docker-artifacts/${SERVICE_NAME}.jar /app/app.jar

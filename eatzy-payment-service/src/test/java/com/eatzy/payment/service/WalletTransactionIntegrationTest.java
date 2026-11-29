@@ -52,6 +52,7 @@ import static org.mockito.Mockito.when;
 /** Tests use committed, independent transactions; a test transaction must not hide rollback bugs. */
 @SpringJUnitConfig(WalletTransactionIntegrationTest.TestConfiguration.class)
 class WalletTransactionIntegrationTest {
+    @Autowired EntityManagerFactory entityManagerFactory;
     @Autowired WalletRepository wallets;
     @Autowired WalletTransactionRepository transactions;
     @Autowired WalletTransactionService service;
@@ -321,6 +322,92 @@ class WalletTransactionIntegrationTest {
         assertThat(wallets.findById(wallet.getId()).orElseThrow().getBalance()).isEqualByComparingTo(expected);
     }
 
+    @Test void historyPageUsesTwoSqlStatementsNoEntitiesAndOneBoundedAuthBatch() {
+        var other = wallets.saveAndFlush(Wallet.builder().userId(2L).balance(BigDecimal.TEN).build());
+        for (int i = 0; i < 25; i++) transactions.saveAndFlush(WalletTransaction.builder()
+                .wallet(i % 2 == 0 ? wallet : other).amount(BigDecimal.ONE).balanceAfter(BigDecimal.TEN)
+                .transactionType(TransactionType.DEPOSIT).status("SUCCESS").description("Synthetic " + i)
+                .createdAt(java.time.Instant.parse("2026-01-01T00:00:00Z")).build());
+        when(authService.getUserDisplays(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
+                new com.eatzy.common.dto.UserDisplay(1L, "First"), new com.eatzy.common.dto.UserDisplay(2L, "Second")));
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        try {
+            var page = service.getWalletTransactionsByWalletIdWithSpec(null, null,
+                    org.springframework.data.domain.PageRequest.of(0, 20));
+            assertThat(page.getMeta().getTotal()).isEqualTo(25);
+            var rows = (List<com.eatzy.payment.dto.response.ResWalletTransactionDTO>) page.getResult();
+            assertThat(rows).hasSize(20);
+            assertThat(rows).extracting(r -> r.getWallet().getUser().getName()).contains("First", "Second");
+            assertThat(rows).extracting(com.eatzy.payment.dto.response.ResWalletTransactionDTO::getId)
+                    .isSortedAccordingTo(java.util.Comparator.reverseOrder());
+            assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(2);
+            assertThat(stats.getEntityLoadCount()).isZero();
+            org.mockito.Mockito.verify(authService).getUserDisplays(org.mockito.ArgumentMatchers.argThat(
+                    ids -> ids.size() == 2 && ids.containsAll(List.of(1L, 2L))));
+            org.mockito.Mockito.verifyNoMoreInteractions(authService);
+        } finally { stats.setStatisticsEnabled(false); }
+    }
+
+    @Test void authOutageStillReturnsLedgerWithStableUserId() {
+        transactions.saveAndFlush(WalletTransaction.builder().wallet(wallet).amount(BigDecimal.ONE)
+                .transactionType(TransactionType.DEPOSIT).status("SUCCESS").build());
+        when(authService.getUserDisplays(List.of(1L))).thenThrow(new IllegalStateException("Synthetic outage"));
+        var page = service.getWalletTransactionsByWalletIdWithSpec(wallet.getId(), null,
+                org.springframework.data.domain.PageRequest.of(0, 20));
+        var rows = (List<com.eatzy.payment.dto.response.ResWalletTransactionDTO>) page.getResult();
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).getWallet().getUser().getId()).isEqualTo(1L);
+        assertThat(rows.get(0).getWallet().getUser().getName()).isNull();
+    }
+
+    @Test void historyCapsPageSizeAndRejectsUnboundedAssociationSorts() {
+        var page = service.getWalletTransactionsByWalletIdWithSpec(null, null,
+                org.springframework.data.domain.PageRequest.of(0, 1000));
+        assertThat(page.getMeta().getPageSize()).isEqualTo(100);
+        assertThatThrownBy(() -> service.getWalletTransactionsByWalletIdWithSpec(null, null,
+                org.springframework.data.domain.PageRequest.of(0, 20, org.springframework.data.domain.Sort.by("wallet.balance"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.mockito.Mockito.verifyNoInteractions(authService);
+    }
+
+    @Test void searchUsesPersistedColumnsAndRemainsInsideAnAdditionalScope() {
+        transactions.saveAndFlush(WalletTransaction.builder().wallet(wallet).amount(BigDecimal.ONE)
+                .transactionType(TransactionType.DEPOSIT).description("O'Reilly 100%_ synthetic").status("SUCCESS").build());
+        transactions.saveAndFlush(WalletTransaction.builder().wallet(wallet).amount(BigDecimal.ONE)
+                .transactionType(TransactionType.PAYMENT).description("OReilly 100ab synthetic").status("SUCCESS").build());
+        var page = org.springframework.data.domain.PageRequest.of(0, 20);
+        assertThat(service.searchTransactions(null, page, "100%_").getMeta().getTotal()).isEqualTo(1);
+        assertThat(service.searchTransactions(null, page, "O'Reilly").getMeta().getTotal()).isEqualTo(1);
+        assertThat(service.searchTransactions(null, page, "deposit").getMeta().getTotal()).isEqualTo(1);
+        assertThat(service.searchTransactions((root, query, cb) -> cb.equal(root.get("wallet").get("id"), -1),
+                page, "deposit").getMeta().getTotal()).isZero();
+    }
+
+    @Test void myHistoryAppliesTheFilterAndSearchWithoutEscapingItsJwtWallet() throws Exception {
+        var other = wallets.saveAndFlush(Wallet.builder().userId(2L).balance(BigDecimal.TEN).build());
+        transactions.saveAndFlush(WalletTransaction.builder().wallet(wallet).amount(BigDecimal.ONE)
+                .transactionType(TransactionType.DEPOSIT).description("Own deposit").status("SUCCESS").build());
+        transactions.saveAndFlush(WalletTransaction.builder().wallet(wallet).amount(BigDecimal.ONE.negate())
+                .transactionType(TransactionType.PAYMENT).description("Own payment").status("SUCCESS").build());
+        var foreign = transactions.saveAndFlush(WalletTransaction.builder().wallet(other).amount(BigDecimal.ONE)
+                .transactionType(TransactionType.DEPOSIT).description("Foreign deposit").status("SUCCESS").build());
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("synthetic")
+                .header("alg", "none").claim("user", Map.of("id", 1L)).build();
+        var context = org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt));
+        org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+        try {
+            var page = org.springframework.data.domain.PageRequest.of(0, 20);
+            assertThat(service.getMyTransactions((root, query, cb) -> cb.equal(root.get("transactionType"), TransactionType.DEPOSIT),
+                    page, null, null).getMeta().getTotal()).isEqualTo(1);
+            assertThat(service.getMyTransactions(null, page, "deposit", foreign.getId()).getMeta().getTotal()).isEqualTo(1);
+            assertThat(service.getMyTransactions(null, page, "no match", foreign.getId()).getMeta().getTotal()).isZero();
+            assertThat(service.getMyTransactions((root, query, cb) -> cb.equal(root.get("wallet").get("id"), other.getId()),
+                    page, "deposit", null).getMeta().getTotal()).isZero();
+        } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
+    }
+
     @FunctionalInterface
     interface CheckedOperation {
         boolean run() throws Exception;
@@ -329,7 +416,7 @@ class WalletTransactionIntegrationTest {
     @Configuration
     @EnableTransactionManagement(proxyTargetClass = true)
     @EnableJpaRepositories(basePackageClasses = WalletRepository.class)
-    @Import({WalletService.class, WalletTransactionService.class, PaymentService.class, WalletStrategy.class})
+    @Import({WalletService.class, WalletProvisioner.class, WalletTransactionService.class, PaymentService.class, WalletStrategy.class})
     static class TestConfiguration {
         @Bean
         DataSource dataSource() {
