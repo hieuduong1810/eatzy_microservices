@@ -1,6 +1,6 @@
 # Chốt đợt hoàn thiện Eatzy
 
-Cập nhật **29/11/2026** · Nhánh `work/from-main` · **Chưa commit/push/deploy**.
+Cập nhật **29/11/2026** · Nhánh `work/from-main` · **Đã commit local**: FE`44ae165`, backend`0aa9ef3` và tài liệu cập nhật tiếp theo. **Chưa push/deploy**.
 
 **Đã kết thúc đợt hoàn thiện demo: C01–C06 và C08 đạt; C07 tạm gác theo yêu cầu. Không còn mục chức năng đang code dở trong gói đã chốt.** Đây là file theo dõi chính; bằng chứng kỹ thuật ở `build/review` local.
 
@@ -13,15 +13,17 @@ Cập nhật **29/11/2026** · Nhánh `work/from-main` · **Chưa commit/push/de
 | C05 — Báo cáo | UI và CSV11 dòng khớp DB:4 DELIVERED/7 REJECTED, GMV214.500đ, COD7/WALLET4; doanh thu món140.000đ/net112.000đ. Tỷ lệ hoàn thành36,4%/hủy63,6% đúng. Gỡ tăng trưởng giả. Dừng/khôi phục Interaction: lỗi/Thử lại hoạt động. 10 test report/export đạt. | **Đạt trong phạm vi demo**. Nguyên nhân504 cũ chưa xác định; AI không trong màn demo. |
 | C06 — Seed và D6 | Seed8schema/8đơn có lịch sử hợp lệ; bỏ session/OTP/GPS, driverOFFLINE. Fresh import, backup/restore/restart và25bất biến đạt. Đã bổ sung3race: tranh driver, hủy/nhận, hủy/READY. README hướng dẫn nhập/chạy đã cập nhật. | **Đạt:** bộ OrderTransaction22/22 và ProfileOwnership10/10 tại mốc bổ sung race. Các số này **không bao gồm** thay đổi hồ sơ cá nhân cuối lượt. |
 | C07 — Tải/điểm nghẽn | Có số đo và kết quả chưa đạt được giữ nguyên. | **Tạm gác theo yêu cầu**, không chạy thêm, không chứng nhận100/1.000người dùng. |
-| C08 — Chốt bàn giao | 39 regression FE, typecheck5app và2 test mới OrderMapper đạt; Auth200 test liên quan ở mốc hồ sơ. Build customer/driver/restaurant thành công, image đã chạy; Order JAR/image cuối đã test/build/healthy, checksum JAR khớp. API66–68 và CSV cuối đạt. Tài liệu API ở frontend đã cập nhật. | **Đạt trong phạm vi demo**. Không tính đây là lần chạy mới toàn bộ Java suite hoặc audit sạch. Chưa commit/push/deploy. |
+| C08 — Chốt bàn giao | Trước commit đã chạy đủ22script FE:139/139test đạt; typecheck5app và2 test mới OrderMapper đạt ở mốc nghiệm thu. Auth200 test liên quan ở mốc hồ sơ. Image/JAR đã chạy, checksum Order khớp; API66–68/CSV cuối đạt. Bản tổng hợp cho mobile ở`docs/FRONTEND_MOBILE_HANDOFF.md`. | **Đạt trong phạm vi demo**, đã commit local. Không tính đây là lần chạy mới toàn bộ Java suite hoặc audit sạch. Chưa push/deploy. |
 
 ## Kết quả cuối và môi trường
 
-- Demo: FE customer3000/driver3001/restaurant3002; Gateway18880; MariaDB13327; Mailpit18025. Stack đã bật lại, các healthcheck đạt; volume được giữ nguyên, không import/reset DB. Máy mới làm theo `README.md` và `scripts/start-demo.ps1`.
+- Địa chỉ demo ở mốc nghiệm thu: FE customer3000/driver3001/restaurant3002; Gateway18880; MariaDB13327; Mailpit18025. Khi nghiệm thu stack đã healthy; trạng thái bật/tắt hiện tại tùy phiên chạy. Volume được giữ nguyên, không import/reset DB. Máy mới làm theo `README.md`; script`.ps1` dùng cho Windows.
 - Đơn66: `DELIVERED/COMPLETED/PAID`, tổng53.000đ; tài xế15.300đ, quán28.000đ, nền tảng9.700đ. Driver17 có4trip, OFFLINE; món1 còn196. Đơn67/68 đã hủy và hoàn tiền; ví khách18 là1.938.500đ.
 - Sửa cuối: API trả thu nhập từ snapshot ngay trước quyết toán; giữ URL/field hiện có. Bộ2test mapper, API66–68 và checksum JAR chạy thật đã đối chiếu.
 - Máy từng thiếu RAM khi build2app cùng stack, Docker trả500. Đã phục hồi engine và build tuần tự khi stack demo dừng. Ubuntu WSL integration vẫn chưa dùng được Docker CLI ở lần kiểm tra cuối; PowerShell Docker hoạt động. Đây là vấn đề môi trường local riêng, không đánh dấu đã sửa integration.
-- Container stack gốc không còn: không chạy helper khôi phục theo ID cũ, không suy luận cổng8080 đang dùng được. Không còn bước nghiệm thu C02–C05 chờ duyệt công cụ.
+- Không chạy helper khôi phục theo ID cũ; kiểm tra container/cổng thực tế trước khi test, không suy luận8080 luôn đang bật. Không còn bước nghiệm thu C02–C05 chờ duyệt công cụ.
+
+Gói chuyển máy29/11 giữ riêng DB primary/demo/load và3volume Redis trong`build/database-transfer` (ngoài Git). Cả3dump đã import thử đủ8schema/64bảng và khớp mọi fingerprint dòng; Redis archive nạp thử được. Bản primary2.731dòng, demo5.266dòng, load10.154dòng; không nhập chồng các môi trường. README/script khôi phục nằm trong ZIP chuyển máy.
 
 ## Giới hạn giữ nguyên
 
