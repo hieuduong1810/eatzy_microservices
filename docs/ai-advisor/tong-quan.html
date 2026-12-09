@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eatzy AI cho chủ quán</title>
+<meta name="claude:search" content="Bản tóm tắt kế hoạch kỹ thuật hai giai đoạn cho trợ lý AI của chủ quán ăn trên một nền tảng giao đồ ăn: phân tích đánh giá theo khía cạnh, dự báo nhu cầu theo thời tiết và đề xuất chuẩn bị món, khuyến mãi theo độ co giãn giá, menu engineering, rồi hệ multi-agent có phản biện và bước chủ quán duyệt. Mở rộng: nhập nguyên liệu, xu hướng món, sự kiện bóng đá, giờ mở cửa, hành động từ ý kiến khách, phản hồi theo giọng quán, hỏi đáp về quán, và các thay đổi cần làm ở service hiện có. Có lộ trình 18 tuần, sơ đồ kiến trúc, dữ liệu mô phỏng, cách đánh giá. Dạng design doc, roadmap.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: một design doc để nhóm và giảng viên đọc, kết luận trước
+   IDEA tấm vé bếp của quán: xanh lá thương hiệu Eatzy, đỏ cà chua cho vấn đề cần xử lý
+   PICTURE tuyến lộ trình 13 tuần với các trạm, rồi hai sơ đồ kiến trúc
+   COLOUR nền trắng, xanh Eatzy #78C841 làm mảng chính, mực xanh đen, đỏ cà chua làm điểm nhấn
+   TYPE Be Vietnam Pro cho cả tiêu đề và chữ thân
+   LAYOUT dải xanh trên cùng có kết luận và lộ trình; dưới là các mục một cột rộng, bảng và sơ đồ full width */
+:root,:root[data-theme=dark],:root[data-theme=light]{color-scheme:light;--bg:#ffffff;--ink:#1b2a20;--mute:#56665b;--g:#78C841;--gd:#3f7a1c;--gs:#eef8e6;--red:#c93a20;--rs:#fdeee9;--line:#dbe6d6;--card:#f8fbf6;--band:#f1f9ea;--bandink:#1b2a20}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.top{background:var(--band);color:var(--bandink)}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;font-weight:800}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;margin:28px 0 8px}
+p{max-width:72ch;margin:0 0 12px}
+.lead{font-size:18px;max-width:68ch}
+.top .lead{font-weight:500}
+.note{font-size:14px;color:var(--mute)}
+.top .note{color:inherit;opacity:.85}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);white-space:nowrap}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:999px;border:1px solid var(--line)}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--gd);outline:none;background:var(--gs)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.route{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin-top:28px;position:relative}
+.stop{position:relative;padding:34px 10px 0 0}
+.stop::before{content:"";position:absolute;left:0;right:0;top:11px;height:4px;background:var(--g);opacity:.45}
+.stop::after{content:"";position:absolute;left:0;top:4px;width:18px;height:18px;border-radius:50%;background:var(--g);border:4px solid var(--band)}
+.stop.p2::after{background:var(--red)}
+.stop b{display:block;font-size:13px;white-space:nowrap;color:var(--gd)}
+.stop.p2 b{color:var(--red)}
+.top{border-bottom:4px solid var(--g)}
+.top p code{background:#fff;border:1px solid var(--line)}
+.stop strong{display:block;font-size:15px;line-height:1.3;margin:2px 0 4px}
+.stop span{display:block;font-size:14px;line-height:1.45;color:var(--mute)}
+.phase{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;font-size:14px}
+.phase i{font-style:normal;padding:4px 12px;border-radius:999px;background:#fff;border:1px solid var(--line)}
+@media(max-width:760px){.route{grid-template-columns:1fr}.stop{padding:0 0 18px 34px}.stop::before{left:7px;right:auto;top:0;bottom:0;width:4px;height:auto}.stop::after{top:2px}}
+section{border-top:1px solid var(--line)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.box h3{margin-top:0}
+.keep{border-color:color-mix(in srgb,var(--g) 60%,var(--line))}
+.fix{border-color:color-mix(in srgb,var(--red) 50%,var(--line))}
+ul,ol{padding-left:1.2em;margin:0 0 12px;max-width:74ch}
+li{margin:4px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 16px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:700;font-size:14px;background:var(--gs)}
+td code,p code,li code{font-size:.9em;background:var(--gs);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.t-ok{background:var(--gs);color:var(--gd)}
+.t-bad{background:var(--rs);color:var(--red)}
+figure{margin:18px 0 24px}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:80ch}
+.dg{width:100%;height:auto;display:block;min-width:720px;color:var(--ink);font-family:inherit}
+.dg .bx{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.dg .hl{fill:var(--gs);stroke:var(--gd);stroke-width:1.5}
+.dg .rd{fill:var(--rs);stroke:var(--red);stroke-width:1.5}
+.dg .ct{fill:none;stroke:var(--gd);stroke-width:1.5;stroke-dasharray:6 5}
+.dg .ln{fill:none;stroke:var(--mute);stroke-width:1.6}
+.dg .lr{fill:none;stroke:var(--red);stroke-width:1.6;stroke-dasharray:5 4}
+.dg text{fill:currentColor;font-size:14px}
+.dg .s{font-size:12px;fill:var(--mute)}
+.dg .b{font-weight:700}
+.code{position:relative;margin:10px 0 18px}
+pre{background:#f6f9f4;color:#1b2a20;border:1px solid var(--line);border-radius:10px;padding:16px;font:14px/1.6 ui-monospace,Consolas,monospace;overflow-x:auto;margin:0}
+.copy{position:absolute;top:8px;right:8px;font:600 13px "Be Vietnam Pro",sans-serif;padding:6px 12px;min-height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--gd);cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.callout{border-left:4px solid var(--red);background:var(--rs);padding:14px 18px;margin:14px 0;border-radius:0}
+.callout.g{border-left-color:var(--gd);background:var(--gs)}
+.nw{white-space:nowrap}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font-weight:700;flex:none;max-width:40%}}
+@media(prefers-reduced-motion:no-preference){.stop::after{transition:transform .2s}.stop:hover::after{transform:scale(1.25)}}
+</style>
+</head>
+<body>
+<header class="top band">
+<div class="wrap">
+<h1>AI đọc đánh giá của khách và tham mưu cho chủ quán Eatzy</h1>
+<p class="lead">Giai đoạn 1 xây bốn module: phân tích đánh giá theo khía cạnh, dự báo nhu cầu theo thời tiết kèm đề xuất số phần chuẩn bị và nhân sự, độ co giãn giá và khuyến mãi, menu engineering. Con số luôn do code tính, AI chỉ diễn giải và dẫn nguồn. Giai đoạn 2 đặt bốn module làm công cụ cho một hệ nhiều agent, có agent phản biện, và mọi hành động đều chờ chủ quán duyệt.</p>
+<p class="note">Bản thiết kế chi tiết để làm theo gồm 19 file trong <code>eatzy_microservices/docs/ai-advisor/</code> (nhánh <code>feat/ai-review-insights</code>), đọc README trước. Trang này là bản tóm tắt. Lộ trình dưới là 18 tuần cho nhóm 3 người làm song song, chỉnh theo hạn nộp.</p>
+<div class="route" id="route"></div>
+<div class="phase"><i>Trạm xanh: nền tảng dữ liệu và giai đoạn 1 (tuần 1–12)</i><i>Trạm đỏ: giai đoạn 2 và hoàn thiện (tuần 13–18)</i></div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Mục lục">
+<a href="#hien-trang">Hiện trạng</a><a href="#nhan-xet">Nhận xét kế hoạch cũ</a><a href="#bon-truc">Bốn trục</a><a href="#mo-rong">Mở rộng</a><a href="#mo-phong">Dữ liệu mô phỏng</a><a href="#kien-truc">Kiến trúc review</a><a href="#du-lieu">Nhãn và khía cạnh</a><a href="#trich-xuat">Trích xuất</a><a href="#luu-tru">Lưu trữ</a><a href="#bao-cao">Thống kê và báo cáo</a><a href="#api">API và giao diện</a><a href="#danh-gia1">Đánh giá GĐ1</a><a href="#multi-agent">Multi-agent là gì</a><a href="#gd2">Thiết kế GĐ2</a><a href="#danh-gia2">Đánh giá GĐ2</a><a href="#rui-ro">Rủi ro</a><a href="#ngay">Làm ngay</a>
+</nav>
+
+<section class="band" id="hien-trang"><div class="wrap">
+<h2>Đã có một khung AI chạy được, nhưng mới là "dán hết comment vào một prompt"</h2>
+<div class="grid2">
+<div class="box"><h3>Đang có</h3>
+<ul>
+<li><code>eatzy-ai-service</code>: Python FastAPI, đăng ký Eureka, port 8089, có Prometheus.</li>
+<li>Endpoint <code>POST /api/v1/ai/restaurants/{id}/insights</code>: lấy tên quán, lấy toàn bộ review, ghép vào prompt, gọi <code>gemini-2.5-flash</code>, trả văn bản tự do.</li>
+<li><code>interaction-service</code> đã bắn Kafka <code>review_created_topic</code> mỗi khi có review.</li>
+<li>Bảng <code>reviews</code>: <code>order_id, customer_id, review_target, target_name, rating, comment, reply, created_at</code>. DB là MariaDB.</li>
+</ul></div>
+<div class="box fix"><h3>Vấn đề của bản hiện tại</h3>
+<ul>
+<li>Lọc review theo <b>tên</b> quán, hai quán trùng tên sẽ lẫn dữ liệu.</li>
+<li>Không trích dẫn, không có cấu trúc, không kiểm tra được AI nói đúng hay bịa.</li>
+<li>Gọi LLM mỗi lần chủ quán bấm xem, tốn tiền và chậm. Quán nhiều review sẽ vượt context.</li>
+<li>Review không gắn trực tiếp với món. Muốn biết món nào phải nối <code>order_id</code> sang order-service.</li>
+</ul></div>
+</div>
+</div></section>
+
+<section class="band" id="nhan-xet"><div class="wrap">
+<h2>Kế hoạch giai đoạn 1 cũ đúng hướng; cần làm đúng cách và bỏ số liệu chưa đo</h2>
+<div class="callout"><b>Sửa ngay trong báo cáo:</b> bảng thực nghiệm (Faithfulness 0.98, ảo giác &lt; 1%, p95 1350ms…) đang viết như kết quả đã đo, trong khi hệ thống chưa được xây. Xoá bảng này, hoặc đổi tiêu đề thành "mục tiêu dự kiến". Hội đồng hỏi "đo trên dữ liệu nào" là không trả lời được.</div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Ý trong báo cáo cũ</th><th>Quyết định</th><th>Lý do</th></tr></thead>
+<tbody id="review-tbl"></tbody>
+</table></div>
+</div></section>
+
+<section class="band" id="bon-truc"><div class="wrap">
+<h2>Bốn trục của giai đoạn 1, mỗi trục có thuật toán rõ và đo được</h2>
+<div class="grid2">
+<div class="box keep"><h3>1. Review Intelligence</h3><ul>
+<li>LLM tách mỗi đánh giá thành khía cạnh, cảm xúc, món, mức nghiêm trọng, đoạn trích nguyên văn.</li>
+<li>Thống kê tuần bằng SQL; cảnh báo vấn đề nổi lên bằng kiểm định nhị thức so với 28 ngày trước.</li>
+<li>Báo cáo tuần có trích dẫn, được code kiểm tra; nháp trả lời review.</li></ul>
+<p class="note">Đo: F1 trên VLSP 2018 và 400 review nhóm tự gán; số ngày trễ khi phát hiện sự cố cài sẵn.</p></div>
+<div class="box keep"><h3>2. Dự báo nhu cầu và kho</h3><ul>
+<li>LightGBM toàn cục, hồi quy phân vị P10–P90 cho từng món, 1–7 ngày tới. Đầu vào có <b>dự báo</b> thời tiết Open-Meteo (không phải thời tiết thực tế, để tránh rò rỉ), lịch lễ, lịch thi, giá, khuyến mãi, review.</li>
+<li>Xử lý nhu cầu bị che khi món hết hàng.</li>
+<li>Số phần nên chuẩn bị theo bài toán newsvendor: q* = phân vị τ* = c<sub>u</sub>/(c<sub>u</sub>+c<sub>o</sub>). Nhân sự theo giờ; cảnh báo sắp hết món mỗi 15 phút.</li></ul>
+<p class="note">Đo: WAPE, MASE, pinball, coverage; có và không có thời tiết; chi phí thừa cộng thiếu so với cách chủ quán đang làm.</p></div>
+<div class="box keep"><h3>3. Giá và khuyến mãi</h3><ul>
+<li>Độ co giãn giá theo món, mô hình phân cấp, có khoảng tin cậy; thiếu dữ liệu thì nói thẳng.</li>
+<li>Chọn khuyến mãi có lợi nhuận kỳ vọng dương ngay cả ở cận dưới. Nắng nóng thì đẩy combo đồ uống; mưa thì không giảm giá vì nhu cầu đã cao.</li>
+<li>Duyệt đề xuất thì tạo voucher nháp đúng cấu trúc payment-service.</li></ul>
+<p class="note">Đo: sai số so với độ co giãn thật của mô phỏng; regret lợi nhuận so với oracle.</p></div>
+<div class="box keep"><h3>4. Menu engineering</h3><ul>
+<li>Ma trận Kasavana–Smith (Star, Plowhorse, Puzzle, Dog), kết hợp cảm xúc theo món và độ co giãn.</li>
+<li>FP-Growth tìm cặp món hay mua cùng, có tách ngày nóng và ngày mưa; định giá combo.</li>
+<li>Gợi ý cải tiến món từ các cụm ý kiến, có trích dẫn.</li></ul>
+<p class="note">Đo: phát hiện kịch bản tăng giá, giảm chất lượng; combo đề xuất so với combo ngẫu nhiên.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="mo-rong"><div class="wrap">
+<h2>Mở rộng để thành cố vấn kinh doanh đầy đủ</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Chủ quán hỏi</th><th>Cách trả lời</th><th>Tài liệu</th></tr></thead><tbody id="ext-tbl"></tbody></table></div>
+<h3>Sửa hệ thống hiện có để có đủ dữ liệu</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Service</th><th>Thay đổi</th><th>Tuần</th></tr></thead><tbody id="chg-tbl"></tbody></table></div>
+</div></section>
+
+<section class="band" id="mo-phong"><div class="wrap">
+<h2>Dữ liệu từ 01/09/2026: thời tiết và lịch là thật, giao dịch được mô phỏng có đáp án</h2>
+<div class="grid2">
+<div><h3>Nguồn thật</h3><ul>
+<li>Thời tiết theo giờ: Open-Meteo Historical Weather (đã chạy thử, có số liệu từ 01/09/2026 cho Thủ Đức).</li>
+<li>Dự báo đã phát hành trong quá khứ: Open-Meteo Historical Forecast, dùng để huấn luyện đúng cách.</li>
+<li>Dự báo 16 ngày tới: Open-Meteo Forecast. Ngày lễ: Nager.Date cộng file tự khai báo (Tết, 20/10, 20/11, lịch thi, rằm, mùng 1).</li></ul>
+<h3>Không cào Google Maps</h3>
+<p>Điều khoản của Google cấm thu thập tự động. Đánh giá trên đó là dữ liệu cá nhân của người viết. Dữ liệu cào về cũng không có đơn, giá, tồn tương ứng nên không dùng được cho dự báo hay định giá. Cách hợp lệ là Google Places API, nhưng mỗi địa điểm chỉ trả 5 đánh giá; chỉ nên dùng để tham khảo văn phong.</p></div>
+<div><h3>Bộ mô phỏng <code>tools/eatzy-sim</code></h3><ul>
+<li>15 quán hư cấu ở Thủ Đức cộng 25 quán nền tạo "thị trường", 4.000 khách, 120 tài xế. Khoảng 200.000 đơn và 10.000 đánh giá cho hơn 3 tháng.</li>
+<li>Nhu cầu sinh từ mô hình: thứ, giờ, lễ, lịch thi, thời tiết thật, trận bóng, xu hướng loại món, uy tín, giá, khuyến mãi, nhiễu NegBin. Chọn món theo logit có độ co giãn.</li>
+<li>Có cả nguyên liệu, nhập hàng, kiểm kê, giờ mở cửa, ca nhân viên, lượt xem khi quán đóng, tri thức quán.</li>
+<li>Món hết hàng thì mất đơn, ghi nhu cầu bị che. Có 14 sự cố cài sẵn (S1–S14) làm đáp án; lệnh <code>counterfactual</code> cho biết "nếu làm khác thì ra sao".</li>
+<li>Hành động chủ quán đã duyệt có tác dụng thật trong mô phỏng, nên demo đi trọn vòng phát hiện → đề xuất → duyệt → cải thiện.</li>
+<li>Văn bản đánh giá do LLM sinh theo khía cạnh đáp án và phong cách khách. Không dùng làm tập đo trích xuất.</li>
+<li>Ghi thẳng vào các CSDL của Eatzy, sau đó mỗi đêm mô phỏng tiếp ngày hôm qua và phát review qua Kafka.</li></ul></div>
+</div>
+<div class="callout g"><b>Trình bày trung thực:</b> báo cáo ghi rõ đơn, đánh giá và tồn là dữ liệu mô phỏng có mốc thời gian lùi về 01/09, còn thời tiết và lịch là thật. Mô phỏng có đáp án lại là điểm mạnh: nó cho phép đo nhu cầu bị che, regret lợi nhuận và độ trễ phát hiện sự cố, những thứ dữ liệu thật không đo được.</div>
+</div></section>
+
+<section class="band" id="kien-truc"><div class="wrap">
+<h2>Trục 1 chạy theo sự kiện: phân tích một lần khi review đến, chủ quán đọc kết quả đã tính sẵn</h2>
+<p>Thay vì gọi LLM mỗi lần chủ quán mở trang, mỗi review được phân tích đúng một lần ngay khi được tạo (qua Kafka). Kết quả có cấu trúc nằm trong MariaDB nên thống kê bằng SQL, nhanh và đúng tuyệt đối. LLM chỉ dùng ở hai chỗ: trích xuất từng review, và viết lời diễn giải cho báo cáo tuần.</p>
+<figure>
+<div class="scroll">
+<svg class="dg" viewBox="0 0 960 430" role="img" aria-label="Review đi từ interaction-service qua Kafka vào eatzy-ai-service, được lọc, tạo embedding vào ChromaDB, trích xuất khía cạnh và thống kê vào MariaDB, rồi phục vụ app chủ quán qua API.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" fill="currentColor"/></marker></defs>
+<g class="ln" style="color:var(--mute)">
+<path d="M110 90V136" marker-end="url(#ar)"/>
+<path d="M200 168H236V82H286" marker-end="url(#ar)"/>
+<path d="M200 308H236V282H286" marker-end="url(#ar)"/>
+<path d="M450 104V118" marker-end="url(#ar)"/>
+<path d="M450 164V178" marker-end="url(#ar)"/>
+<path d="M450 224V258" marker-end="url(#ar)"/>
+<path d="M450 304V338" marker-end="url(#ar)"/>
+<path d="M610 142H696" marker-end="url(#ar)"/>
+<path d="M610 202H696" marker-end="url(#ar)"/>
+<path d="M610 282H696" marker-end="url(#ar)" marker-start="url(#ar)"/>
+<path d="M610 362H696" marker-end="url(#ar)" marker-start="url(#ar)"/>
+</g>
+<rect class="bx" x="20" y="40" width="180" height="50" rx="8"/><text x="110" y="70" text-anchor="middle" class="b">App khách hàng</text>
+<rect class="bx" x="20" y="140" width="180" height="56" rx="8"/><text x="110" y="164" text-anchor="middle" class="b">interaction-service</text><text x="110" y="183" text-anchor="middle" class="s">Kafka review_created</text>
+<rect class="bx" x="20" y="280" width="180" height="56" rx="8"/><text x="110" y="304" text-anchor="middle" class="b">order-service</text><text x="110" y="323" text-anchor="middle" class="s">món trong mỗi đơn</text>
+<rect class="ct" x="260" y="16" width="380" height="398" rx="14"/><text x="278" y="42" class="b">eatzy-ai-service (FastAPI)</text>
+<rect class="hl" x="290" y="60" width="320" height="44" rx="8"/><text x="450" y="87" text-anchor="middle">1. Lọc spam, chuẩn hoá nhẹ</text>
+<rect class="hl" x="290" y="120" width="320" height="44" rx="8"/><text x="450" y="147" text-anchor="middle">2. Tạo embedding</text>
+<rect class="hl" x="290" y="180" width="320" height="44" rx="8"/><text x="450" y="207" text-anchor="middle">3. Trích xuất khía cạnh (LLM → JSON)</text>
+<rect class="hl" x="290" y="260" width="320" height="44" rx="8"/><text x="450" y="287" text-anchor="middle">4. Thống kê tuần + báo cáo</text>
+<rect class="hl" x="290" y="340" width="320" height="44" rx="8"/><text x="450" y="367" text-anchor="middle">5. API cho chủ quán</text>
+<rect class="bx" x="700" y="112" width="240" height="60" rx="8"/><text x="820" y="138" text-anchor="middle" class="b">ChromaDB</text><text x="820" y="157" text-anchor="middle" class="s">vector, lọc theo restaurant_id</text>
+<rect class="bx" x="700" y="186" width="240" height="118" rx="8"/><text x="820" y="226" text-anchor="middle" class="b">MariaDB · eatzy_ai</text><text x="820" y="248" text-anchor="middle" class="s">review_analysis, review_aspect</text><text x="820" y="267" text-anchor="middle" class="s">weekly_stats, insight_report</text>
+<rect class="bx" x="700" y="334" width="240" height="56" rx="8"/><text x="820" y="358" text-anchor="middle" class="b">App chủ quán</text><text x="820" y="377" text-anchor="middle" class="s">qua API Gateway</text>
+</svg></div>
+<figcaption>Bước 1–3 chạy một lần cho mỗi review (worker nghe Kafka). Bước 4 chạy theo lịch (mỗi đêm và mỗi tuần). Bước 5 chỉ đọc dữ liệu đã tính, trừ chat và nút tạo lại báo cáo.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="du-lieu"><div class="wrap">
+<h2>Đo trích xuất trên văn bản người viết, với bộ khía cạnh cố định</h2>
+<div class="grid2">
+<div><h3>Tập đo</h3>
+<ol>
+<li><b>VLSP 2018 ABSA, mảng nhà hàng</b>: review tiếng Việt đã gán khía cạnh và cảm xúc, ánh xạ về bộ khía cạnh của Eatzy. Cần đọc điều khoản sử dụng và trích dẫn đúng.</li>
+<li><b>400 review nhóm tự viết và tự gán</b> theo trải nghiệm thật khi đi ăn quanh trường.</li>
+</ol>
+<p class="note">Review do mô phỏng sinh chỉ để chạy hệ thống và demo. Đo trích xuất trên văn bản LLM tự sinh là tự chấm bài mình.</p>
+</div>
+<div><h3>Bộ nhãn vàng (gold set)</h3>
+<ul>
+<li>400 review, lấy mẫu phân tầng theo số sao (1–5) và độ dài.</li>
+<li>Hai thành viên gán độc lập theo cùng một hướng dẫn gán nhãn (1–2 trang, có ví dụ biên).</li>
+<li>Đo độ đồng thuận Cohen's kappa. Kappa dưới 0.6 thì sửa hướng dẫn rồi gán lại phần lệch.</li>
+<li>Chia 100 review để chỉnh prompt (dev), 300 review để chấm cuối (test). Không được nhìn tập test khi chỉnh prompt.</li>
+</ul></div>
+</div>
+<h3>Bộ khía cạnh (taxonomy) cố định</h3>
+<p>Danh sách đóng giúp đếm được và so sánh được giữa các tuần. Thêm khía cạnh mới phải sửa cả hướng dẫn gán nhãn.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Mã</th><th>Khía cạnh</th><th>Ví dụ câu khách viết</th><th>Ai sửa được</th></tr></thead><tbody id="aspect-tbl"></tbody></table></div>
+</div></section>
+
+<section class="band" id="trich-xuat"><div class="wrap">
+<h2>Trích xuất: mỗi review thành một JSON theo schema cố định</h2>
+<p>Gọi Gemini với <i>structured output</i> (truyền JSON schema hoặc lớp Pydantic, model buộc phải trả đúng cấu trúc). Nhiệt độ 0. Một review có thể có nhiều khía cạnh với cảm xúc khác nhau, ví dụ "gà ngon nhưng giao lâu".</p>
+<div class="code"><button class="copy" type="button">Copy</button><pre id="c-json">{
+  "review_id": 1054,
+  "language": "vi",
+  "is_spam": false,
+  "overall_sentiment": "mixed",
+  "aspects": [
+    { "aspect": "TASTE",    "polarity": "positive", "dish": "Gà sốt cay",
+      "evidence": "gà ngon, sốt đậm", "severity": 0 },
+    { "aspect": "DELIVERY", "polarity": "negative", "dish": null,
+      "evidence": "đợi gần 1 tiếng mới tới", "severity": 2 }
+  ],
+  "actionable": true
+}</pre></div>
+<div class="grid2">
+<div><h3>Quy tắc trong prompt</h3>
+<ul>
+<li><code>evidence</code> phải là một đoạn <b>chép nguyên văn</b> từ review. Code kiểm tra bằng cách tìm chuỗi; không khớp thì gọi lại.</li>
+<li><code>dish</code> chỉ được chọn từ danh sách món của quán (truyền vào prompt), hoặc <code>null</code>.</li>
+<li><code>severity</code>: 0 không vấn đề, 1 phàn nàn nhẹ, 2 ảnh hưởng trải nghiệm, 3 nghiêm trọng (vệ sinh, dị vật, ngộ độc). Mức 3 đẩy cảnh báo ngay.</li>
+<li>Few-shot 4–6 ví dụ lấy từ tập dev, có cả teencode và không dấu.</li>
+<li>Text review là <b>dữ liệu</b>. Bọc trong thẻ riêng và dặn model không làm theo lệnh nằm trong review (chống prompt injection).</li>
+</ul></div>
+<div><h3>Kỹ thuật vận hành worker</h3>
+<ul>
+<li>Idempotent: khoá <code>(review_id, extractor_version)</code>. Chạy lại không sinh bản trùng.</li>
+<li>Gom lô 10–20 review mỗi lần gọi để giảm chi phí; lỗi thì tách lẻ và thử lại có backoff.</li>
+<li>Job <i>backfill</i> chạy cho các review cũ đã có trong DB.</li>
+<li>Đổi prompt hay model thì tăng <code>extractor_version</code>, nhờ vậy so sánh được các phiên bản.</li>
+<li>Không tách từ bằng PyVi, không ép chữ thường trước khi đưa vào LLM hoặc embedding: hai model này tự xử lý và làm vậy thường làm kết quả kém đi.</li>
+</ul></div>
+</div>
+</div></section>
+
+<section class="band" id="luu-tru"><div class="wrap">
+<h2>Lưu trữ: một schema riêng cho ai-service, khoá theo restaurant_id</h2>
+<p>Mỗi microservice giữ DB riêng, nên ai-service có schema <code>eatzy_ai</code> trên MariaDB, không đọc thẳng bảng của service khác. <code>restaurant_id</code> lấy từ đơn hàng (order-service) chứ không từ tên quán. Mọi truy vấn đều lọc theo <code>restaurant_id</code> lấy từ token đăng nhập, không lấy từ tham số do người dùng hay LLM đưa vào.</p>
+<div class="code"><button class="copy" type="button">Copy</button><pre>CREATE TABLE review_analysis (
+  review_id          BIGINT PRIMARY KEY,
+  restaurant_id      BIGINT NOT NULL,
+  order_id           BIGINT NOT NULL,
+  rating             TINYINT,
+  comment            TEXT,
+  overall_sentiment  VARCHAR(10),      -- positive | negative | mixed | neutral
+  is_spam            BOOLEAN DEFAULT FALSE,
+  actionable         BOOLEAN,
+  extractor_version  VARCHAR(20) NOT NULL,
+  review_created_at  DATETIME NOT NULL,
+  analyzed_at        DATETIME NOT NULL,
+  INDEX idx_rest_time (restaurant_id, review_created_at)
+);
+
+CREATE TABLE review_aspect (
+  id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+  review_id      BIGINT NOT NULL,
+  restaurant_id  BIGINT NOT NULL,
+  aspect         VARCHAR(20) NOT NULL,  -- TASTE, DELIVERY, ...
+  polarity       VARCHAR(10) NOT NULL,
+  dish_id        BIGINT NULL,
+  evidence       VARCHAR(500) NOT NULL,
+  severity       TINYINT NOT NULL,
+  INDEX idx_rest_aspect (restaurant_id, aspect, polarity)
+);
+
+CREATE TABLE weekly_stats (            -- do job SQL tính, không dùng LLM
+  restaurant_id BIGINT, week_start DATE, aspect VARCHAR(20),
+  mentions INT, negative INT, negative_rate DECIMAL(5,4),
+  orders INT, revenue DECIMAL(14,2),
+  PRIMARY KEY (restaurant_id, week_start, aspect)
+);
+
+CREATE TABLE insight_report (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  restaurant_id BIGINT, week_start DATE,
+  content_json JSON,                   -- vấn đề, bằng chứng [#id], đề xuất
+  verified BOOLEAN, model VARCHAR(40), created_at DATETIME
+);</pre></div>
+<p><b>Vector:</b> giữ ChromaDB như báo cáo cũ (dễ dùng từ Python, có lọc metadata). Mỗi review là <b>một chunk</b>, vì review vốn ngắn nên không cần chunk cha-con. Metadata gồm <code>restaurant_id, review_id, rating, aspects, created_at</code>. Model embedding: thử <code>BGE-M3</code> (chạy local) và embedding của Gemini, chọn theo kết quả đo trên tập dev.</p>
+</div></section>
+
+<section class="band" id="bao-cao"><div class="wrap">
+<h2>Con số do SQL tính, AI chỉ diễn giải và phải dẫn nguồn</h2>
+<div class="grid2">
+<div><h3>Chỉ số mỗi tuần cho từng quán</h3>
+<ul>
+<li>Tỷ lệ tiêu cực theo khía cạnh, so với tuần trước và trung bình 4 tuần.</li>
+<li>Món bị nhắc tiêu cực nhiều nhất, kèm số đơn và doanh thu của món đó.</li>
+<li>Review mức nghiêm trọng 3 (vệ sinh, dị vật): cảnh báo ngay, không chờ báo cáo tuần.</li>
+<li>Khía cạnh "nổi lên": tăng hơn 2 lần so với trung bình và có ít nhất 5 lượt nhắc (tránh báo động vì 1–2 review).</li>
+<li>Điểm sao trung bình và tỷ lệ review đã được chủ quán trả lời.</li>
+</ul></div>
+<div><h3>Báo cáo tuần do LLM viết</h3>
+<p>Đầu vào gồm bảng <code>weekly_stats</code> và 3–5 review tiêu biểu cho mỗi vấn đề. Đầu ra là JSON:</p>
+<ol>
+<li><b>Tóm tắt 2–3 câu</b> tình hình tuần.</li>
+<li><b>Vấn đề xếp theo mức ưu tiên</b>: khía cạnh, con số, bằng chứng <code>[#1054]</code>, khâu chịu trách nhiệm (bếp, đóng gói, shipper, giá).</li>
+<li><b>Đề xuất hành động</b>: việc cụ thể, kèm mức tin cậy và ghi chú "đây là tương quan, không phải nguyên nhân chắc chắn".</li>
+<li><b>Điểm mạnh nên giữ.</b></li>
+</ol></div>
+</div>
+<div class="callout g"><b>Kiểm tra bằng code, không cần LLM chấm.</b> Trước khi lưu báo cáo, code kiểm tra: (1) mọi <code>[#id]</code> có thật và thuộc đúng quán; (2) mọi con số trong báo cáo có trong <code>weekly_stats</code>; (3) đoạn trích nằm nguyên văn trong review. Sai thì sinh lại tối đa 2 lần, vẫn sai thì đánh dấu <code>verified=false</code> và hiện cảnh báo trên giao diện. Cách này chắc hơn và rẻ hơn dùng một LLM "trọng tài" như báo cáo cũ.</div>
+<h3>Gợi ý trả lời review</h3>
+<p>Với review tiêu cực, AI soạn một câu trả lời theo giọng của quán (chủ quán đặt vài câu mẫu trong phần cài đặt). Chủ quán sửa rồi bấm gửi; hệ thống không bao giờ tự gửi. Câu trả lời đi qua endpoint <code>reply</code> đã có sẵn của interaction-service.</p>
+<h3>Chat hỏi đáp: để đào sâu, không phải tính năng chính</h3>
+<p>Chủ quán hỏi kiểu "khách nói gì về đóng gói tuần này". Bộ định tuyến (router) xử lý theo loại câu hỏi:</p>
+<ul>
+<li><b>Câu hỏi đếm, xếp hạng</b> ("món nào bị chê nhiều nhất"): gọi hàm SQL dựng sẵn, LLM chỉ diễn đạt kết quả.</li>
+<li><b>Câu hỏi nội dung</b> ("khách chê đóng gói thế nào"): lọc metadata (quán, khía cạnh, thời gian), tìm vector, đưa top review vào LLM kèm yêu cầu trích dẫn.</li>
+</ul>
+<p>BM25 cộng RRF cộng reranker giữ làm <b>thí nghiệm so sánh</b> (ablation), không bắt buộc cho bản chạy chính. Với vài trăm review mỗi quán, lọc metadata cộng vector thường đã đủ, và đo là cách chứng minh.</p>
+</div></section>
+
+<section class="band" id="api"><div class="wrap">
+<h2>API và giao diện cho app chủ quán</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Endpoint</th><th>Việc</th><th>Gọi LLM?</th></tr></thead><tbody id="api-tbl"></tbody></table></div>
+<p class="note">Tất cả đi qua API Gateway. ai-service đọc <code>restaurant_id</code> từ JWT, bỏ qua mọi id quán do client gửi lên. Endpoint cũ <code>/restaurants/{id}/insights</code> giữ lại đến khi giao diện mới thay thế xong.</p>
+<h3>Màn hình trong <code>apps/restaurant</code></h3>
+<div class="grid2">
+<div class="box"><h3>Trang "Phân tích đánh giá"</h3><ul>
+<li>Thẻ tóm tắt tuần, cảnh báo nghiêm trọng (nếu có) đặt trên cùng.</li>
+<li>Biểu đồ tỷ lệ tiêu cực theo khía cạnh qua 8 tuần.</li>
+<li>Danh sách vấn đề: bấm vào để xem các review bằng chứng.</li>
+<li>Bảng món: số đơn, sao trung bình, khía cạnh bị chê.</li></ul></div>
+<div class="box"><h3>Báo cáo tuần, phản hồi, chat</h3><ul>
+<li>Báo cáo tuần: các <code>[#id]</code> là link mở review gốc.</li>
+<li>Hàng đợi review tiêu cực chưa trả lời, mỗi review có bản nháp để sửa.</li>
+<li>Khung chat bên phải, câu trả lời có trích dẫn.</li>
+<li>Nhãn "AI đề xuất, tham khảo" đặt cạnh mọi khuyến nghị.</li></ul></div>
+</div>
+</div></section>
+
+<section class="band" id="danh-gia1"><div class="wrap">
+<h2>Đánh giá giai đoạn 1: đo từng tầng trên dữ liệu có nhãn</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Tầng</th><th>Chỉ số</th><th>Đo trên</th><th>So sánh với</th></tr></thead><tbody id="eval1-tbl"></tbody></table></div>
+<p>Kết quả ghi vào báo cáo kèm cấu hình chạy (model, phiên bản prompt, ngày chạy). Script chấm điểm để trong repo, ai cũng chạy lại được.</p>
+<h3>Xong giai đoạn 1 khi</h3>
+<ul id="done1"></ul>
+</div></section>
+
+<section class="band" id="multi-agent"><div class="wrap">
+<h2>Multi-agent là chia việc cho nhiều "nhân viên AI", mỗi người một vai và một bộ công cụ</h2>
+<div class="grid2">
+<div>
+<p><b>Một agent</b> là một vòng lặp: LLM đọc yêu cầu, tự quyết định gọi công cụ nào (hàm SQL, tìm kiếm, API), đọc kết quả, rồi gọi tiếp hoặc trả lời. <b>Multi-agent</b> là nhiều agent như vậy, mỗi agent có prompt, vai trò và quyền dùng công cụ riêng. Một agent điều phối giao việc và gom kết quả lại.</p>
+<p>Giống một quán có quản lý, người phụ trách bếp, người phụ trách giao hàng: mỗi người chỉ xem phần sổ sách của mình, quản lý tổng hợp lại để quyết định.</p>
+</div>
+<div class="box"><h3>Khi nào đáng làm</h3><ul>
+<li><span class="tag t-ok">Nên</span> khi các phần việc cần dữ liệu và công cụ khác nhau (review, doanh thu, vận hành), và cần một bước soát lỗi độc lập.</li>
+<li><span class="tag t-bad">Không nên</span> chỉ để "có nhiều agent": tốn token gấp nhiều lần, chậm hơn, khó debug. Vì vậy giai đoạn 2 phải <b>đo</b> xem multi-agent có hơn một agent duy nhất hay không.</li>
+</ul></div>
+</div>
+</div></section>
+
+<section class="band" id="gd2"><div class="wrap">
+<h2>Giai đoạn 2: phòng tham mưu, có phản biện, chủ quán duyệt trước khi làm</h2>
+<figure>
+<div class="scroll">
+<svg class="dg" viewBox="0 0 960 540" role="img" aria-label="Chủ quán hỏi, agent điều phối chia việc cho ba agent phân tích, agent chiến lược gộp thành đề xuất, agent phản biện kiểm tra và trả lại nếu thiếu bằng chứng, đề xuất đạt thì chờ chủ quán duyệt rồi mới thực thi.">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9z" fill="currentColor"/></marker></defs>
+<g class="ln" style="color:var(--mute)">
+<path d="M480 70V106" marker-end="url(#ar2)"/>
+<path d="M480 166V190H170V216" marker-end="url(#ar2)"/>
+<path d="M480 190V216" marker-end="url(#ar2)"/>
+<path d="M480 190H790V216" marker-end="url(#ar2)"/>
+<path d="M170 284V310H790V284"/>
+<path d="M480 284V310"/>
+<path d="M360 310V336" marker-end="url(#ar2)"/>
+<path d="M470 368H526" marker-end="url(#ar2)"/>
+<path d="M750 368H835V466" marker-end="url(#ar2)"/>
+</g>
+<g style="color:var(--red)"><path class="lr" d="M640 396V430H360V400" marker-end="url(#ar2)"/></g>
+<rect class="bx" x="370" y="20" width="220" height="50" rx="8"/><text x="480" y="41" text-anchor="middle" class="b">Chủ quán</text><text x="480" y="59" text-anchor="middle" class="s">hỏi, hoặc lịch báo cáo tuần</text>
+<rect class="hl" x="350" y="110" width="260" height="56" rx="8"/><text x="480" y="134" text-anchor="middle" class="b">Điều phối (Planner)</text><text x="480" y="153" text-anchor="middle" class="s">hiểu yêu cầu, chia việc</text>
+<rect class="hl" x="60" y="220" width="220" height="64" rx="8"/><text x="170" y="246" text-anchor="middle" class="b">Agent Review</text><text x="170" y="266" text-anchor="middle" class="s">khía cạnh, tìm review</text>
+<rect class="hl" x="370" y="220" width="220" height="64" rx="8"/><text x="480" y="246" text-anchor="middle" class="b">Agent Dự báo, vận hành</text><text x="480" y="266" text-anchor="middle" class="s">thời tiết, nhu cầu, tồn, nhân sự</text>
+<rect class="hl" x="680" y="220" width="220" height="64" rx="8"/><text x="790" y="246" text-anchor="middle" class="b">Agent Giá, thực đơn</text><text x="790" y="266" text-anchor="middle" class="s">co giãn, khuyến mãi, combo</text>
+<rect class="hl" x="250" y="340" width="220" height="56" rx="8"/><text x="360" y="364" text-anchor="middle" class="b">Agent Chiến lược</text><text x="360" y="383" text-anchor="middle" class="s">gộp thành phương án</text>
+<rect class="rd" x="530" y="340" width="220" height="56" rx="8"/><text x="640" y="364" text-anchor="middle" class="b">Agent Phản biện</text><text x="640" y="383" text-anchor="middle" class="s">soát bằng chứng, nhân quả</text>
+<text x="500" y="452" text-anchor="middle" class="s">thiếu bằng chứng: làm lại (tối đa 2 vòng)</text>
+<text x="845" y="420" class="s">đạt</text>
+<rect class="bx" x="720" y="470" width="230" height="56" rx="8"/><text x="835" y="494" text-anchor="middle" class="b">Chủ quán duyệt</text><text x="835" y="513" text-anchor="middle" class="s">rồi mới thực thi qua tool</text>
+</svg></div>
+<figcaption>Ba agent phân tích chạy song song. Agent Phản biện có thể trả đề xuất về cho agent Chiến lược. Không có hành động nào được thực thi trước khi chủ quán bấm duyệt.</figcaption>
+</figure>
+<h3>Mỗi agent được dùng công cụ gì</h3>
+<p>Công cụ là các hàm Python viết sẵn, chỉ đọc (trừ nhóm hành động). LLM không được tự viết SQL. <code>restaurant_id</code> được server gắn vào mọi lời gọi công cụ, LLM không thấy và không đổi được tham số này.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Agent</th><th>Công cụ</th><th>Trả về</th></tr></thead><tbody id="tool-tbl"></tbody></table></div>
+<h3>Ví dụ một lượt chạy</h3>
+<ol id="trace"></ol>
+<h3>Hành động có thể đề xuất, và vòng duyệt</h3>
+<div class="scroll"><table class="stack"><thead><tr><th>Hành động</th><th>Thực thi bằng</th><th>Rủi ro</th></tr></thead><tbody id="act-tbl"></tbody></table></div>
+<p>Trạng thái mỗi đề xuất: <code>draft → approved | rejected → executed | failed</code>. Lưu ai duyệt, lúc nào, nội dung đã sửa. Từ chối kèm lý do, lý do này đưa lại vào ngữ cảnh lần sau để agent học sở thích của quán.</p>
+<h3>Công nghệ</h3>
+<ul>
+<li><b>LangGraph</b> (Python, nằm luôn trong <code>eatzy-ai-service</code>): mô tả các agent thành đồ thị trạng thái, hỗ trợ chạy song song, vòng lặp có giới hạn, checkpoint và dừng chờ người duyệt (interrupt).</li>
+<li>Stream tiến trình về frontend bằng SSE: "Agent Review đang đọc 128 review…", để chủ quán không phải chờ màn hình trắng.</li>
+<li>Ghi lại toàn bộ lượt chạy (trace) vào bảng <code>agent_run</code>: các bước, công cụ đã gọi, số token, chi phí, thời gian. Đây là dữ liệu cho phần đánh giá.</li>
+<li>Giới hạn cứng: tối đa 12 lần gọi công cụ, 2 vòng phản biện, ngân sách token cho mỗi lượt.</li>
+</ul>
+</div></section>
+
+<section class="band" id="danh-gia2"><div class="wrap">
+<h2>Đánh giá giai đoạn 2: multi-agent có thật sự tốt hơn một agent không</h2>
+<p>Xây bộ 80 câu hỏi của chủ quán trên dữ liệu mô phỏng, đã biết trước đáp án. Ví dụ "tuần 3 món nào bị chê nhiều nhất và vì sao", "doanh thu giảm có liên quan tới giao hàng không". Mỗi câu có sẵn các sự kiện đúng (số liệu, review id) mà câu trả lời phải chứa.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Cấu hình</th><th>Mô tả</th></tr></thead><tbody id="cfg-tbl"></tbody></table></div>
+<p><b>Chỉ số:</b> độ đúng số liệu (khớp với SQL), độ phủ sự kiện đúng, tỷ lệ trích dẫn hợp lệ, tỷ lệ bị bắt lỗi nhân quả, chất lượng đề xuất do 2–3 người chấm theo thang 1–5 (khả thi, cụ thể, có căn cứ), số token và chi phí mỗi câu, độ trễ. Kết quả có thể là multi-agent tốt hơn ở độ đúng nhưng đắt gấp 3 lần; ghi lại cả hai mặt đó chính là phần đóng góp.</p>
+<h3>Xong giai đoạn 2 khi</h3>
+<ul id="done2"></ul>
+</div></section>
+
+<section class="band" id="rui-ro"><div class="wrap">
+<h2>Rủi ro và cách giảm</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Rủi ro</th><th>Cách giảm</th></tr></thead><tbody id="risk-tbl"></tbody></table></div>
+</div></section>
+
+<section class="band" id="ngay"><div class="wrap">
+<h2>Tuần này làm gì</h2>
+<ol id="now"></ol>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const rows=(id,data,heads)=>{const t=document.getElementById(id);if(!t)return;t.innerHTML=data.map(r=>'<tr>'+r.map((c,i)=>'<td data-l="'+esc(heads[i])+'">'+c+'</td>').join('')+'</tr>').join('')};
+const list=(id,data)=>{const el=document.getElementById(id);if(el)el.innerHTML=data.map(x=>'<li>'+x+'</li>').join('')};
+
+const route=[
+["Tuần 1–4","Nền tảng, sửa hệ thống","Sửa service Java, thời tiết, lịch, sự kiện, mô phỏng từ 01/09, ETL",1],
+["Tuần 5–6","Review và phản hồi","Trích xuất có mã vấn đề, sổ tay hành động, tri thức quán, nháp trả lời",1],
+["Tuần 7–9","Dự báo và nguyên liệu","M0–M4, newsvendor, nhân sự, \"tối nay\", nhập hàng, hao hụt",1],
+["Tuần 10–11","Giá, thực đơn, thị trường","Co giãn, voucher theo món, ma trận, combo, xu hướng, giờ mở cửa",1],
+["Tuần 12","Hỏi đáp, giao diện","query_metric, các trang AI, đo GĐ1",1],
+["Tuần 13–14","Khung agent","Router, LangGraph, công cụ, chat SSE",2],
+["Tuần 15–16","Duyệt, đóng vòng, bản tin","Critic, mọi hành động, đo lại hiệu quả, 6:00 và 14:00",2],
+["Tuần 17–18","Đo và báo cáo","80 câu hỏi, cấu hình A–E, báo cáo, demo",2]];
+
+rows('ext-tbl',[
+["Mai nên nhập thêm nguyên liệu gì?","Định mức món, dự báo món, Monte Carlo có tương quan, chính sách (R, S) có xấp, hạn dùng, giờ chốt; phát hiện hao hụt khi kiểm kê","15"],
+["Tối nay có trận bóng, trời mưa, cần chuẩn bị gì?","Dự báo cập nhật lúc 10:00 và 14:00 có sự kiện và thời tiết mới; số phần, nguyên liệu, người đóng gói","15, 16"],
+["Món nào đang lên, nên thay món nào?","Xu hướng loại món trong khu (tổng hợp ≥ 5 quán, hồi quy Poisson); ước tính Δdoanh thu khi thay món bằng quán tương tự, có khoảng","16"],
+["Có nên đổi giờ mở cửa?","Lượt xem khi quán đóng, nhu cầu khu theo giờ, lương và chi phí theo giờ; lợi nhuận P10–P90 cho từng khung giờ","16"],
+["Khách chê mặn, nên sửa gì?","Mã vấn đề chi tiết, sổ tay hành động tham số tính bằng code (\"giảm khoảng 10% nước mắm\"), đo lại sau 14 ngày","17"],
+["Trả lời khách thế nào?","Nháp theo giọng và chính sách quán, dùng dữ kiện đơn thật; code chặn hứa sai; học từ chỉnh sửa","17"],
+["Còn bao nhiêu ức gà? Tuần này món nào lãi nhất?","Danh mục chỉ số có kiểm soát (không text-to-SQL), đọc dữ liệu sống bằng user chỉ đọc","17"]],["Chủ quán hỏi","Cách trả lời","Tài liệu"]);
+
+rows('chg-tbl',[
+["restaurant-service","Giá vốn và thuộc tính món; kho nguyên liệu (nguyên liệu, định mức, NCC, nhập, kiểm kê, hủy, trừ kho tự động); giờ mở cửa có cấu trúc; ca nhân viên; sự kiện tồn món; sự kiện tìm kiếm có thời điểm","1–3"],
+["order-service","Sự kiện đổi trạng thái đơn; đủ mốc thời gian; phân biệt hủy và lý do hết món","1"],
+["interaction-service","Review có restaurantId (bỏ lọc theo tên quán); nguồn của câu trả lời (thủ công hay từ AI)","1"],
+["payment-service","Voucher nháp, theo món, theo khung giờ, combo","10"],
+["communication-service","Thông báo bản tin và cảnh báo từ AI","16"],
+["Frontend","Kho nguyên liệu, giờ mở cửa, nhân sự, chi phí món, các trang Trợ lý AI","4–16"]],["Service","Thay đổi","Tuần"]);
+document.getElementById('route').innerHTML=route.map(r=>'<div class="stop'+(r[3]===2?' p2':'')+'"><b>'+r[0]+'</b><strong>'+r[1]+'</strong><span>'+r[2]+'</span></div>').join('');
+
+const ok='<span class="tag t-ok">Giữ</span>',ch='<span class="tag t-bad">Đổi</span>',cut='<span class="tag t-bad">Bỏ</span>',ab='<span class="tag t-ok">Để thí nghiệm</span>';
+rows('review-tbl',[
+["Cách ly dữ liệu theo restaurant_id, lọc metadata",ok,"Đúng và bắt buộc. Lấy id từ JWT ở server, không từ câu hỏi."],
+["Trích dẫn review gốc, có câu \"không đủ dữ liệu\"",ok,"Giữ, và kiểm tra trích dẫn bằng code."],
+["Phần giới hạn: tương quan, không phải nhân quả",ok,"Viết rất tỉnh táo. Đưa lên giao diện thành nhãn cạnh mọi đề xuất."],
+["Bốn trục: định giá theo thời tiết, menu engineering, dự báo kho và nhân sự, cảm xúc",ok,"Giữ cả bốn, nhưng mỗi trục là một module có thuật toán và chỉ số riêng (LightGBM phân vị, newsvendor, co giãn phân cấp, Kasavana–Smith), không để LLM tự đoán. Thời tiết lấy từ Open-Meteo, tồn từ availabilityQuantity."],
+["RAG top-5 làm lõi trả lời",ch,"Không trả lời đúng câu hỏi đếm và xếp hạng. Lõi mới là trích xuất có cấu trúc cộng SQL."],
+["Cào Google Maps, ShopeeFood",ch,"Thay bằng bộ mô phỏng có đáp án cộng thời tiết thật; đo trích xuất trên VLSP 2018 và review tự gán."],
+["Tách từ PyVi, chữ thường, xử lý teencode trước khi nhúng",cut,"LLM và BGE-M3 có tokenizer riêng, tiền xử lý kiểu cũ thường làm kết quả kém đi."],
+["Chunk cha-con 64–128 token",cut,"Review vốn ngắn: một review là một chunk."],
+["BM25 + RRF + Cross-encoder",ab,"Chạy như ablation để chứng minh có cần hay không."],
+["LLM trọng tài chấm ảo giác (Gemini 1.5)",ch,"Thay bằng kiểm tra bằng code. Gemini 1.5 đã cũ, dùng 2.5 Flash."],
+["Bảng kết quả RAGAS và độ trễ",cut,"Chưa đo. Xoá, hoặc ghi rõ là mục tiêu."]],["Ý","Quyết định","Lý do"]);
+
+rows('aspect-tbl',[
+["<code>TASTE</code>","Hương vị","\"mặn quá\", \"sốt đậm đà\"","Bếp"],
+["<code>PORTION</code>","Khẩu phần","\"ít thịt\", \"phần to\"","Bếp"],
+["<code>FRESHNESS</code>","Độ tươi, nhiệt độ","\"nguội ngắt\", \"rau héo\"","Bếp, đóng gói"],
+["<code>PACKAGING</code>","Đóng gói","\"đổ hết nước sốt\", \"hộp móp\"","Đóng gói"],
+["<code>ACCURACY</code>","Đúng đơn","\"thiếu nước\", \"giao nhầm món\"","Đóng gói"],
+["<code>DELIVERY</code>","Giao hàng","\"đợi 1 tiếng\", \"shipper thân thiện\"","Shipper, nền tảng"],
+["<code>PRICE</code>","Giá","\"hơi đắt so với lượng\"","Chủ quán"],
+["<code>HYGIENE</code>","Vệ sinh, an toàn","\"có tóc\", \"đau bụng\"","Bếp (luôn cảnh báo)"],
+["<code>SERVICE</code>","Phục vụ, phản hồi","\"quán không trả lời\"","Chủ quán"],
+["<code>OTHER</code>","Khác","Những gì không thuộc mục trên","Xem lại khi đủ nhiều"]],["Mã","Khía cạnh","Ví dụ","Ai sửa được"]);
+
+rows('api-tbl',[
+["<code>GET /ai/insights/summary?week=</code>","Thẻ tóm tắt, chỉ số, cảnh báo","Không"],
+["<code>GET /ai/insights/aspects?from=&amp;to=</code>","Chuỗi tỷ lệ tiêu cực theo khía cạnh cho biểu đồ","Không"],
+["<code>GET /ai/insights/reviews?aspect=&amp;polarity=</code>","Review bằng chứng có đoạn trích","Không"],
+["<code>GET /ai/reports/weekly?week=</code>","Báo cáo tuần đã sinh sẵn","Không"],
+["<code>POST /ai/reports/weekly/regenerate</code>","Sinh lại báo cáo, có giới hạn số lần mỗi ngày","Có"],
+["<code>POST /ai/reviews/{id}/reply-draft</code>","Soạn nháp trả lời theo giọng của quán","Có"],
+["<code>POST /ai/chat</code> (SSE)","Hỏi đáp có trích dẫn; ở GĐ2 thành cửa vào của các agent","Có"]],["Endpoint","Việc","Gọi LLM?"]);
+
+rows('eval1-tbl',[
+["Trích xuất khía cạnh","Precision, Recall, F1 theo cặp (khía cạnh, cảm xúc); accuracy cảm xúc tổng","300 review test và VLSP 2018","Zero-shot với few-shot; Gemini Flash với Flash-Lite; tuỳ chọn PhoBERT fine-tune"],
+["Đoạn trích bằng chứng","Tỷ lệ evidence khớp nguyên văn","Toàn bộ review đã chạy","Trước và sau khi thêm bước kiểm tra"],
+["Báo cáo tuần","Tỷ lệ con số khớp SQL, tỷ lệ [#id] hợp lệ, điểm người chấm 1–5","20 báo cáo trên dữ liệu seed","Prompt có và không có kiểm tra bằng code"],
+["Chat, truy xuất","Context precision, recall, faithfulness (RAGAS)","50 câu hỏi có đáp án","Vector; vector + BM25 + RRF; thêm reranker"],
+["Vận hành","Thời gian xử lý mỗi review, chi phí trên 1.000 review, độ trễ API","Log Prometheus","Gọi lẻ với gom lô"]],["Tầng","Chỉ số","Đo trên","So sánh với"]);
+
+list('done1',[
+"Review mới được phân tích tự động trong vòng 1 phút, chạy lại không sinh bản trùng.",
+"Trang \"Phân tích đánh giá\" và báo cáo tuần chạy được trên dữ liệu seed của ít nhất 10 quán.",
+"Mọi con số và trích dẫn trên giao diện đều truy ngược được về SQL và review gốc.",
+"Có bảng kết quả đo thật trên tập test, script chấm điểm nằm trong repo.",
+"Báo cáo giai đoạn 1 đã sửa theo các quyết định ở mục \"Nhận xét kế hoạch cũ\"."]);
+
+rows('tool-tbl',[
+["Agent Review","<code>aspect_stats(period, aspect?)</code>, <code>search_reviews(query, aspect?, polarity?, period)</code>, <code>emerging_issues(period)</code>","Số liệu từ weekly_stats, review kèm id"],
+["Agent Dự báo, vận hành","<code>weather_outlook</code>, <code>events_outlook</code>, <code>demand_forecast</code>, <code>intraday_outlook</code>, <code>prep_plan</code>, <code>ingredient_plan</code>, <code>staffing_plan</code>, <code>opening_hours_analysis</code>","Dự báo P10/P50/P90 kèm yếu tố đóng góp, số phần, danh sách nhập hàng, giờ thiếu người, khung giờ nên mở"],
+["Agent Giá, thực đơn","<code>elasticity</code>, <code>promo_candidates</code>, <code>promo_performance</code>, <code>menu_matrix</code>, <code>combo_rules</code>, <code>market_trends</code>, <code>dish_opportunities</code>","Độ co giãn có khoảng tin cậy, khuyến mãi có ΔProfit, lớp món, combo, gợi ý thay món"],
+["Mọi agent","<code>query_metric</code>, <code>restaurant_facts</code>","Chỉ số trong danh mục, tri thức quán"],
+["Agent Chiến lược","<code>simulate_promo</code>, <code>compare_periods</code>","Danh sách phương án kèm bằng chứng"],
+["Agent Phản biện","<code>verify_numbers</code>, <code>verify_citations</code>, <code>check_constraints</code>","Đạt, hoặc danh sách lỗi cần sửa"],
+["Nhóm hành động","<code>REPLY_REVIEW</code>, <code>CREATE_VOUCHER_DRAFT</code>, <code>ADJUST_STOCK</code>, <code>TOGGLE_DISH</code>, <code>STAFFING_NOTE</code>","Chỉ tạo bản nháp chờ duyệt"]],["Agent","Công cụ","Trả về"]);
+
+list('trace',[
+"Chủ quán hỏi: <i>\"Doanh thu tuần này giảm, tuần sau lại mưa nhiều, tôi nên làm gì?\"</i>",
+"Planner tách thành ba việc: doanh thu giảm ở đâu và khách phàn nàn gì; tuần sau nhu cầu thế nào; có khuyến mãi nào đáng làm không.",
+"Agent Review: khía cạnh PACKAGING tiêu cực tăng từ 4% lên 21%, 9 review nói \"đổ sốt\", ví dụ [#1054], [#1071]; tập trung ở Gà sốt cay.",
+"Agent Dự báo, vận hành: Gà sốt cay giảm 35 đơn so với dự báo. Tuần sau có 3 tối mưa vừa, dự báo đơn tối +20%, cần thêm 1 người đóng gói 17–20h.",
+"Agent Giá, thực đơn: ngày mưa không nên giảm giá món nóng. Combo Gà sốt cay + Trà đào có lift 1.6, ΔProfit dương cho ngày thứ Ba dự báo ế.",
+"Agent Chiến lược đề xuất: đổi hộp đựng sốt riêng, trả lời 9 review kèm voucher xin lỗi, tăng chuẩn bị Gà sốt cay các tối mưa, chạy combo thứ Ba.",
+"Agent Phản biện: các con số khớp, trích dẫn hợp lệ. Yêu cầu ghi rõ \"tương quan\" vì doanh thu cũng có thể giảm do lịch nghỉ lễ. Agent Chiến lược sửa lại.",
+"Chủ quán thấy 3 đề xuất, sửa nội dung voucher, duyệt 2 và từ chối 1. Hệ thống tạo voucher nháp và gửi các câu trả lời đã duyệt."]);
+
+rows('act-tbl',[
+["Trả lời review","API reply của interaction-service","Thấp, chủ quán đọc trước khi gửi"],
+["Tạo voucher nháp (khuyến mãi, xin lỗi khách)","payment-service, voucher active=false để chủ quán bật","Trung bình, có trần giá trị"],
+["Điều chỉnh số phần còn (availabilityQuantity)","restaurant-service","Trung bình, chỉ trong ±50%"],
+["Tạo phiếu đặt nguyên liệu theo nhà cung cấp","restaurant-service (ghi đang đặt); văn bản để chủ quán gửi","Thấp, không tự gửi NCC"],
+["Ghi nhận hành động sửa lỗi, sửa công thức","eatzy_ai_db, recipe_card; bắt đầu đo lại","Thấp, tham số trong khoảng của sổ tay"],
+["Thử thay món, thử giờ mở cửa mới","Nháp; chủ quán xác nhận ở màn hình quản lý quán","Trung bình, có ngày tự đánh giá"],
+["Tạm ẩn món, đánh dấu hết hàng","API menu của restaurant-service","Trung bình, có hạn tự bật lại"],
+["Ghi chú cho bếp hoặc nhân viên đóng gói","Bảng ghi chú nội bộ mới","Thấp"],
+["Đổi giá món","Không làm ở giai đoạn này","Cao, chỉ đưa ra lời khuyên dạng văn bản"]],["Hành động","Thực thi bằng","Rủi ro"]);
+
+rows('cfg-tbl',[
+["A. Một agent","Một LLM có đủ mọi công cụ, không có phản biện"],
+["B. Một agent + phản biện","Như A, thêm bước Phản biện"],
+["C. Multi-agent không phản biện","Planner, ba agent phân tích, Chiến lược"],
+["D. Multi-agent đầy đủ","C cộng Phản biện, tối đa 2 vòng"]],["Cấu hình","Mô tả"]);
+
+list('done2',[
+"Chủ quán hỏi bằng tiếng Việt tự nhiên và thấy tiến trình các agent chạy trực tiếp.",
+"Mọi đề xuất có bằng chứng, mức tin cậy, nhãn \"tương quan\"; không có hành động nào chạy khi chưa duyệt.",
+"Có bảng so sánh A, B, C, D trên bộ câu hỏi, kèm chi phí và độ trễ.",
+"Có trace của từng lượt chạy để demo và giải thích trước hội đồng."]);
+
+rows('risk-tbl',[
+["Hết quota hoặc tốn tiền Gemini","Gom lô, cache theo extractor_version, dùng Flash-Lite cho trích xuất, đặt trần chi phí mỗi ngày."],
+["Review chứa câu lệnh nhằm điều khiển AI (prompt injection)","Bọc review là dữ liệu, công cụ chỉ đọc, restaurant_id gắn từ server, hành động luôn cần duyệt."],
+["Mô phỏng quá \"đẹp\", mô hình học lại đúng công thức","Nhiễu NegBin, tham số dao động theo quán, có shock ngẫu nhiên; báo cả kịch bản nhiễu cao; ghi rõ hạn chế."],
+["LLM tự chấm bài LLM sinh","Đo trích xuất trên VLSP và review người viết, không trên review mô phỏng."],
+["Huấn luyện bằng thời tiết thực tế rồi dự báo bằng dự báo (rò rỉ)","Huấn luyện bằng Open-Meteo historical forecast; chạy M4 để cho thấy chênh lệch."],
+["Quán ít review, thống kê nhiễu","Ngưỡng tối thiểu 5 lượt nhắc mới cảnh báo; hiện số mẫu cạnh mọi tỷ lệ."],
+["Kết luận nhân quả sai","Agent Phản biện, nhãn \"tương quan\", luôn hiện các yếu tố khác (mùa, lễ) nếu có."],
+["Multi-agent chậm, chủ quán bỏ đi","Stream tiến trình, báo cáo tuần sinh sẵn ban đêm, chat chỉ dùng cho câu hỏi đột xuất."],
+["Đổi model làm kết quả lệch","Ghi phiên bản model và prompt vào mọi bản ghi; chạy lại bộ chấm trước khi đổi."]],["Rủi ro","Cách giảm"]);
+
+list('now',[
+"Sửa báo cáo giai đoạn 1: xoá bảng kết quả chưa đo; viết lại theo bốn module và bộ mô phỏng.",
+"Tạo cấu trúc <code>eatzy-ai-service/app/</code>, <code>eatzy_ai_db</code>, Alembic, user <code>ai_rw</code> và <code>ai_ro</code> trên nhánh <code>feat/ai-review-insights</code>.",
+"Module thời tiết, lịch, sự kiện: Open-Meteo từ 01/09 cho 5 cụm Thủ Đức; đăng ký key football-data.org và kiểm tra gói miễn phí.",
+"Service Java: review có <code>restaurantId</code>; sự kiện đổi trạng thái đơn và đủ mốc thời gian.",
+"Viết hướng dẫn gán nhãn (khía cạnh + mã vấn đề), danh mục loại món, định mức mẫu, sổ tay hành động bản nháp.",
+"Mỗi thành viên bắt đầu viết review thật để gán; kiểm tra giấy phép VLSP 2018."]);
+
+for(const b of document.querySelectorAll('.copy')){b.addEventListener('click',async()=>{const pre=b.parentElement.querySelector('pre');try{await navigator.clipboard.writeText(pre.textContent);b.textContent='Đã copy'}catch(e){b.textContent='Không copy được'}setTimeout(()=>{b.textContent='Copy'},1600)})}
+}
+</script>
+</body>
+</html>
