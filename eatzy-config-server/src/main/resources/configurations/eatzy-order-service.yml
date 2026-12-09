@@ -52,7 +52,7 @@ spring:
 # JWT
 app:
   jwks:
-    uri: http://eatzy-auth-service:8081/.well-known/jwks.json
+    uri: ${AUTH_JWKS_URI:http://eatzy-auth-service:8081/.well-known/jwks.json}
   services:
     auth-service-url: http://eatzy-auth-service
     restaurant-service-url: http://eatzy-restaurant-service

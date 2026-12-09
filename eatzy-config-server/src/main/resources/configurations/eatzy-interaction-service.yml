@@ -40,7 +40,7 @@ spring:
 
 app:
   jwks:
-    uri: http://eatzy-auth-service:8081/.well-known/jwks.json
+    uri: ${AUTH_JWKS_URI:http://eatzy-auth-service:8081/.well-known/jwks.json}
 
 # Security
 security:

@@ -8,6 +8,7 @@ $logs = Join-Path $root '.local\logs'; New-Item -ItemType Directory -Force $logs
 $jks = (Join-Path $root '.local\eatzy-dev.jks').Replace([string][char]92, '/')
 $env:JWT_KEYSTORE_PATH = "file:$jks"
 $env:MAPBOX_ACCESS_TOKEN = 'local-dev-placeholder'
+$env:AUTH_JWKS_URI = 'http://localhost:8081/.well-known/jwks.json'  # local: JWKS của auth-service trên máy
 $wait = @{ 'discovery-server' = 8761; 'config-server' = 8888 }
 foreach ($s in ($Services -join ',' -split ',')) {
   $jar = Get-ChildItem (Join-Path $root "eatzy-$s\build\libs") -Filter '*SNAPSHOT.jar' | Select-Object -First 1
