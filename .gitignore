@@ -46,3 +46,4 @@ bin/
 ### Environments ###
 .env
 .env.*
+.local/

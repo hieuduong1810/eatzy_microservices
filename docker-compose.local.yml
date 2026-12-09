@@ -1,0 +1,25 @@
+# Hạ tầng chạy local cho phát triển Eatzy Advisor.
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d zookeeper kafka redis mariadb
+# Các service Java chạy trên máy bằng scripts/local/start-java.ps1 (tiết kiệm RAM).
+services:
+  mariadb:
+    image: mariadb:10.11
+    container_name: eatzy-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: "123456"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--max-connections=300", "--innodb-buffer-pool-size=256M"]
+    ports:
+      - "3307:3306"
+    volumes:
+      - eatzy-mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  redis:
+    ports:
+      - "6379:6379"
+volumes:
+  eatzy-mariadb-data:
