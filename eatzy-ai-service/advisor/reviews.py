@@ -26,7 +26,7 @@ NEG = {  # mã vấn đề -> mẫu (đã bỏ dấu)
     "LATE": r"giao (tre|cham)|cho (qua )?lau|\btre\b.*(gio|phut)|doi.{0,8}phut|cham qua|tre gan",
     "COLD_FOOD": r"nguoi|lanh (tanh|ngat)",
     "SMALL": r"(phan|do an).{0,10}(it|nho)|\bit hon|it qua|nho xiu|hoi it",
-    "EXPENSIVE": r"\bmac\b|\bdat\b|gia (hoi )?cao|gia hoi mac",
+    "EXPENSIVE": r"\bmac\b|(qua|hoi|rat|kha) dat\b|dat hon|gia (hoi )?cao|gia hoi mac",
     "RUDE": r"coc loc|thai do (khong|chua) tot|khong ai nghe may|khong tot.*thai do",
     "NOT_FRESH": r"khong tuoi|mui la|rau heo|heo ru|ham heo",
     "MISSING_ITEM": r"thieu (mon|mot phan|do)|nham mon|lay nham|thieu mot",
