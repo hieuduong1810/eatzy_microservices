@@ -14,6 +14,9 @@ load_dotenv()
 
 app = FastAPI(title="Eatzy AI Service")
 
+from advisor.routes import router as advisor_router  # Eatzy Advisor (docs/ai-advisor)
+app.include_router(advisor_router)
+
 # Allow CORS for testing HTML interface
 app.add_middleware(
     CORSMiddleware,

@@ -8,6 +8,7 @@ WORKDIR /app
 COPY eatzy-ai-service/requirements.txt .
 
 # Cài đặt các thư viện cần thiết
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy toàn bộ source code vào container

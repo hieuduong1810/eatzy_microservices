@@ -7,3 +7,13 @@ py-eureka-client==0.13.3
 requests==2.32.2
 prometheus-fastapi-instrumentator==7.0.0
 google-genai>=1.0.0
+numpy==1.26.4
+pandas==2.2.2
+scikit-learn==1.5.2
+lightgbm==4.5.0
+statsmodels==0.14.2
+SQLAlchemy==2.0.32
+pymysql==1.1.1
+PyJWT[crypto]==2.9.0
+PyYAML==6.0.2
+scipy==1.13.1

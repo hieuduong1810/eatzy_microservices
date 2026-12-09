@@ -1,0 +1,110 @@
+"""Ghép các bộ phân tích thành bản tin sáng cho một quán, kèm danh sách hành động có bằng chứng (docs/ai-advisor/09, 10)."""
+import json
+from datetime import datetime
+
+import numpy as np
+
+from . import config, data, db, forecast, hours, inventory, menu, pricing, reviews
+
+
+def _n(v):
+    return f"{v:,.0f}".replace(",", ".")
+
+
+def _fmt_money(v):
+    return f"{int(round(v)):,}".replace(",", ".") + "đ"
+
+
+def build(rid: int, name: str) -> dict:
+    asof = data.today()
+    fc = forecast.predict(rid, horizon=3)
+    today_fc = fc[fc["date"] == asof] if not fc.empty else fc
+    plan = inventory.purchasing(rid, fc)
+    var = inventory.variance(rid)
+    al = reviews.alerts(rid)
+    rsum = reviews.summary(rid)
+    ideas = pricing.promo_ideas(rid, fc)
+    mm = menu.matrix(rid)
+    cb = menu.combos(rid)
+    hr = hours.analyze(rid)
+    drafts = reviews.draft_replies(rid, 5)
+    actions = []
+
+    for a in al:
+        actions.append(dict(key=f"review:{a['code']}", category="REVIEW", priority=100 + a["z"], title=f"{a['label']} đang tăng trong đánh giá",
+                            detail=f"{a['n_mentions']}/{a['n_recent']} đánh giá 14 ngày gần nhất nhắc vấn đề này ({a['recent_rate']:.0%}, trước đó {a['baseline_rate']:.0%}), bắt đầu từ {a['first_seen']}.",
+                            suggestions=a["actions"], checks=a["check"], evidence=dict(z=a["z"], first_seen=a["first_seen"])))
+    for v in var:
+        if v["flagged"]:
+            actions.append(dict(key=f"variance:{v['ingredient_id']}", category="INVENTORY", priority=95, title=f"Hao hụt bất thường: {v['name']}",
+                                detail=f"Kiểm kê 2 tuần gần nhất thấp hơn tồn lý thuyết khoảng {v['avg_rate_last2']:.0%} lượng tiêu hao (trước đó thường chỉ {v['baseline_rate']:.0%}). Kiểm tra định mức, hao hụt chế biến, nhập kho.",
+                                suggestions=["Cân lại định lượng một mẻ", "Đối chiếu phiếu nhập và hóa đơn", "Kiểm kê đột xuất cuối ca"], evidence=v["series"][-3:]))
+    for it in plan["items"]:
+        if it["urgent"] and it["suggest_order_qty"] > 0:
+            actions.append(dict(key=f"order:{it['ingredient_id']}", category="PURCHASING", priority=90, title=f"Đặt thêm {it['name']}",
+                                detail=f"Tồn {_n(it["on_hand"])} {it['unit']} đủ khoảng {it['days_left']} ngày, giao mất {it['lead_time_days']} ngày"
+                                       + (f", chốt đơn trước {it['order_cutoff']}" if it["order_cutoff"] else "") + f". Gợi ý đặt {_n(it["suggest_order_qty"])} {it['unit']} (~{_fmt_money(it['est_cost'])}).",
+                                suggestions=[f"Đặt {_n(it["suggest_order_qty"])} {it['unit']} từ {it['supplier']}"], evidence=it))
+    for i in ideas[:2]:
+        actions.append(dict(key=f"promo:{i['dish_id']}", category="PRICING", priority=60 + i["delta_profit"] / 1000, title=f"Giảm {i['discount_pct']}% {i['name']}",
+                            detail=f"Độ co giãn ước lượng {i['epsilon']} (khoảng tin cậy 90%: {i['ci'][0]} đến {i['ci'][1]}). Lợi nhuận kỳ vọng +{_fmt_money(i['delta_profit'])}/ngày, trường hợp xấu nhất vẫn +{_fmt_money(i['delta_profit_worst'])}.",
+                            suggestions=[f"Chạy khuyến mãi {i['discount_pct']}% cho {i['name']} ngày {i['date']}"], evidence=i))
+    for m in hr["missed"][:1]:
+        days = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
+        actions.append(dict(key=f"hours:{m['dow']}:{m['hour']}", category="HOURS", priority=55, title=f"Cân nhắc mở thêm khung {m['hour']}h {days[m['dow']]}",
+                            detail=f"Có khoảng {m['views_per_week']} lượt xem mỗi tuần lúc đóng cửa, ước tính ~{m['est_orders_per_week']} đơn bỏ lỡ (~{_fmt_money(m['est_profit_per_week'])} lãi gộp/tuần). Đây là ước lượng, nên thử 2 tuần.",
+                            suggestions=["Mở thêm khung này 2 tuần rồi đo lại"], evidence=m))
+    for s in mm["items"]:
+        if s["cls"] == "Plowhorse" and s["mix"] > 0.1:
+            actions.append(dict(key=f"menu:{s['dish_id']}", category="MENU", priority=40, title=f"{s['name']}: bán chạy nhưng lãi mỏng", detail=s["tip"], suggestions=[s["tip"]], evidence=s))
+            break
+    actions.sort(key=lambda a: -a["priority"])
+
+    prep = []
+    for _, r in today_fc.iterrows():
+        prep.append(dict(dish_id=int(r["dish_id"]), name=r["name"], q10=round(r["q10"], 1), q50=round(r["q50"], 1), q90=round(r["q90"], 1),
+                         recommended_qty=None if r["recommended_qty"] is None or (isinstance(r["recommended_qty"], float) and np.isnan(r["recommended_qty"])) else int(r["recommended_qty"]),
+                         baseline_qty=None if r["baseline_qty"] is None or (isinstance(r["baseline_qty"], float) and np.isnan(r["baseline_qty"])) else float(r["baseline_qty"]),
+                         exp_profit_gain=None if r["exp_profit_gain"] is None or (isinstance(r["exp_profit_gain"], float) and np.isnan(r["exp_profit_gain"])) else round(float(r["exp_profit_gain"]))))
+    weather_note = None
+    if not today_fc.empty:
+        w = today_fc.iloc[0]
+        weather_note = f"Dự báo hôm nay: tối đa {w['tmax']:.0f}°C, mưa {w['rain_mm']:.1f} mm."
+    headline = f"{len(actions)} việc cần xem" + (f", ưu tiên: {actions[0]['title']}" if actions else "")
+    out = dict(restaurant_id=rid, restaurant_name=name, as_of=str(asof), generated_at=datetime.utcnow().isoformat() + "Z", headline=headline, weather=weather_note,
+               prep=sorted(prep, key=lambda p: -p["q50"]), actions=actions, purchasing=plan["items"][:12], reviews=dict(summary=rsum, alerts=al, drafts=drafts),
+               pricing=ideas, menu=mm, combos=cb, hours=hr, variance=[v for v in var if v["flagged"]], data_notes=[
+                   "Dữ liệu là mô phỏng có thời tiết thật (Open-Meteo); văn bản đánh giá sinh bằng mẫu.",
+                   "Bộ trích xuất đánh giá là từ điển, chưa đo trên văn bản người thật.",
+                   "Dự báo nhiều ngày dùng đặc trưng trượt tại thời điểm hiện tại, không đệ quy."])
+    out["narration"] = narrate(out)
+    return out
+
+
+def narrate(b: dict) -> str:
+    facts = f"{b['headline']}. {b['weather'] or ''}"
+    if config.GEMINI_KEY:
+        try:
+            from google import genai
+            c = genai.Client(api_key=config.GEMINI_KEY)
+            prompt = ("Bạn là cố vấn vận hành quán ăn. Viết 4-6 câu tiếng Việt, giọng thân thiện, chỉ dùng số liệu trong JSON, không bịa. "
+                      "Nếu có hành động thì nêu 3 việc đầu.\n" + json.dumps(dict(headline=b["headline"], weather=b["weather"], actions=[dict(title=a["title"], detail=a["detail"]) for a in b["actions"][:5]]), ensure_ascii=False))
+            return c.models.generate_content(model=config.GEMINI_MODEL, contents=prompt).text.strip()
+        except Exception as e:  # noqa
+            facts += f" (không gọi được LLM: {type(e).__name__})"
+    lines = [facts]
+    for a in b["actions"][:3]:
+        lines.append(f"- {a['title']}: {a['detail']}")
+    return "\n".join(lines)
+
+
+def persist(b: dict):
+    db.ensure_ai_schema()
+    db.run(f"insert into {config.AI_SCHEMA}.advisor_report(restaurant_id,kind,as_of,created_at,payload) values(:r,'briefing',:d,now(),:p)", r=b["restaurant_id"], d=b["as_of"],
+           p=json.dumps(b, ensure_ascii=False, default=str))
+    for a in b["actions"]:
+        key = f"{b['as_of']}:{a['key']}"
+        exists = db.q(f"select id from {config.AI_SCHEMA}.action_audit where restaurant_id=:r and action_key=:k", r=b["restaurant_id"], k=key)
+        if exists.empty:
+            db.run(f"insert into {config.AI_SCHEMA}.action_audit(restaurant_id,action_key,category,title,payload,status,created_at) values(:r,:k,:c,:t,:p,'PROPOSED',now())",
+                   r=b["restaurant_id"], k=key, c=a["category"], t=a["title"], p=json.dumps(a, ensure_ascii=False, default=str))

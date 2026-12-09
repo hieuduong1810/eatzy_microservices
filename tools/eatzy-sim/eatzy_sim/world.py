@@ -81,6 +81,17 @@ ING = {
 SUPPLIERS = [("Chợ đầu mối Thủ Đức", 1, "16:00"), ("Cửa hàng gạo & khô Minh Phát", 2, "17:00"), ("Công ty gia vị Hương Việt", 3, "15:00"), ("Bao bì Xanh", 4, "15:00")]
 
 
+def _scale_ing():
+    """Đơn giá nhập lưu theo nghìn đồng/g (đã chia 1000) cho đơn vị g, ml; quy về VND/đơn vị cho thực tế (~700 đ/g ứng với 700 nghìn/kg thịt)."""
+    for t in ING.values():
+        for k, v in list(t.items()):
+            if v[0] in ("g", "ml"):
+                t[k] = (v[0], round(v[1] * 700, 2)) + tuple(v[2:])
+
+
+_scale_ing()
+
+
 def D(name, cat, price, cost, perish, salv, cx, pop, eps, hot, rain, cool, dtype, bom):
     return dict(name=name, cat=cat, price=price, cost=cost, perish=perish, salv=salv, cx=cx, pop=pop, eps=eps,
                 aff=(hot, rain, cool), dtype=dtype, bom=bom)

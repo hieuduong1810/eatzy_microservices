@@ -1,5 +1,5 @@
 # Hạ tầng chạy local cho phát triển Eatzy Advisor.
-#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d zookeeper kafka redis mariadb
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d zookeeper kafka redis mariadb ai-service
 # Các service Java chạy trên máy bằng scripts/local/start-java.ps1 (tiết kiệm RAM).
 services:
   mariadb:
@@ -21,5 +21,20 @@ services:
   redis:
     ports:
       - "6379:6379"
+  ai-service:
+    build:
+      context: .
+      dockerfile: eatzy-ai-service/Dockerfile
+    container_name: eatzy-ai-service
+    restart: unless-stopped
+    ports: ["8089:8089"]
+    environment:
+      ADVISOR_DB_URL: "mysql+pymysql://root:123456@host.docker.internal:3307/?charset=utf8mb4"
+      AUTH_JWKS_URI: "http://host.docker.internal:8081/.well-known/jwks.json"
+      EUREKA_SERVER_URL: "http://host.docker.internal:8761/eureka"
+      INSTANCE_HOST: "localhost"
+      ADVISOR_TODAY: "2026-12-09"   # ngày "hôm nay" cố định cho demo; bỏ dòng này để dùng ngày thật
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+
 volumes:
   eatzy-mariadb-data:
