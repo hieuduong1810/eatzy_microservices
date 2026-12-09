@@ -235,6 +235,7 @@ public class ReviewService {
         review.setOrderId(orderId);
         review.setReviewTarget(reviewTarget);
         review.setTargetName(targetNameObj);
+        review.setRestaurantId(restaurantId);
         review.setRating(req.getRating());
         review.setComment(req.getComment());
         review.setCreatedAt(Instant.now());
@@ -249,7 +250,8 @@ public class ReviewService {
 
         // 7. Publish review event to Kafka for Restaurant/Auth services to update
         // global ratings
-        kafkaProducerService.publishReviewCreatedEvent(reviewTarget, review.getTargetName(), review.getRating());
+        kafkaProducerService.publishReviewCreatedEvent(reviewTarget, review.getTargetName(), review.getRating(),
+                savedReview.getId(), orderId, restaurantId, customerId, savedReview.getComment(), savedReview.getCreatedAt());
 
         return convertToDTO(savedReview);
     }
@@ -273,6 +275,9 @@ public class ReviewService {
         }
         if (inputReview.getReply() != null) {
             currentReview.setReply(inputReview.getReply());
+            currentReview.setRepliedAt(Instant.now());
+            currentReview.setReplySource(inputReview.getReplySource() != null ? inputReview.getReplySource() : "MANUAL");
+            if (inputReview.getAiDraftId() != null) currentReview.setAiDraftId(inputReview.getAiDraftId());
         }
 
         Review updatedReview = reviewRepository.save(currentReview);

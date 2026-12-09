@@ -31,10 +31,12 @@ public class DishService {
     private final DishCategoryService dishCategoryService;
     private final MenuOptionGroupRepository menuOptionGroupRepository;
     private final MenuOptionRepository menuOptionRepository;
+    private final com.eatzy.restaurant.kafka.RestaurantEventProducer eventProducer;
 
-    public DishService(DishRepository dishRepository, RestaurantService restaurantService,
+    public DishService(com.eatzy.restaurant.kafka.RestaurantEventProducer eventProducer, DishRepository dishRepository, RestaurantService restaurantService,
             DishCategoryService dishCategoryService, MenuOptionGroupRepository menuOptionGroupRepository,
             MenuOptionRepository menuOptionRepository) {
+        this.eventProducer = eventProducer;
         this.dishRepository = dishRepository;
         this.restaurantService = restaurantService;
         this.dishCategoryService = dishCategoryService;
@@ -119,7 +121,10 @@ public class DishService {
             currentDish.setImageUrl(dish.getImageUrl());
         }
         if (dish.getAvailabilityQuantity() >= 0) {
+            int before = currentDish.getAvailabilityQuantity();
             currentDish.setAvailabilityQuantity(dish.getAvailabilityQuantity());
+            currentDish.setStockUpdatedAt(java.time.Instant.now());
+            publishStock(currentDish, before);
         }
         if (dish.getCategory() != null) {
             DishCategory category = this.dishCategoryService.getDishCategoryById(dish.getCategory().getId());
@@ -264,7 +269,10 @@ public class DishService {
             currentDish.setImageUrl(dto.getImageUrl());
         }
         if (dto.getAvailabilityQuantity() >= 0) {
+            int before = currentDish.getAvailabilityQuantity();
             currentDish.setAvailabilityQuantity(dto.getAvailabilityQuantity());
+            currentDish.setStockUpdatedAt(java.time.Instant.now());
+            publishStock(currentDish, before);
         }
 
         // Handle category if provided
@@ -372,5 +380,12 @@ public class DishService {
 
         // Refresh and return the dish
         return getDishById(currentDish.getId());
+    }
+
+    private void publishStock(Dish d, int before) {
+        if (d.getRestaurant() != null && d.getAvailabilityQuantity() != before) {
+            eventProducer.publishDishStock(d.getId(), d.getRestaurant().getId(), d.getAvailabilityQuantity(),
+                    d.getAvailabilityQuantity() - before, "OWNER_SET");
+        }
     }
 }

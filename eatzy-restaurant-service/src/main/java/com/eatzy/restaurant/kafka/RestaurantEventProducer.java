@@ -23,6 +23,7 @@ public class RestaurantEventProducer {
     public void publishSearchEvent(String action, Long userId, Long restaurantId, List<Long> typeIds) {
         if (userId == null) return;
         Map<String, Object> event = new HashMap<>();
+        event.put("ts", java.time.Instant.now().toString());
         event.put("action", action);
         event.put("userId", userId);
         event.put("restaurantId", restaurantId);
@@ -30,6 +31,18 @@ public class RestaurantEventProducer {
 
         log.info("📤 Publishing Interaction Event for Restaurant {}: {}", action, event);
         kafkaTemplate.send("search_events_topic", event);
+    }
+
+    /** Sự kiện đổi tồn món (docs/ai-advisor/14, R5). */
+    public void publishDishStock(Long dishId, Long restaurantId, int availableQty, int delta, String reason) {
+        Map<String, Object> e = new HashMap<>();
+        e.put("dishId", dishId);
+        e.put("restaurantId", restaurantId);
+        e.put("availableQty", availableQty);
+        e.put("delta", delta);
+        e.put("reason", reason);
+        e.put("ts", java.time.Instant.now().toString());
+        kafkaTemplate.send("dish_stock_events_topic", e);
     }
 
     /**

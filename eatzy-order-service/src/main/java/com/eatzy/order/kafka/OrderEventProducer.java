@@ -35,6 +35,11 @@ public class OrderEventProducer {
         kafkaTemplate.send(ORDER_EVENTS_TOPIC, "order-status-changed", event);
     }
 
+    /** Sự kiện giàu thông tin cho Advisor (docs/ai-advisor/contracts/order_status_event.json). */
+    public void publishOrderStatusEvent(java.util.Map<String, Object> event) {
+        kafkaTemplate.send("order_status_events_topic", String.valueOf(event.get("orderId")), event);
+    }
+
     public void publishOrderDelivered(OrderDeliveredEvent event) {
         log.info("📤 Publishing OrderDeliveredEvent: {}", event);
         kafkaTemplate.send(ORDER_EVENTS_TOPIC, "order-delivered", event);

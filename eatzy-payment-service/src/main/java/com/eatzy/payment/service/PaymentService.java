@@ -217,6 +217,17 @@ public class PaymentService {
             if (v.getRemainingQuantity() != null && v.getRemainingQuantity() <= 0)
                 continue;
 
+            // Khung giờ (giờ Việt Nam)
+            if (v.getStartHour() != null && v.getEndHour() != null) {
+                java.time.ZonedDateTime vn = now.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+                int h = vn.getHour();
+                boolean in = v.getStartHour() <= v.getEndHour() ? (h >= v.getStartHour() && h < v.getEndHour())
+                        : (h >= v.getStartHour() || h < v.getEndHour());
+                if (!in) continue;
+                if (v.getDaysOfWeek() != null && !v.getDaysOfWeek().isBlank()
+                        && !java.util.Arrays.asList(v.getDaysOfWeek().split(",")).contains(String.valueOf(vn.getDayOfWeek().getValue()))) continue;
+            }
+
             // Minimum order value validation
             if (v.getMinOrderValue() != null && subtotal.compareTo(v.getMinOrderValue()) < 0)
                 continue;

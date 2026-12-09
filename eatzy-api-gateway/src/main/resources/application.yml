@@ -66,6 +66,9 @@ spring:
           uri: lb://EATZY-AI-SERVICE
           predicates:
             - Path=/api/v1/ai/**
+          metadata:
+            response-timeout: -1
+            connect-timeout: 5000
 
 server:
   port: 8080

@@ -16,6 +16,7 @@ public interface ReviewRepository extends JpaRepository<Review, Long>, JpaSpecif
     List<Review> findByOrderIdAndReviewTarget(Long orderId, String reviewTarget);
 
     List<Review> findByReviewTargetAndTargetName(String reviewTarget, String targetName);
+    List<Review> findByRestaurantIdOrderByCreatedAtDesc(Long restaurantId);
 
     // Report queries
     List<Review> findByReviewTargetAndTargetNameOrderByCreatedAtDesc(String reviewTarget, String targetName);

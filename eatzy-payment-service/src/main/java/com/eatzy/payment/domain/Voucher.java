@@ -43,6 +43,13 @@ public class Voucher {
     @Column(name = "active")
     private Boolean active = true;
 
+    // Eatzy Advisor (docs/ai-advisor/14, P1): voucher theo món, khung giờ, nguồn tạo
+    private Long dishId;
+    private Integer startHour;
+    private Integer endHour;
+    private String daysOfWeek; // "1,2,3"
+    private String source; // MANUAL | AI_ADVISOR
+
     // Cross-domain mapping: store restaurant IDs 
     @ElementCollection
     @CollectionTable(name = "voucher_restaurant", joinColumns = @JoinColumn(name = "voucher_id"))

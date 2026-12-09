@@ -905,9 +905,52 @@ public class OrderService {
     }
 
     private void publishStatusChanged(Order order, String previousStatus, String message) {
+        publishStatusEvent(order, previousStatus);
         orderEventProducer.publishOrderStatusChanged(new OrderStatusChangedEvent(
                 order.getId(), previousStatus, order.getOrderStatus(),
                 order.getCustomerId(), order.getRestaurantId(), order.getDriverId(), message));
+    }
+
+    /** Ghi mốc thời gian và phát order_status_events_topic cho Eatzy Advisor (docs/ai-advisor/14, O1-O2). */
+    private void publishStatusEvent(Order order, String previousStatus) {
+        try {
+            java.time.Instant now = java.time.Instant.now();
+            String st = String.valueOf(order.getOrderStatus());
+            switch (st) {
+                case "PREPARING" -> { if (order.getAcceptedAt() == null) order.setAcceptedAt(now); }
+                case "READY" -> { if (order.getReadyAt() == null) order.setReadyAt(now); }
+                case "PICKED_UP" -> { if (order.getPickedUpAt() == null) order.setPickedUpAt(now); }
+                case "REJECTED" -> { if (order.getRejectedAt() == null) order.setRejectedAt(now); }
+                default -> { }
+            }
+            orderRepository.save(order);
+            java.util.List<java.util.Map<String, Object>> items = new java.util.ArrayList<>();
+            if (order.getOrderItems() != null) {
+                for (OrderItem it : order.getOrderItems()) {
+                    java.util.Map<String, Object> m = new java.util.HashMap<>();
+                    m.put("dishId", it.getDishId());
+                    m.put("qty", it.getQuantity());
+                    m.put("priceAtPurchase", it.getPriceAtPurchase());
+                    items.add(m);
+                }
+            }
+            java.util.Map<String, Object> ev = new java.util.HashMap<>();
+            ev.put("orderId", order.getId());
+            ev.put("restaurantId", order.getRestaurantId());
+            ev.put("customerId", order.getCustomerId());
+            ev.put("status", st);
+            ev.put("prevStatus", previousStatus);
+            ev.put("ts", now.toString());
+            ev.put("items", items);
+            ev.put("subtotal", order.getSubtotal());
+            ev.put("discountAmount", order.getDiscountAmount());
+            ev.put("voucherIds", order.getVoucherIds());
+            ev.put("cancellationReason", order.getCancellationReason());
+            ev.put("cancelledBy", order.getCancelledBy());
+            orderEventProducer.publishOrderStatusEvent(ev);
+        } catch (Exception e) {
+            org.slf4j.LoggerFactory.getLogger(OrderService.class).warn("Không phát được order_status_event: {}", e.getMessage());
+        }
     }
 
     private ResultPaginationDTO buildPaginationResult(Page<Order> page, Pageable pageable) {
