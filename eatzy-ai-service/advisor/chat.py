@@ -4,6 +4,8 @@ from datetime import timedelta
 from . import briefing, data, db, forecast, hours, inventory, menu, pricing, reviews
 from .reviews import norm
 
+DOW = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
+
 METRICS = {
     "revenue": ("Doanh thu (đơn đã giao)", """select coalesce(sum(subtotal-discount_amount),0) as v, count(*) as n from eatzy_order_db.orders
                   where restaurant_id=:r and order_status='DELIVERED' and date(date_add(created_at, interval 7 hour)) between :a and :b"""),
@@ -51,7 +53,7 @@ def answer(rid: int, name: str, message: str) -> dict:
         return dict(answer=text, intent="menu", data=dict(menu=mm, combos=cb), sources=["orders"])
     if any(k in t for k in ("gio", "mo cua", "dong cua", "ca lam")):
         h = hours.analyze(rid)
-        text = (f"Khung đóng cửa có nhu cầu bỏ lỡ nhất: thứ {h['missed'][0]['dow'] + 2 if h['missed'][0]['dow'] < 6 else 'CN'}, {h['missed'][0]['hour']}h (~{h['missed'][0]['est_orders_per_week']} đơn/tuần)." if h["missed"] else "Chưa thấy khung giờ bỏ lỡ đáng kể.")
+        text = (f"Khung đóng cửa có nhu cầu bỏ lỡ nhất: {DOW[h['missed'][0]['dow']]}, {h['missed'][0]['hour']}h (~{h['missed'][0]['est_orders_per_week']} đơn/tuần)." if h["missed"] else "Chưa thấy khung giờ bỏ lỡ đáng kể.")
         return dict(answer=text, intent="hours", data=h, sources=["browse_hourly"])
     if any(k in t for k in ("doanh thu", "bao nhieu don", "so don", "ban duoc")):
         lab, row, rng = metric("revenue", rid, days)
@@ -59,4 +61,5 @@ def answer(rid: int, name: str, message: str) -> dict:
         text = f"{rng}: doanh thu {int(row['v']):,}đ từ {int(row['n'])} đơn đã giao; tổng {int(row2['v'])} đơn, {int(row2['rejected'] or 0)} bị từ chối/hủy.".replace(",", ".")
         return dict(answer=text, intent="metrics", data=dict(revenue=row, orders=row2), sources=["orders"])
     b = briefing.build(rid, name)
-    return dict(answer=b["narration"], intent="briefing", data=dict(actions=b["actions"][:5]), sources=["briefing"])
+    text = "\n".join([b["headline"] + "."] + [f"- {a['title']}: {a['detail']}" for a in b["actions"][:3]])
+    return dict(answer=text, intent="briefing", data=dict(actions=b["actions"][:5]), sources=["briefing"])

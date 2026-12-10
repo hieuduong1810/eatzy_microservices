@@ -23,13 +23,13 @@ def matrix(rid: int, days: int = 28) -> dict:
     for did, r in g.iterrows():
         hi_pop, hi_cm = r["mix"] >= thr_pop, r["cm"] >= avg_cm
         cls = {(True, True): "Star", (True, False): "Plowhorse", (False, True): "Puzzle", (False, False): "Dog"}[(hi_pop, hi_cm)]
-        tip = {"Star": "Giữ chất lượng, đặt vị trí nổi bật", "Plowhorse": "Bán chạy nhưng lãi mỏng: giảm giá vốn hoặc tăng giá nhẹ nếu ε cho phép",
+        tip = {"Star": "Giữ chất lượng, đặt vị trí nổi bật", "Plowhorse": "Bán chạy nhưng lãi mỏng: giảm giá vốn hoặc tăng giá nhẹ nếu khách không nhạy với giá",
                "Puzzle": "Lãi cao nhưng ít người gọi: đưa lên đầu menu, ghép combo", "Dog": "Lãi thấp, ít người gọi: cân nhắc bỏ hoặc thay món"}[cls]
         out.append(dict(dish_id=int(did), name=r["name"], qty=int(r["qty"]), mix=round(float(r["mix"]), 4), contribution_margin=round(float(r["cm"])), cls=cls, tip=tip))
     return dict(thresholds=dict(popularity=round(thr_pop, 4), avg_cm=round(avg_cm)), items=sorted(out, key=lambda x: -x["qty"]))
 
 
-def combos(rid: int, days: int = 56, min_support: float = 0.01, top: int = 5) -> list[dict]:
+def combos(rid: int, days: int = 56, min_support: float = 0.01, top: int = 5, min_lift: float = 1.2) -> list[dict]:
     it = data.order_items(rid, data.today() - timedelta(days=days))
     names = data.dishes(rid).set_index("dish_id")["name"]
     baskets = it.groupby("order_id")["dish_id"].apply(lambda s: sorted(set(s)))
@@ -46,5 +46,7 @@ def combos(rid: int, days: int = 56, min_support: float = 0.01, top: int = 5) ->
         if sup < min_support:
             continue
         lift = sup / ((single[a] / n) * (single[b] / n))
+        if lift < min_lift:  # lift <= 1: hai món không đi cùng nhau hơn ngẫu nhiên, không phải gợi ý combo
+            continue
         out.append(dict(items=[names.get(a), names.get(b)], dish_ids=[int(a), int(b)], support=round(sup, 4), confidence=round(c / single[a], 3), lift=round(lift, 2)))
     return sorted(out, key=lambda x: -x["lift"])[:top]

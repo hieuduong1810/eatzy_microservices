@@ -56,7 +56,9 @@ def build(rid: int, name: str) -> dict:
                             suggestions=["Mở thêm khung này 2 tuần rồi đo lại"], evidence=m))
     for s in mm["items"]:
         if s["cls"] == "Plowhorse" and s["mix"] > 0.1:
-            actions.append(dict(key=f"menu:{s['dish_id']}", category="MENU", priority=40, title=f"{s['name']}: bán chạy nhưng lãi mỏng", detail=s["tip"], suggestions=[s["tip"]], evidence=s))
+            actions.append(dict(key=f"menu:{s['dish_id']}", category="MENU", priority=40, title=f"{s['name']}: bán chạy nhưng lãi mỏng",
+                                detail=f"Bán {_n(s['qty'])} phần trong 28 ngày, lãi gộp {_fmt_money(s['contribution_margin'])}/phần (trung bình thực đơn {_fmt_money(mm['thresholds']['avg_cm'])}).",
+                                suggestions=["Giảm giá vốn, hoặc tăng giá nhẹ nếu khách không nhạy với giá"], evidence=s))
             break
     actions.sort(key=lambda a: -a["priority"])
 
@@ -82,7 +84,7 @@ def build(rid: int, name: str) -> dict:
 
 
 def narrate(b: dict) -> str:
-    facts = f"{b['headline']}. {b['weather'] or ''}"
+    facts = f"{b['headline']}."
     if config.GEMINI_KEY:
         try:
             from google import genai
@@ -92,10 +94,7 @@ def narrate(b: dict) -> str:
             return c.models.generate_content(model=config.GEMINI_MODEL, contents=prompt).text.strip()
         except Exception as e:  # noqa
             facts += f" (không gọi được LLM: {type(e).__name__})"
-    lines = [facts]
-    for a in b["actions"][:3]:
-        lines.append(f"- {a['title']}: {a['detail']}")
-    return "\n".join(lines)
+    return facts  # chi tiết từng việc nằm trong danh sách actions, không lặp lại ở đây
 
 
 def persist(b: dict):

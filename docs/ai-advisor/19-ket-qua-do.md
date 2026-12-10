@@ -1,4 +1,4 @@
-# 19. Kết quả đo (lần chạy đầu, trên dữ liệu mô phỏng)
+# 19. Kết quả đo (trên dữ liệu mô phỏng)
 
 Lệnh: `docker exec eatzy-ai-service python -m eval.run_eval`. Mọi con số dưới đây đo trên **dữ liệu mô phỏng**, không phải dữ liệu thật.
 
@@ -10,11 +10,11 @@ Lệnh: `docker exec eatzy-ai-service python -m eval.run_eval`. Mọi con số d
 | Phát hiện sự cố qua đánh giá | S1 trễ 5 ngày, S3 6 ngày, S14 3 ngày; báo nhầm 3/150 quán-tuần (2%) | |
 | Thất thoát kho (S9) | báo đúng "Đùi gà" ở mốc 08/12; không báo nhầm quán khác | Các mốc tuần trước đó chưa phát hiện |
 | Độ co giãn giá | 8/96 món đủ tin cậy (MAE 0,33); toàn bộ 50 món ước lượng được MAE 1,68 | Phần lớn món phải trả "chưa đủ dữ liệu" |
-| Trích vấn đề từ đánh giá (5.881 câu) | micro P 0,50, R 0,91, F1 0,65 | Kéo xuống bởi `EXPENSIVE` (P 0,08). Các mã khác F1 0,83–1,00 |
+| Trích vấn đề từ đánh giá (5.881 câu) | micro P 1,00, R 0,91, F1 0,95 | Lần đo đầu F1 0,65 do quy tắc "giá đắt" nhận nhầm chữ "đặt". Từng mã F1 0,83–1,00 |
 
 Lưu ý:
 - Văn bản đánh giá do mẫu sinh ra, nên F1 là cận trên.
-- Quy tắc `EXPENSIVE` đã sửa **sau** lần đo này và **chưa đo lại**.
+- Precision 1,00 chỉ có được vì mẫu câu và từ điển cùng do nhóm viết; không suy ra độ chính xác trên văn bản người thật.
 - Hỏi đáp và nháp phản hồi chạy bằng quy tắc và mẫu câu (chưa có khóa LLM).
 
 ## Chưa làm so với kế hoạch
