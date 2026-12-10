@@ -107,3 +107,6 @@ def persist(b: dict):
         if exists.empty:
             db.run(f"insert into {config.AI_SCHEMA}.action_audit(restaurant_id,action_key,category,title,payload,status,created_at) values(:r,:k,:c,:t,:p,'PROPOSED',now())",
                    r=b["restaurant_id"], k=key, c=a["category"], t=a["title"], p=json.dumps(a, ensure_ascii=False, default=str))
+        else:  # chưa quyết định thì cập nhật theo số liệu mới; đã quyết định thì giữ nguyên làm bằng chứng
+            db.run(f"update {config.AI_SCHEMA}.action_audit set title=:t, payload=:p where id=:i and status='PROPOSED'",
+                   i=int(exists.iloc[0]["id"]), t=a["title"], p=json.dumps(a, ensure_ascii=False, default=str))

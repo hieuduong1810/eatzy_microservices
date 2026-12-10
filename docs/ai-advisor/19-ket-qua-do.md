@@ -18,4 +18,10 @@ Lưu ý:
 - Hỏi đáp và nháp phản hồi chạy bằng quy tắc và mẫu câu (chưa có khóa LLM).
 
 ## Chưa làm so với kế hoạch
-Multi-agent LangGraph và SSE, kịch bản S10, quán nền, phản thực (counterfactual), mô phỏng chạy hằng ngày và nạp qua Kafka, thông báo AI, giao diện ca làm và ngày nghỉ.
+Multi-agent LangGraph và SSE, kịch bản S10, quán nền, phản thực (counterfactual), mô phỏng chạy hằng ngày và nạp qua Kafka, thông báo AI.
+
+## Kiểm thử chức năng đã chạy (10/12/2026)
+- 10 kiểm thử tự động của AI service (trích đánh giá, combo, cách ly dữ liệu giữa quán) đều đạt.
+- Tự trừ kho đầu cuối: một đơn thử đi qua sẵn sàng → lấy hàng → đến nơi → đã giao; kho trừ đúng định mức ở cả 6 nguyên liệu. Đơn thử đã được xóa sau khi kiểm tra.
+- Trên trình duyệt: khai nguyên liệu (trang Kho và màn sửa món), ca làm, ngày nghỉ, hỏi đáp, bỏ qua đề xuất.
+- Chưa có kiểm thử tự động cho các service Java và giao diện.
