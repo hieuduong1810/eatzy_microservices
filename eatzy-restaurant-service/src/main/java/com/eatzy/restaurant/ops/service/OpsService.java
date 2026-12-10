@@ -107,6 +107,7 @@ public class OpsService {
     public List<DishIngredient> replaceBom(Long rid, Long dishId, List<DishIngredient> lines) throws IdInvalidException {
         myDish(dishId, rid);
         bom.deleteByDishId(dishId);
+        bom.flush(); // xóa xuống DB trước khi chèn lại, tránh trùng khóa (dishId, ingredientId)
         List<DishIngredient> out = new ArrayList<>();
         for (DishIngredient l : lines) {
             Ingredient ing = ingredients.findById(l.getIngredientId()).orElseThrow(() -> new IdInvalidException("Nguyên liệu không tồn tại"));
@@ -231,6 +232,12 @@ public class OpsService {
     private static int toMin(String hhmm) { String[] p = hhmm.split(":"); return Integer.parseInt(p[0]) * 60 + Integer.parseInt(p[1]); }
 
     // ---------- Ca nhân viên ----------
+    public void removeClosure(Long rid, Long id) throws IdInvalidException {
+        RestaurantClosure c = closures.findById(id).filter(x -> x.getRestaurantId().equals(rid))
+                .orElseThrow(() -> new IdInvalidException("Không có ngày nghỉ này"));
+        closures.delete(c);
+    }
+
     public List<StaffShift> listShifts(Long rid) { return shifts.findByRestaurantId(rid); }
 
     @Transactional

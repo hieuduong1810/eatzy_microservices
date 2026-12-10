@@ -14,6 +14,11 @@ METRICS = {
 }
 
 
+def _n(v) -> str:
+    """Số nguyên theo cách viết tiếng Việt (1.234.567), không đụng tới dấu câu xung quanh."""
+    return f"{float(v):,.0f}".replace(",", ".")
+
+
 def metric(name: str, rid: int, days: int):
     b = data.today() - timedelta(days=1)
     a = b - timedelta(days=days - 1)
@@ -30,7 +35,7 @@ def answer(rid: int, name: str, message: str) -> dict:
         plan = inventory.purchasing(rid)["items"]
         hit = [i for i in plan if norm(i["name"]) in t]
         items = hit or [i for i in plan if i["suggest_order_qty"] > 0][:5]
-        text = "\n".join(f"- {i['name']}: tồn {i['on_hand']} {i['unit']}, đủ ~{i['days_left']} ngày" + (f", nên đặt {i['suggest_order_qty']} {i['unit']}" if i["suggest_order_qty"] else "") for i in items) or "Chưa có nguyên liệu cần đặt."
+        text = "\n".join(f"- {i['name']}: tồn {_n(i['on_hand'])} {i['unit']}, đủ ~{i['days_left']} ngày" + (f", nên đặt {_n(i['suggest_order_qty'])} {i['unit']}" if i["suggest_order_qty"] else "") for i in items) or "Chưa có nguyên liệu cần đặt."
         return dict(answer=text, intent="inventory", data=items, sources=["ingredient_stock", "dish_ingredients", "forecast"])
     if any(k in t for k in ("danh gia", "review", "phan nan", "khach che", "khach khen")):
         al, s = reviews.alerts(rid), reviews.summary(rid)
@@ -58,7 +63,7 @@ def answer(rid: int, name: str, message: str) -> dict:
     if any(k in t for k in ("doanh thu", "bao nhieu don", "so don", "ban duoc")):
         lab, row, rng = metric("revenue", rid, days)
         lab2, row2, _ = metric("orders", rid, days)
-        text = f"{rng}: doanh thu {int(row['v']):,}đ từ {int(row['n'])} đơn đã giao; tổng {int(row2['v'])} đơn, {int(row2['rejected'] or 0)} bị từ chối/hủy.".replace(",", ".")
+        text = f"{rng}: doanh thu {_n(row['v'])}đ từ {_n(row['n'])} đơn đã giao; tổng {_n(row2['v'])} đơn, {_n(row2['rejected'] or 0)} bị từ chối/hủy."
         return dict(answer=text, intent="metrics", data=dict(revenue=row, orders=row2), sources=["orders"])
     b = briefing.build(rid, name)
     text = "\n".join([b["headline"] + "."] + [f"- {a['title']}: {a['detail']}" for a in b["actions"][:3]])

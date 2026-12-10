@@ -43,6 +43,8 @@ public class SecurityConfiguration {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(
                         authz -> authz
+                                // API của chủ quán phải đăng nhập (trả 401 để app tự làm mới phiên); đặt trước whitelist công khai
+                                .requestMatchers("/api/v1/restaurants/my/**").authenticated()
                                 .requestMatchers(whiteList).permitAll()
                                 .requestMatchers("/actuator/**").permitAll().anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))

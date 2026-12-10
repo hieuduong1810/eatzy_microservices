@@ -87,6 +87,9 @@ public class OpsController {
     @PostMapping("/closures")
     public RestaurantClosure addClosure(@RequestBody RestaurantClosure c) throws IdInvalidException { return ops.addClosure(rid(), c); }
 
+    @DeleteMapping("/closures/{id}")
+    public void removeClosure(@PathVariable Long id) throws IdInvalidException { ops.removeClosure(rid(), id); }
+
     @GetMapping("/shifts")
     public List<StaffShift> shifts() throws IdInvalidException { return ops.listShifts(rid()); }
 
