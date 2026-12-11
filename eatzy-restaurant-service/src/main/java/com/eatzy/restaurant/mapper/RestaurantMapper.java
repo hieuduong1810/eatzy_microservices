@@ -162,6 +162,7 @@ public class RestaurantMapper {
         dto.setAddress(r.getAddress());
         dto.setDescription(r.getDescription());
         dto.setAvatarUrl(r.getAvatarUrl());
+        dto.setCoverImageUrl(r.getCoverImageUrl());
         dto.setOneStarCount(r.getOneStarCount());
         dto.setTwoStarCount(r.getTwoStarCount());
         dto.setThreeStarCount(r.getThreeStarCount());

@@ -4,12 +4,43 @@ import com.eatzy.restaurant.domain.Dish;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
 @Repository
 public interface DishRepository extends JpaRepository<Dish, Long>, JpaSpecificationExecutor<Dish> {
+    interface MagazineDish {
+        Long getId();
+        Long getRestaurantId();
+        Long getCategoryId();
+        String getCategoryName();
+        String getName();
+        String getDescription();
+        java.math.BigDecimal getPrice();
+        String getImageUrl();
+    }
+
+    @Query(value = """
+            select id, restaurantId, categoryId, categoryName, name, description, price, imageUrl
+            from (
+                select d.id, d.restaurant_id as restaurantId, c.id as categoryId,
+                       c.name as categoryName, d.name, d.description, d.price, d.image_url as imageUrl,
+                       row_number() over (partition by d.restaurant_id order by
+                           case when lower(d.name) like :search then 0 else 1 end,
+                           case when d.availability_quantity > 0 then 0 else 1 end,
+                           coalesce(c.display_order, 2147483647), c.id, d.id) as menuRank
+                from dishes d left join dish_categories c
+                    on c.id = d.category_id and c.restaurant_id = d.restaurant_id
+                where d.restaurant_id in (:restaurantIds)
+            ) as ranked
+            where menuRank <= 10
+            order by restaurantId, menuRank
+            """, nativeQuery = true)
+    List<MagazineDish> magazineDishes(@Param("restaurantIds") List<Long> restaurantIds, @Param("search") String search);
+
     interface CartDisplay {
         Long getId();
 

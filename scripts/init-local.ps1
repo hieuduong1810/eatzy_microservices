@@ -71,12 +71,12 @@ if (-not (Test-Path -LiteralPath $taskKeyPath)) {
         $env:JWT_KEYSTORE_PASSWORD = Get-LocalValue 'JWT_KEYSTORE_PASSWORD'
         & docker run --rm --env JWT_KEYSTORE_PASSWORD `
             --mount "type=bind,source=$taskDirectory,target=/keys" `
-            --entrypoint keytool eclipse-temurin:17-jre-alpine `
+            --entrypoint keytool eclipse-temurin:17-jre-noble `
             -genkeypair -alias eatzy -keyalg RSA -keysize 2048 -validity 3650 -storetype JKS `
             -keystore ("/keys/" + [IO.Path]::GetFileName($taskKeyPath)) `
             -storepass:env JWT_KEYSTORE_PASSWORD -keypass:env JWT_KEYSTORE_PASSWORD `
             -dname CN=Eatzy-Local-Dev -noprompt
-        if ($LASTEXITCODE -ne 0) { throw 'Local keystore generation failed; check Docker Desktop.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Local keystore generation failed; check the Docker daemon.' }
     } finally { $env:JWT_KEYSTORE_PASSWORD = $taskOldPassword }
 }
 Write-Host 'Local env and RSA keystore are ready. Existing non-empty credentials were preserved.'

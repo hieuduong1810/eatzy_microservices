@@ -80,6 +80,15 @@ public class NotificationInbox {
                 id, recipientId, Timestamp.from(Instant.now().minus(30, ChronoUnit.DAYS))) > 0;
     }
 
+    public void markAllRead(long recipientId) {
+        if (recipientId < 1) throw new IllegalArgumentException("Recipient ID must be positive");
+        Instant now = Instant.now();
+        Timestamp readAt = Timestamp.from(now);
+        jdbc.update("update notification_inbox set read_at=? where recipient_user_id=? "
+                        + "and read_at is null and created_at between ? and ?",
+                readAt, recipientId, Timestamp.from(now.minus(30, ChronoUnit.DAYS)), readAt);
+    }
+
     /** Bounded per replica; SQL row locks make overlapping replica runs safe. */
     @Scheduled(fixedDelayString = "${app.notifications.cleanup-delay-ms:60000}")
     public void cleanup() {

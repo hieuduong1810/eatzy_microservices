@@ -13,6 +13,7 @@ import com.eatzy.restaurant.dto.res.ResRestaurantDTO;
 import com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO;
 import com.eatzy.restaurant.kafka.RestaurantEventProducer;
 import com.eatzy.restaurant.mapper.RestaurantMapper;
+import com.eatzy.restaurant.repository.DishRepository;
 import com.eatzy.restaurant.repository.RestaurantRepository;
 
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +25,9 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -41,6 +44,7 @@ public class RestaurantService {
     private final InteractionServiceClient interactionServiceClient;
     private final RestaurantEventProducer restaurantEventProducer;
     private final NearbyCandidateReader nearbyCandidates;
+    private final DishRepository dishes;
 
     public RestaurantService(
             RestaurantRepository restaurantRepository,
@@ -51,7 +55,8 @@ public class RestaurantService {
             PersonalizedRankingStrategy personalizedRankingStrategy,
             InteractionServiceClient interactionServiceClient,
             RestaurantEventProducer restaurantEventProducer,
-            NearbyCandidateReader nearbyCandidates) {
+            NearbyCandidateReader nearbyCandidates,
+            DishRepository dishes) {
         this.restaurantRepository = restaurantRepository;
         this.mapboxService = mapboxService;
         this.strategyMap = strategyMap;
@@ -61,6 +66,7 @@ public class RestaurantService {
         this.interactionServiceClient = interactionServiceClient;
         this.restaurantEventProducer = restaurantEventProducer;
         this.nearbyCandidates = nearbyCandidates;
+        this.dishes = dishes;
     }
 
     // ==================== CRUD ====================
@@ -402,12 +408,7 @@ public class RestaurantService {
             pagedList = rankedList.subList(start, end);
         }
 
-        Map<Long, Restaurant> byId =
-                restaurants.stream().collect(Collectors.toMap(Restaurant::getId, r -> r));
-        for (ResRestaurantMagazineDTO dto : pagedList) {
-            dto.setCategory(
-                    restaurantMapper.convertToMagazineDTO(byId.get(dto.getId())).getCategory());
-        }
+        if (!pagedList.isEmpty()) fillMagazineDishes(pagedList, keyword);
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
         meta.setPage(pageable.getPageNumber() + 1);
@@ -417,6 +418,25 @@ public class RestaurantService {
         result.setMeta(meta);
         result.setResult(pagedList);
         return result;
+    }
+
+    private void fillMagazineDishes(List<ResRestaurantMagazineDTO> page, String keyword) {
+        var ids = page.stream().map(ResRestaurantMagazineDTO::getId).toList();
+        var search = keyword == null ? "%" : "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+        var byRestaurant = dishes.magazineDishes(ids, search).stream()
+                .collect(Collectors.groupingBy(DishRepository.MagazineDish::getRestaurantId));
+        for (var restaurant : page) {
+            var categories = new LinkedHashMap<Long, ResRestaurantMagazineDTO.Category>();
+            for (var dish : byRestaurant.getOrDefault(restaurant.getId(), List.of())) {
+                var category = categories.computeIfAbsent(dish.getCategoryId(), id ->
+                        new ResRestaurantMagazineDTO.Category(id,
+                                dish.getCategoryName() == null ? "Món khác" : dish.getCategoryName(),
+                                new ArrayList<>()));
+                category.getDishes().add(new ResRestaurantMagazineDTO.Category.Dish(
+                        dish.getId(), dish.getName(), dish.getDescription(), dish.getPrice(), dish.getImageUrl()));
+            }
+            restaurant.setCategory(List.copyOf(categories.values()));
+        }
     }
 
     public ResRestaurantDTO getRestaurantDTOBySlug(String slug) throws IdInvalidException {

@@ -54,9 +54,19 @@ class NotificationControllerTest {
     }
 
     @Test
+    void markAllReadOnlyUsesAuthenticatedUserId() throws Exception {
+        authenticate();
+        http().perform(put("/api/v1/notifications/read-all").param("userId", "999"))
+                .andExpect(status().isNoContent()).andExpect(content().string(""));
+        verify(inbox).markAllRead(1L);
+        verifyNoMoreInteractions(inbox);
+    }
+
+    @Test
     void missingIdentityNeverQueriesInbox() {
         assertThatThrownBy(() -> controller.list(null, 50)).isInstanceOf(IdInvalidException.class);
         assertThatThrownBy(() -> controller.read(7)).isInstanceOf(IdInvalidException.class);
+        assertThatThrownBy(() -> controller.readAll()).isInstanceOf(IdInvalidException.class);
         verifyNoInteractions(inbox);
     }
 

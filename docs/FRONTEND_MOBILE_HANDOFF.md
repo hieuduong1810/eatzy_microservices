@@ -285,3 +285,17 @@ Source backend để đối chiếu: `AuthController`, `RefreshCookies`, `Custom
 Các dấu trống là việc **team mobile cần nghiệm thu trên mobile**, không phải backend đang thiếu implementation tương ứng. Trước commit bàn giao, chạy đủ22script contract/regression FE hiện có: **139/139test đạt**. Bằng chứng nghiệm thu trước đó: typecheck5app,2 test OrderMapper mới và25 bất biến tiền/kho/trip đạt; UI rating tạo/sửa/xóa hội tụ1,803/1,808/1,348giây; CSV11đơn khớp GMV214.500đ. Không coi đây là lần chạy mới toàn bộ Java suite hoặc SLA trên mọi thiết bị.
 
 Chưa chứng nhận: cookie/native STOMP/GPS thiết bị mobile, VNPay/provider thật, tải100/1.000người, HA/production/deploy. Không đưa các mục này thành tính năng đã nghiệm thu khi trình diễn. Setup và seed dùng [README backend](../README.md); seed chỉ nhập DB test riêng/trống theo hướng dẫn, không ghi đè DB đang có dữ liệu.
+
+## 13. Bổ sung contract tháng 12/2026
+
+| Luồng | Hành vi cần giữ khi tích hợp |
+| --- | --- |
+| Đơn và realtime | Kết nối SockJS/STOMP qua Gateway `/ws`, gửi JWT ở frame `CONNECT` và đăng ký `/user/queue/orders` bằng phiên đã xác thực. Event báo cần tải lại đơn qua `GET /api/v1/orders/my-restaurant` hoặc `GET /api/v1/orders/my-driver`. Event có thể lặp hoặc có cùng trạng thái cũ và mới khi tài xế nhận đơn `READY`. |
+| Lời mời tài xế | DTO trả `assignedAt` và `driverOfferExpiresAt` dạng ISO 8601 hoặc `null`. Đọc thời hạn tuyệt đối từ API khi còn lời mời. Hai field về `null` sau khi nhận. Mặc định server tự xác nhận lời mời chưa phản hồi sau 30 giây, ở lượt quét khoảng mỗi 10 giây. Trạng thái cuối cùng luôn đọc từ Order Service. |
+| Thời hạn xử lý đơn | Backend quét đơn mới `PENDING` quá 15 phút và đơn `PREPARING` chưa có tài xế quá 30 phút mỗi 5 phút. Quy tắc thứ hai áp dụng riêng cho `PREPARING`; đơn `READY` tiếp tục vào vòng tìm tài xế. Vòng gán tài xế mặc định có delay 10 giây. `ARRIVED` vẫn là đang giao, còn `DELIVERED` xác nhận hoàn tất. |
+| Đọc toàn bộ inbox | `PUT /api/v1/notifications/read-all` trả `204`. Đánh dấu thông báo chưa đọc còn trong thời gian lưu 30 ngày của người dùng xác thực, bao gồm các mục ở trang chưa tải. Sau đó tải lại inbox. Đọc inbox và đọc hội thoại là hai thao tác riêng. |
+| Quán gần và món đại diện | `GET /api/v1/restaurants/nearby` có `coverImageUrl` và trả tối đa 10 món thật trong `category[].dishes` cho mỗi quán trên trang hiện tại. Truy vấn ưu tiên món khớp từ khóa. ID nhóm và URL ảnh có thể là `null`. Mảng nhóm rỗng là kết quả hợp lệ. |
+
+Khi cập nhật môi trường Docker, build lại Communication, Order và Restaurant Service trước frontend cùng đợt. Dockerfile local dùng Eclipse Temurin 17 trên Ubuntu Noble. Với web trên thiết bị thật, cấu hình origin đầy đủ (scheme, host, port) trong `APP_ALLOWED_ORIGINS` cho Gateway và Communication Service. Dùng HTTPS tin cậy để trình duyệt cho phép định vị và gửi cookie `Secure`.
+
+Nghiệm thu với một đơn mới từ Customer. Giữ Restaurant ở tab nền, xem bộ đếm ở Driver rồi nhận đơn, quay lại Restaurant và kiểm tra trạng thái mà không reload. Lặp lại sau khi ngắt kết nối và kết nối lại. Mở chuông để kiểm tra đọc toàn bộ. Dùng dữ liệu menu có ảnh, thiếu ảnh và không có món để kiểm tra contract quán gần. Các chỉnh sửa dữ liệu thực hiện trực tiếp trên DB test là riêng cho môi trường đó.

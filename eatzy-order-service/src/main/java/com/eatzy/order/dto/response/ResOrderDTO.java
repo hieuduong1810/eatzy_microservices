@@ -36,6 +36,8 @@ public class ResOrderDTO {
     private String cancellationReason;
     private Instant createdAt;
     private Instant preparingAt;
+    private Instant assignedAt;
+    private Instant driverOfferExpiresAt;
     private Instant deliveredAt;
     private Long totalTripDuration;
     private String vnpayPaymentUrl;

@@ -34,4 +34,11 @@ public class NotificationController {
         inbox.markRead(recipientId(), id);
         return ResponseEntity.noContent().build();
     }
+
+    @PutMapping("/read-all")
+    @ApiMessage("Mark inbox as read")
+    public ResponseEntity<Void> readAll() throws IdInvalidException {
+        inbox.markAllRead(recipientId());
+        return ResponseEntity.noContent().build();
+    }
 }
