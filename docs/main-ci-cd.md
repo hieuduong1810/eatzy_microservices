@@ -28,6 +28,8 @@ Migration V1 chỉ dùng cho DB mới. DB production cũ phải có backup/resto
 
 ## Chuẩn bị GitHub và server
 
+Luồng Docker Compose hiện có cũng áp dụng cho Azure Linux VM. Trước khi đổi các secret `SERVER_*`, xác nhận VM đích, Docker Compose, đường dẫn `$HOME/projects/eatzy-microservices`, `.env`, keystore JWT và kết nối MariaDB, Redis. Đưa gateway ra ngoài qua HTTPS và giữ MariaDB, Redis, Kafka cùng các cổng service nội bộ trong mạng riêng. Sau deploy, đối chiếu health check, manifest và smoke test trước khi đổi endpoint frontend.
+
 Vào Settings → Secrets and variables → Actions của repository backend, kiểm tra các repository secrets:
 
 | Secret | Nội dung |

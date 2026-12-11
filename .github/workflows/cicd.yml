@@ -87,10 +87,13 @@ jobs:
           cache: gradle
       - name: Verify transactions and shared Redis behavior
         env:
+          TRANSACTION_DB_CONTAINER: ${{ job.services.transaction-db.id }}
           EATZY_AUDIT_MARIADB: 'true'
           EATZY_AUDIT_REDIS: 'true'
         run: |
           set -euo pipefail
+          docker exec "$TRANSACTION_DB_CONTAINER" mariadb -uroot -paudit-root-local-only -e \
+            "CREATE DATABASE eatzy_audit_communication; GRANT ALL ON eatzy_audit_communication.* TO 'audit'@'%';"
           chmod +x gradlew
           mkdir -p build/review
           ./gradlew :eatzy-common:test :eatzy-auth-service:test :eatzy-cart-service:test \

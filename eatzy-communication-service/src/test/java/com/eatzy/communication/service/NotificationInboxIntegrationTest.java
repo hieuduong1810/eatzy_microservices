@@ -22,7 +22,7 @@ class NotificationInboxIntegrationTest {
     @BeforeAll
     static void migrate() {
         // Hard-coded disposable fixture, never owner DB 3307 or configuration-server credentials.
-        source = new DriverManagerDataSource("jdbc:mariadb://127.0.0.1:13317/eatzy_audit",
+        source = new DriverManagerDataSource("jdbc:mariadb://127.0.0.1:13317/eatzy_audit_communication",
                 "audit", "audit-local-only");
         jdbc = new JdbcTemplate(source);
         org.flywaydb.core.Flyway.configure().dataSource(source).locations("classpath:db/migration")

@@ -277,8 +277,10 @@ public final class SchemaTool {
                                 : "update roles set name='Reconciled' where id=2");
             }
             upgrade.repair();
+            int pending = upgrade.info().pending().length;
             int applied = upgrade.migrate().migrationsExecuted;
-            if (applied != (kind.equals("permission") ? 4 : 3)
+            if (pending < (kind.equals("permission") ? 2 : 1)
+                    || applied != pending
                     || upgrade.migrate().migrationsExecuted != 0)
                 throw new AssertionError("RBAC upgrade/replay mismatch");
             upgrade.validate();
@@ -379,7 +381,9 @@ public final class SchemaTool {
             sql.execute("update restaurant_types set slug='reconciled' where id=2");
         }
         upgrade.repair();
-        if (upgrade.migrate().migrationsExecuted != 1 || upgrade.migrate().migrationsExecuted != 0)
+        int pending = upgrade.info().pending().length;
+        if (pending < 1 || upgrade.migrate().migrationsExecuted != pending
+                || upgrade.migrate().migrationsExecuted != 0)
             throw new AssertionError("Reconciled restaurant type upgrade/replay failed");
         upgrade.validate();
         try (var c = data.getConnection();

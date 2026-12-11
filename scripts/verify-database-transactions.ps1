@@ -57,6 +57,9 @@ try {
         Start-Sleep -Seconds 1
     }
     if (-not $ready) { throw 'Disposable MariaDB did not become ready in time.' }
+    & docker exec $containerId mariadb -uroot -paudit-root-local-only -e `
+        "CREATE DATABASE eatzy_audit_communication; GRANT ALL ON eatzy_audit_communication.* TO 'audit'@'%';"
+    Assert-Success 'Initialize disposable communication migration schema'
     if ($WithRedis) {
         & docker image inspect redis:7-alpine --format '{{.Id}}' | Out-Null
         Assert-Success 'Inspect local Redis test image'
