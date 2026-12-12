@@ -6,6 +6,8 @@ import com.eatzy.payment.designpattern.adapter.OrderServiceClient;
 import com.eatzy.payment.dto.request.ReqPaymentInitiateDTO;
 import com.eatzy.payment.util.VNPayUtil;
 import org.springframework.stereotype.Component;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.net.URLEncoder;
@@ -26,6 +28,7 @@ public class VNPayStrategy implements PaymentStrategy {
 
     @Override
     public Map<String, Object> initiatePayment(ReqPaymentInitiateDTO req) throws Exception {
+        requireConfiguration();
         Long orderId = req.getOrderId();
         BigDecimal amount = req.getAmount();
         String ipAddress = req.getIpAddress() != null ? req.getIpAddress() : "127.0.0.1";
@@ -93,6 +96,7 @@ public class VNPayStrategy implements PaymentStrategy {
 
     @Override
     public Map<String, Object> processCallback(Map<String, String> queryParams) throws Exception {
+        requireConfiguration();
         Map<String, Object> result = new HashMap<>();
         
         // Remove hash params to calculate signature
@@ -150,5 +154,11 @@ public class VNPayStrategy implements PaymentStrategy {
         }
 
         return result;
+    }
+
+    private void requireConfiguration() {
+        if (!vnPayConfig.isConfigured()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "VNPAY is not configured");
+        }
     }
 }

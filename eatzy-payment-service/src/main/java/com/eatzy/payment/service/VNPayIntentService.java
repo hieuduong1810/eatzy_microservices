@@ -98,11 +98,10 @@ public class VNPayIntentService {
     private static String encode(String value) { return URLEncoder.encode(value, StandardCharsets.US_ASCII); }
 
     private void requireConfiguration() {
-        if (blank(config.getHashSecret()) || blank(config.getTmnCode()) || blank(config.getUrl()) || blank(config.getReturnUrl())) {
+        if (!config.isConfigured()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "VNPAY is not configured");
         }
     }
 
-    private boolean blank(String value) { return value == null || value.isBlank(); }
     private void bad(String message) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
 }

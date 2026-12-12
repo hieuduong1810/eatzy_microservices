@@ -26,8 +26,12 @@ public class ProductionConfigurationGuard implements SmartInitializingSingleton 
                 require("EATZY_INTERNAL_TOKEN", 32, missing);
         }
         if ("eatzy-payment-service".equals(env.getProperty("spring.application.name"))) {
-            require("VNPAY_HASH_SECRET", 32, missing);
-            require("VNPAY_TMN_CODE", 1, missing);
+            if (env.getProperty("eatzy.payment.vnpay-required", Boolean.class, true)
+                    || !env.getProperty("VNPAY_HASH_SECRET", "").isEmpty()
+                    || !env.getProperty("VNPAY_TMN_CODE", "").isEmpty()) {
+                require("VNPAY_HASH_SECRET", 32, missing);
+                require("VNPAY_TMN_CODE", 1, missing);
+            }
             String treasury = env.getProperty("PAYMENT_TREASURY_USER_ID", "");
             try {
                 if (Long.parseLong(treasury) <= 0) missing.add("PAYMENT_TREASURY_USER_ID");

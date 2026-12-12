@@ -3,7 +3,7 @@
 ## Công cụ đang được cấu hình
 
 Backend dùng `.github/workflows/cicd.yml`. Frontend có workflow riêng trong repository frontend.
-`main` vẫn là nhánh phát hành chính. Server vật lý vẫn là đích triển khai.
+`main` là nhánh phát hành của VM Azure demo.
 Các thay đổi local chỉ có hiệu lực trên GitHub/Jenkins sau khi được commit và push.
 
 `Jenkinsfile` hiện chỉ in thông báo tạm ngưng, không test/build/push/deploy hay gửi email.
@@ -14,7 +14,7 @@ Source không thể dừng build Jenkins đã chạy hoặc job còn đang dùng
 ## Luồng chạy
 
 - Pull request vào main: kiểm chứng migration và test transaction/Redis trên hai job độc lập → Java 17/Gradle test → lưu báo cáo → prepareDockerArtifacts. Job transaction dùng DB/Redis fixture riêng và bật `EATZY_AUDIT_MARIADB`/`EATZY_AUDIT_REDIS`; chưa chạy Kafka/provider E2E trên CI.
-- Push main: các bước trên → build đủ 12 image → push tag release riêng `main-<SHA>-<runId>-<attempt>` → manifest 12 digest → SCP compose/manifest/smoke → SSH deploy.
+- Push main: các bước trên → build đủ 12 image → push tag release riêng `main-<SHA>-<runId>-<attempt>` → manifest 12 digest → công bố tag ở GitHub Release `azure-demo` → VM kéo đủ image và chạy smoke.
 - Run workflow thủ công: test và tạo JAR; chỉ nhánh main mới được publish/deploy.
 - Test hoặc build lỗi sẽ dừng các bước publish/deploy tiếp theo.
 - Mỗi nhánh chỉ chạy một workflow cùng lúc; không hủy bản main đang triển khai.
@@ -26,28 +26,13 @@ Sau triển khai, Compose chờ các healthcheck đã khai báo và workflow g�
 
 Migration V1 chỉ dùng cho DB mới. DB production cũ phải có backup/restore đã kiểm chứng, đối soát duplicate/đơn Saga/stock/earnings/review ID và adoption phù hợp trước rollout. Không tự baseline ở version 1 khi schema chưa tương thích. Job CI chỉ chứng minh schema trống/replay/checksum/entity validation trên fixture, không thay cho đối soát DB thật. Auth cần `OTP_DELIVERY_KEY` ổn định ngoài Git; các volume broker phải được adopt từ dữ liệu hiện có như điều kiện của Compose.
 
-## Chuẩn bị GitHub và server
+## VM Azure demo
 
-Luồng Docker Compose hiện có cũng áp dụng cho Azure Linux VM. Trước khi đổi các secret `SERVER_*`, xác nhận VM đích, Docker Compose, đường dẫn `$HOME/projects/eatzy-microservices`, `.env`, keystore JWT và kết nối MariaDB, Redis. Đưa gateway ra ngoài qua HTTPS và giữ MariaDB, Redis, Kafka cùng các cổng service nội bộ trong mạng riêng. Sau deploy, đối chiếu health check, manifest và smoke test trước khi đổi endpoint frontend.
-
-Vào Settings → Secrets and variables → Actions của repository backend, kiểm tra các repository secrets:
-
-| Secret | Nội dung |
-|---|---|
-| DOCKERHUB_USER | Tài khoản Docker Hub sở hữu image |
-| DOCKERHUB_TOKEN | Token được phép push image |
-| SERVER_IP | Host/IP mà GitHub runner kết nối được |
-| SERVER_USER | User SSH trên server |
-| SERVER_SSH_KEY | SSH private key tương ứng |
-| SERVER_SSH_PORT | Cổng SSH |
-
-Credentials trong Jenkins không tự đồng bộ sang GitHub Secrets.
-Server cần Docker Engine, Compose hỗ trợ --wait, curl và quyền chạy Docker cho user SSH.
-Giữ sẵn `.env` production và keystore tại `/home/<SERVER_USER>/projects/eatzy-microservices`.
-Mặc định keystore là `eatzy.jks`; có thể đặt JWT_KEYSTORE_FILE trong .env để chỉ định đường dẫn khác.
-Không dùng .env local trên máy Windows để ghi đè .env production: DB/Redis có địa chỉ khác.
-Workflow chỉ gửi compose, không gửi .env hay keystore. Nếu image private, server cần docker login từ trước.
-Máy GitHub runner phải truy cập được cổng SSH server; cấu hình firewall/NAT nằm ngoài source.
+- VM Ubuntu dành riêng cho Eatzy có thư mục `/opt/eatzy/backend` và `/opt/eatzy/frontend`; Compose dùng mạng riêng `eatzy-cloud`. Caddy chiếm cổng 80/443. MariaDB và Redis duy trì dữ liệu trong volume trên VM.
+- GitHub Actions dùng `DOCKERHUB_USER` và `DOCKERHUB_TOKEN` để đẩy image. VM đọc tag từ hai GitHub Release `azure-demo` và dùng tên namespace ở `.registry-namespace` tại mỗi thư mục. Nếu image riêng tư, đăng nhập Docker trên VM bằng credential chỉ đọc. GitHub không cần credential Azure hoặc SSH.
+- Cài các file Compose, `init-mariadb.sql`, `release-smoke.py` và script/service trong `deploy/` trên VM. Bật `eatzy-release@backend.timer` và `eatzy-release@frontend.timer`. Theo dõi kết quả bằng `journalctl -u eatzy-release@backend.service` hoặc unit frontend tương ứng. Nếu thay cấu trúc Compose, đồng bộ file cấu hình VM cùng đợt phát hành.
+- `deploy/bootstrap-azure-vm.sh` tạo JWT keystore và bí mật DB/Redis mới trên VM. Bản demo có thể chạy COD/Wallet khi chưa cấu hình VNPay. Cấu hình VNPay thật của môi trường test phải đầy đủ trước khi bật thanh toán qua nhà cung cấp. Database khởi đầu trống và Flyway tạo schema.
+- Khi tạm ngưng demo, dùng Azure Portal **Stop (deallocate)** hoặc `az vm deallocate -g rg-eatzy-demo -n vm-eatzy-demo`. Ổ đĩa và IP có thể vẫn tính phí.
 
 ## Chuyển lại Jenkins sau này
 

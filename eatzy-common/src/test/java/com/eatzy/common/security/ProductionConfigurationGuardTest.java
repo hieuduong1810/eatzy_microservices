@@ -48,6 +48,23 @@ class ProductionConfigurationGuardTest {
                                         .afterSingletonsInstantiated())
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    void paymentWithoutVnPayRequiresAnExplicitSettingAndRejectsPartialCredentials() {
+        var env = enabled()
+                .withProperty("spring.application.name", "eatzy-payment-service")
+                .withProperty("DB_USERNAME", "audit")
+                .withProperty("DB_PASSWORD", "synthetic-long-password")
+                .withProperty("EATZY_INTERNAL_TOKEN", "s".repeat(32))
+                .withProperty("PAYMENT_TREASURY_USER_ID", "16");
+        var guard = new ProductionConfigurationGuard(env);
+        assertThatThrownBy(guard::afterSingletonsInstantiated)
+                .hasMessageContaining("VNPAY_HASH_SECRET", "VNPAY_TMN_CODE");
+        env.withProperty("eatzy.payment.vnpay-required", "false");
+        assertThatCode(guard::afterSingletonsInstantiated).doesNotThrowAnyException();
+        env.withProperty("VNPAY_TMN_CODE", "sandbox");
+        assertThatThrownBy(guard::afterSingletonsInstantiated).hasMessageContaining("VNPAY_HASH_SECRET");
+    }
     @Test void authCannotUseBundledOrWeakProductionSigningConfiguration(){
         var env=enabled().withProperty("spring.application.name","eatzy-auth-service")
             .withProperty("DB_USERNAME","audit").withProperty("DB_PASSWORD","synthetic-long-password")
