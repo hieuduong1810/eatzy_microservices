@@ -31,7 +31,7 @@ Migration V1 chỉ dùng cho DB mới. DB production cũ phải có backup/resto
 - VM Ubuntu dành riêng cho Eatzy có thư mục `/opt/eatzy/backend` và `/opt/eatzy/frontend`; Compose dùng mạng riêng `eatzy-cloud`. Caddy chiếm cổng 80/443. MariaDB và Redis duy trì dữ liệu trong volume trên VM.
 - GitHub Actions dùng `DOCKERHUB_USER` và `DOCKERHUB_TOKEN` để đẩy image. VM đọc tag từ hai GitHub Release `azure-demo` và dùng tên namespace ở `.registry-namespace` tại mỗi thư mục. Nếu image riêng tư, đăng nhập Docker trên VM bằng credential chỉ đọc. GitHub không cần credential Azure hoặc SSH.
 - Cài các file Compose, `init-mariadb.sql`, `release-smoke.py` và script/service trong `deploy/` trên VM. Bật `eatzy-release@backend.timer` và `eatzy-release@frontend.timer`. Theo dõi kết quả bằng `journalctl -u eatzy-release@backend.service` hoặc unit frontend tương ứng. Nếu thay cấu trúc Compose, đồng bộ file cấu hình VM cùng đợt phát hành.
-- `deploy/bootstrap-azure-vm.sh` tạo JWT keystore và bí mật DB/Redis mới trên VM. Bản demo có thể chạy COD/Wallet khi chưa cấu hình VNPay. Cấu hình VNPay thật của môi trường test phải đầy đủ trước khi bật thanh toán qua nhà cung cấp. Database khởi đầu trống và Flyway tạo schema.
+- `deploy/bootstrap-azure-vm.sh` tạo JWT keystore và bí mật DB/Redis mới trên VM. Database khởi đầu trống và Flyway tạo schema. Đặt `MAPBOX_ACCESS_TOKEN` trong `.env` của VM để dùng định tuyến và geocoding. Bản demo có thể chạy COD/Wallet khi chưa cấu hình VNPay. Cấu hình VNPay của môi trường test phải đầy đủ trước khi bật thanh toán qua nhà cung cấp.
 - Khi tạm ngưng demo, dùng Azure Portal **Stop (deallocate)** hoặc `az vm deallocate -g rg-eatzy-demo -n vm-eatzy-demo`. Ổ đĩa và IP có thể vẫn tính phí.
 
 ## Chuyển lại Jenkins sau này

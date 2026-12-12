@@ -35,6 +35,7 @@ if ! test -s .env; then
     printf 'APP_ALLOWED_ORIGINS=https://%s,https://%s,https://%s,https://%s\n' "$PUBLIC_CUSTOMER" "$PUBLIC_DRIVER" "$PUBLIC_RESTAURANT" "$PUBLIC_ADMIN"
     printf 'PAYMENT_TREASURY_USER_ID=16\n'
     printf 'EATZY_PAYMENT_VNPAY_REQUIRED=false\n'
+    printf 'MAPBOX_ACCESS_TOKEN=\n'
     printf 'VNPAY_RETURN_URL=https://%s/payment/vnpay-return\n' "$PUBLIC_CUSTOMER"
   } > .env.new
   docker run --rm -v "$PWD:/keys" -e "KEYSTORE_PASSWORD=$keystore_password" eclipse-temurin:17-jre-alpine \
@@ -47,6 +48,9 @@ if ! test -s .env; then
 fi
 if ! grep -q '^EATZY_PAYMENT_VNPAY_REQUIRED=' .env; then
   printf 'EATZY_PAYMENT_VNPAY_REQUIRED=false\n' >> .env
+fi
+if ! grep -q '^MAPBOX_ACCESS_TOKEN=' .env; then
+  printf 'MAPBOX_ACCESS_TOKEN=\n' >> .env
 fi
 
 cat > /etc/caddy/Caddyfile.new <<CADDY
