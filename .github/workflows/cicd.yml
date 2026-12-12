@@ -110,8 +110,6 @@ jobs:
           retention-days: 30
 
   build-and-deploy:
-    permissions:
-      contents: write
     needs: [schema-verification, transaction-verification]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -201,8 +199,17 @@ jobs:
           path: release-manifest.json
           retention-days: 90
 
+  publish-release:
+    needs: build-and-deploy
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish the Azure demo release pointer
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
