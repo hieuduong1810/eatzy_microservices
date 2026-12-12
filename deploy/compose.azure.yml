@@ -37,6 +37,9 @@ services:
       start_period: 120s
   eatzy-ai-service:
     profiles: [ai]
+  eatzy-payment-service:
+    healthcheck:
+      start_period: 180s
 networks:
   default:
     external: true
