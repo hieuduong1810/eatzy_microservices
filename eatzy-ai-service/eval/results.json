@@ -1,0 +1,155 @@
+{
+  "extraction": {
+    "n_reviews_with_text": 5881,
+    "micro": {
+      "precision": 1.0,
+      "recall": 0.908,
+      "f1": 0.952
+    },
+    "per_code": {
+      "BLAND": {
+        "precision": 1.0,
+        "recall": 0.931,
+        "f1": 0.964,
+        "support": 101
+      },
+      "BOX_DAMAGED": {
+        "precision": 1.0,
+        "recall": 0.92,
+        "f1": 0.958,
+        "support": 50
+      },
+      "COLD_FOOD": {
+        "precision": 1.0,
+        "recall": 0.951,
+        "f1": 0.975,
+        "support": 61
+      },
+      "DIRTY": {
+        "precision": 1.0,
+        "recall": 0.778,
+        "f1": 0.875,
+        "support": 9
+      },
+      "EXPENSIVE": {
+        "precision": 1.0,
+        "recall": 0.897,
+        "f1": 0.945,
+        "support": 58
+      },
+      "LATE": {
+        "precision": 1.0,
+        "recall": 0.778,
+        "f1": 0.875,
+        "support": 9
+      },
+      "MISSING_ITEM": {
+        "precision": 1.0,
+        "recall": 0.843,
+        "f1": 0.915,
+        "support": 70
+      },
+      "NOT_FRESH": {
+        "precision": 1.0,
+        "recall": 0.969,
+        "f1": 0.984,
+        "support": 32
+      },
+      "RUDE": {
+        "precision": 1.0,
+        "recall": 0.944,
+        "f1": 0.971,
+        "support": 54
+      },
+      "SAUCE_SPILL": {
+        "precision": 1.0,
+        "recall": 0.927,
+        "f1": 0.962,
+        "support": 82
+      },
+      "SMALL": {
+        "precision": 1.0,
+        "recall": 0.919,
+        "f1": 0.958,
+        "support": 74
+      },
+      "TOO_SALTY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 15
+      },
+      "TOO_SPICY": {
+        "precision": 1.0,
+        "recall": 0.714,
+        "f1": 0.833,
+        "support": 28
+      }
+    },
+    "caveat": "Văn bản do mẫu sinh ra: kết quả này là cận trên, chưa phải độ chính xác trên văn bản người thật."
+  },
+  "incident_detection": {
+    "scenarios": {
+      "S1": {
+        "restaurant": "ga_a",
+        "issue": "SAUCE_SPILL",
+        "start": "2026-10-05",
+        "first_alert": "2026-10-10",
+        "delay_days": 5
+      },
+      "S3": {
+        "restaurant": "bun_c",
+        "issue": "BLAND",
+        "start": "2026-11-02",
+        "first_alert": "2026-11-08",
+        "delay_days": 6
+      },
+      "S14": {
+        "restaurant": "com_b",
+        "issue": "TOO_SALTY",
+        "start": "2026-11-09",
+        "first_alert": "2026-11-12",
+        "delay_days": 3
+      }
+    },
+    "restaurant_week_scans": 150,
+    "false_alarms": 3,
+    "false_alarm_rate": 0.02
+  },
+  "shrinkage": {
+    "ga_a_flagged_by_cutoff": {
+      "2026-11-22": [],
+      "2026-11-29": [],
+      "2026-12-06": [],
+      "2026-12-08": [
+        "Đùi gà"
+      ]
+    },
+    "flags_in_other_restaurants": 0
+  },
+  "forecast": {
+    "wape_model": 0.3536,
+    "wape_roll7": 0.3577,
+    "wape_roll_dow": 0.3599,
+    "pinball50_model": 2.5035,
+    "pinball50_roll7": 2.5269,
+    "coverage_80": 0.8162,
+    "restaurants": 15
+  },
+  "stock_policy": {
+    "profit_newsvendor": 356725420,
+    "profit_baseline": 356143530,
+    "gain_pct": 0.16,
+    "units_served_newsvendor": 15413,
+    "units_served_baseline": 15135,
+    "caveat": "Nhu cầu thật xấp xỉ bằng bán + nhu cầu bị mất; baseline = trung bình 7 ngày × 1,1 (xấp xỉ chính sách chủ quán)."
+  },
+  "elasticity": {
+    "dishes": 96,
+    "with_estimate": 50,
+    "reliable": 8,
+    "mae_all": 1.679,
+    "mae_reliable": 0.325,
+    "ci90_coverage_reliable": 1.0
+  }
+}
