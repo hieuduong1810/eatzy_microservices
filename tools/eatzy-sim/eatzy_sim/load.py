@@ -34,7 +34,7 @@ def reset(conn):
         c.execute(f"drop database if exists {SIM}")
         c.execute(f"create database {SIM} character set utf8mb4")
         c.execute(f"create database if not exists {AI} character set utf8mb4")
-        for t in ("browse_hourly", "dish_stock_snapshot", "dish_stock_event"):
+        for t in ("browse_hourly", "dish_stock_snapshot", "dish_stock_event", "event"):
             c.execute(f"drop table if exists {AI}.{t}")
     conn.commit()
     db._cols_cache.clear()
@@ -51,6 +51,7 @@ def ddl_aux(conn):
         f"create table {SIM}.sim_restaurant (restaurant_id bigint, restaurant_key varchar(32), type varchar(16), role varchar(16), tone varchar(16), base_orders_per_day decimal(8,2))",
         f"create table {AI}.browse_hourly (restaurant_id bigint, day date, hour tinyint, views int, orders int, is_open tinyint, primary key(restaurant_id, day, hour))",
         f"create table {AI}.dish_stock_snapshot (day date, restaurant_id bigint, dish_id bigint, open_qty int, sold_qty int, soldout_hour tinyint null, close_qty int, primary key(day, dish_id))",
+        f"create table {AI}.event (id bigint primary key, type varchar(16), name varchar(120), start_at datetime, end_at datetime, importance tinyint, scope varchar(40), source varchar(24), external_id varchar(40))",
         f"create table {AI}.dish_stock_event (restaurant_id bigint, dish_id bigint, ts datetime, available_qty int, delta int, reason varchar(24))",
     ]
     with conn.cursor() as c:
@@ -256,4 +257,8 @@ def load_results(conn, sim, o, ids):
     db.insert(conn, SIM, "sim_restaurant", [dict(restaurant_id=r["id"], restaurant_key=r["key"], type=r["type"], role="MAIN", tone=r["tone"], base_orders_per_day=r["B"]) for r in sim.R])
     db.insert(conn, AI, "browse_hourly", [dict(restaurant_id=a, day=b, hour=c, views=d, orders=e, is_open=f) for a, b, c, d, e, f in o["browse"]])
     db.insert(conn, AI, "dish_stock_snapshot", [dict(day=a, restaurant_id=b, dish_id=c, open_qty=d, sold_qty=e, soldout_hour=f, close_qty=g) for a, b, c, d, e, f, g, _l in o["snap"]])
+    # lịch sự kiện công khai (đầu vào cho AI, như thời tiết): lịch bóng đá TỰ ĐẶT, ghi rõ nguồn SIMULATED; hiệu ứng ẩn chỉ nằm ở scenarios.UPLIFT
+    db.insert(conn, AI, "event", [dict(id=i + 1, type="FOOTBALL", name=nm, start_at=u(datetime(d.year, d.month, d.day) + timedelta(minutes=k)),
+                                       end_at=u(datetime(d.year, d.month, d.day) + timedelta(minutes=k + 120)), importance=imp, scope="CITY", source="SIMULATED",
+                                       external_id=f"sim-{d.isoformat()}") for i, (d, k, imp, nm) in enumerate(scenarios.MATCHES)])
     db.insert(conn, AI, "dish_stock_event", [dict(restaurant_id=a, dish_id=b, ts=u(c), available_qty=d, delta=e, reason=f) for a, b, c, d, e, f in o["dish_stock_ev"]])
