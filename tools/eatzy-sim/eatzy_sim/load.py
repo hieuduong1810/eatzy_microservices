@@ -72,7 +72,7 @@ def seed_world(conn, sim):
     def add_user(name, email, role, age=30, male=True, phone=None):
         nonlocal uid
         uid += 1
-        users.append(dict(id=uid, name=name, email=email, password=pw, role_id=ROLE[role], is_active=True, age=age, gender="MALE" if male else "FEMALE",
+        users.append(dict(id=uid, name=name, email=email, password=pw, role_id=ROLE[role], is_active=True, account_blocked=False, age=age, gender="MALE" if male else "FEMALE",
                           address="TP. Thủ Đức", phone_number=phone or f"09{int(rng.integers(10000000, 99999999))}", created_at=u(now), created_by="sim"))
         return uid
     add_user("Quản trị Eatzy", "admin@eatzy.test", "ADMIN")
