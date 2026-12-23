@@ -1,0 +1,104 @@
+{
+ "all": {
+  "rows": 4032,
+  "wape_with_weather": 0.3323,
+  "wape_without_weather": 0.3327,
+  "relative_gain_pct": 0.12
+ },
+ "rain": {
+  "rows": 672,
+  "wape_with_weather": 0.3559,
+  "wape_without_weather": 0.3491,
+  "relative_gain_pct": -1.93
+ },
+ "dry": {
+  "rows": 1536,
+  "wape_with_weather": 0.3271,
+  "wape_without_weather": 0.3301,
+  "relative_gain_pct": 0.88
+ },
+ "restaurants_better_with_weather": "6/15",
+ "per_restaurant": [
+  {
+   "restaurant_id": 1,
+   "wape_with_weather": 0.392,
+   "wape_without_weather": 0.3834
+  },
+  {
+   "restaurant_id": 2,
+   "wape_with_weather": 0.4016,
+   "wape_without_weather": 0.4008
+  },
+  {
+   "restaurant_id": 3,
+   "wape_with_weather": 0.3766,
+   "wape_without_weather": 0.3644
+  },
+  {
+   "restaurant_id": 4,
+   "wape_with_weather": 0.3839,
+   "wape_without_weather": 0.3683
+  },
+  {
+   "restaurant_id": 5,
+   "wape_with_weather": 0.2971,
+   "wape_without_weather": 0.2907
+  },
+  {
+   "restaurant_id": 6,
+   "wape_with_weather": 0.3573,
+   "wape_without_weather": 0.3612
+  },
+  {
+   "restaurant_id": 7,
+   "wape_with_weather": 0.3752,
+   "wape_without_weather": 0.3654
+  },
+  {
+   "restaurant_id": 8,
+   "wape_with_weather": 0.2644,
+   "wape_without_weather": 0.2813
+  },
+  {
+   "restaurant_id": 9,
+   "wape_with_weather": 0.2468,
+   "wape_without_weather": 0.2463
+  },
+  {
+   "restaurant_id": 10,
+   "wape_with_weather": 0.2873,
+   "wape_without_weather": 0.2953
+  },
+  {
+   "restaurant_id": 11,
+   "wape_with_weather": 0.3513,
+   "wape_without_weather": 0.3561
+  },
+  {
+   "restaurant_id": 12,
+   "wape_with_weather": 0.3383,
+   "wape_without_weather": 0.3487
+  },
+  {
+   "restaurant_id": 13,
+   "wape_with_weather": 0.3727,
+   "wape_without_weather": 0.3818
+  },
+  {
+   "restaurant_id": 14,
+   "wape_with_weather": 0.4298,
+   "wape_without_weather": 0.4277
+  },
+  {
+   "restaurant_id": 15,
+   "wape_with_weather": 0.3237,
+   "wape_without_weather": 0.3103
+  }
+ ],
+ "features_removed": [
+  "rain_mm",
+  "rain_hours",
+  "tmax",
+  "app_max"
+ ]
+}
