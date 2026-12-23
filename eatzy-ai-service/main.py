@@ -53,6 +53,8 @@ async def lifespan(app):
                             socket_connect_timeout=1, socket_timeout=2, max_connections=8, protocol=2)
     disabled = os.getenv("EUREKA_DISABLED", "false").lower() == "true"
     app.state.discovery_ready = disabled
+    from advisor.routes import init_advisor  # Eatzy Advisor: tạo bảng AI khi khởi động
+    await asyncio.to_thread(init_advisor)
     registration = None if disabled else asyncio.create_task(register_discovery(app))
     try:
         yield

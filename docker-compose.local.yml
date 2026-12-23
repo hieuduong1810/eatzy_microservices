@@ -37,6 +37,7 @@ services:
       INSTANCE_HOST: "localhost"
       ADVISOR_TODAY: "2026-12-09"   # ngày "hôm nay" cố định cho demo; bỏ dòng này để dùng ngày thật
       GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+      REDIS_HOST: "host.docker.internal"   # hạn mức gọi AI của main dùng Redis trên máy
 
 volumes:
   eatzy-mariadb-data:

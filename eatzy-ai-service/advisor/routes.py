@@ -17,8 +17,9 @@ def _clean(o):
     return json.loads(json.dumps(o, default=lambda x: None if (isinstance(x, float) and np.isnan(x)) else (x.isoformat() if hasattr(x, "isoformat") else (float(x) if isinstance(x, (np.floating,)) else (int(x) if isinstance(x, np.integer) else str(x)))), ensure_ascii=False).replace("NaN", "null"))
 
 
-@router.on_event("startup")
-def _init():
+
+def init_advisor():
+    """Tạo bảng AI nếu chưa có; gọi từ lifespan của main.py."""
     try:
         db.ensure_ai_schema()
     except Exception as e:  # noqa
