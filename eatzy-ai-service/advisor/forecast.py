@@ -10,12 +10,12 @@ from . import calendar as cal, config, data, db, weather
 
 QS = (0.1, 0.5, 0.9)
 FEATS = ["dish_code", "dow", "dom", "is_holiday", "is_shopping", "is_lunar", "is_exam", "early_month", "rain_mm", "rain_hours", "tmax", "app_max",
-         "price_ratio", "promo", "roll7", "roll_dow"]
+         "price_ratio", "promo", "roll7", "roll_dow", "match_imp"]
 _cache: dict = {}
 
 
-def _frame(rid: int, upto: date):
-    t = data.demand_table(rid)
+def _frame(rid: int, upto: date, compensate: bool = True):
+    t = data.demand_table(rid, compensate=compensate)
     if t.empty:
         return None, None
     wx = weather.daily(weather.history(t["day"].min(), upto))

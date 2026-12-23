@@ -8,9 +8,12 @@ import pandas as pd
 from . import data
 
 
-def matrix(rid: int, days: int = 28) -> dict:
-    since = data.today() - timedelta(days=days)
+def matrix(rid: int, days: int = 28, asof=None) -> dict:
+    """asof: tính như thể hôm nay là ngày đó (dùng khi đánh giá theo thời gian); mặc định là hôm nay."""
+    end = asof or data.today()
+    since = end - timedelta(days=days)
     it = data.order_items(rid, since)
+    it = it[it["day"] <= end]
     ds = data.dishes(rid).set_index("dish_id")
     if it.empty:
         return dict(items=[])

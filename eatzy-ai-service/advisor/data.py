@@ -72,7 +72,7 @@ def hour_profile(headers: pd.DataFrame) -> np.ndarray:
     return (h / max(h.sum(), 1)).values
 
 
-def demand_table(rid: int) -> pd.DataFrame:
+def demand_table(rid: int, compensate: bool = True) -> pd.DataFrame:
     """Nhu cầu ước lượng theo (ngày, món), có cộng bù phần bị che khi hết hàng (dựa trên giờ hết và đường cong giờ của quán)."""
     sales, snaps, hdr = daily_sales(rid), snapshots(rid), order_headers(rid)
     prof = hour_profile(hdr)
@@ -92,5 +92,5 @@ def demand_table(rid: int) -> pd.DataFrame:
         return float(np.clip(cum[h] - 0.5 * prof[h], 0.15, 1.0))
     t["frac"] = t["soldout_hour"].apply(frac)
     t["censored"] = t["soldout_hour"].notna().astype(int)
-    t["demand"] = np.where(t["censored"] == 1, np.minimum(t["qty"] / t["frac"], t["qty"] * 3.0), t["qty"])
+    t["demand"] = np.where(t["censored"] == 1, np.minimum(t["qty"] / t["frac"], t["qty"] * 3.0), t["qty"]) if compensate else t["qty"]
     return t.merge(ds[["dish_id", "name", "price", "cost_price", "perishability", "salvage_rate", "dish_type"]].rename(columns={"price": "price_now"}), on="dish_id")
