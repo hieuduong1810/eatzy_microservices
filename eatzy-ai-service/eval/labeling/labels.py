@@ -50,7 +50,7 @@ def score_sets(gold: dict, pred: dict, key="issues", ids=None):
             t = per.setdefault(c, [0, 0, 0])
             t[0 if (c in g and c in p) else (1 if c in p else 2)] += 1
     tp, fp, fn = (sum(v[j] for v in per.values()) for j in range(3))
-    return dict(n=len(ids), micro=prf(tp, fp, fn), per_code={c: prf(*v) | dict(support=v[0] + v[2]) for c, v in sorted(per.items())})
+    return dict(n=len(ids), micro=prf(tp, fp, fn), per_code={(c if isinstance(c, str) else ":".join(c)): prf(*v) | dict(support=v[0] + v[2]) for c, v in sorted(per.items())})
 
 
 def exact_match(gold, pred, key="issues"):

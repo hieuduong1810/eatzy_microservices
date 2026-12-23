@@ -1,0 +1,952 @@
+{
+  "generated_at": "2026-12-23T02:09:54.116538+00:00",
+  "model": "gemini-3.5-flash-lite",
+  "today": "2026-12-09",
+  "command": "python -m eval.run_llm_eval",
+  "note": "Đo trên dữ liệu mô phỏng",
+  "ch3": {
+    "n": 400,
+    "gold": {
+      "file": "labels_claude.csv",
+      "annotator": [
+        "claude"
+      ]
+    },
+    "disclaimer": "Nhãn gán bởi MÔ HÌNH (Claude), không phải người; văn bản đánh giá do mẫu câu sinh ra nên F1 là cận trên; đây là độ đồng thuận với một bộ gán nhãn là mô hình, không phải độ chính xác trên đánh giá người thật.",
+    "gold_self_consistency": {
+      "n": 50,
+      "kappa_issues_pooled": 1.0,
+      "kappa_per_code": {
+        "SAUCE_SPILL": 1.0,
+        "BOX_DAMAGED": 1.0,
+        "BLAND": 1.0,
+        "TOO_SALTY": null,
+        "TOO_SPICY": null,
+        "LATE": 1.0,
+        "COLD_FOOD": 1.0,
+        "SMALL": 1.0,
+        "EXPENSIVE": 1.0,
+        "RUDE": 1.0,
+        "NOT_FRESH": 1.0,
+        "MISSING_ITEM": 1.0,
+        "DIRTY": 1.0
+      },
+      "kappa_sentiment": 1.0,
+      "exact_match_issues": 1.0,
+      "exact_match_issue_sets_sentiment": 1.0,
+      "note": "lượt 2 gán lại 50 mẫu trong cùng phiên, không hoàn toàn độc lập: đây là cận trên của độ nhất quán"
+    },
+    "dictionary": {
+      "issues": {
+        "n": 400,
+        "micro": {
+          "precision": 0.916,
+          "recall": 0.98,
+          "f1": 0.947,
+          "tp": 197,
+          "fp": 18,
+          "fn": 4
+        },
+        "per_code": {
+          "BLAND": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 31,
+            "fp": 0,
+            "fn": 0,
+            "support": 31
+          },
+          "BOX_DAMAGED": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 15,
+            "fp": 0,
+            "fn": 0,
+            "support": 15
+          },
+          "COLD_FOOD": {
+            "precision": 0.581,
+            "recall": 1.0,
+            "f1": 0.735,
+            "tp": 18,
+            "fp": 13,
+            "fn": 0,
+            "support": 18
+          },
+          "DIRTY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "support": 3
+          },
+          "EXPENSIVE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 18,
+            "fp": 0,
+            "fn": 0,
+            "support": 18
+          },
+          "LATE": {
+            "precision": 1.0,
+            "recall": 0.833,
+            "f1": 0.909,
+            "tp": 5,
+            "fp": 0,
+            "fn": 1,
+            "support": 6
+          },
+          "MISSING_ITEM": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 21,
+            "fp": 0,
+            "fn": 0,
+            "support": 21
+          },
+          "NOT_FRESH": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 9,
+            "fp": 0,
+            "fn": 0,
+            "support": 9
+          },
+          "RUDE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 19,
+            "fp": 0,
+            "fn": 0,
+            "support": 19
+          },
+          "SAUCE_SPILL": {
+            "precision": 0.92,
+            "recall": 1.0,
+            "f1": 0.958,
+            "tp": 23,
+            "fp": 2,
+            "fn": 0,
+            "support": 23
+          },
+          "SMALL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 20,
+            "fp": 0,
+            "fn": 0,
+            "support": 20
+          },
+          "TOO_SALTY": {
+            "precision": 0.625,
+            "recall": 1.0,
+            "f1": 0.769,
+            "tp": 5,
+            "fp": 3,
+            "fn": 0,
+            "support": 5
+          },
+          "TOO_SPICY": {
+            "precision": 1.0,
+            "recall": 0.769,
+            "f1": 0.87,
+            "tp": 10,
+            "fp": 0,
+            "fn": 3,
+            "support": 13
+          }
+        }
+      },
+      "aspect_sentiment_pairs": {
+        "n": 400,
+        "micro": {
+          "precision": 0.961,
+          "recall": 0.974,
+          "f1": 0.967,
+          "tp": 445,
+          "fp": 18,
+          "fn": 12
+        },
+        "per_code": {
+          "DELIVERY:negative": {
+            "precision": 0.667,
+            "recall": 1.0,
+            "f1": 0.8,
+            "tp": 24,
+            "fp": 12,
+            "fn": 0,
+            "support": 24
+          },
+          "DELIVERY:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 28,
+            "fp": 0,
+            "fn": 0,
+            "support": 28
+          },
+          "FRESHNESS:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 9,
+            "fp": 0,
+            "fn": 0,
+            "support": 9
+          },
+          "FRESHNESS:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 29,
+            "fp": 0,
+            "fn": 0,
+            "support": 29
+          },
+          "HYGIENE:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "support": 3
+          },
+          "PACKAGING:negative": {
+            "precision": 0.949,
+            "recall": 1.0,
+            "f1": 0.974,
+            "tp": 37,
+            "fp": 2,
+            "fn": 0,
+            "support": 37
+          },
+          "PACKAGING:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 36,
+            "fp": 0,
+            "fn": 0,
+            "support": 36
+          },
+          "PORTION:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 20,
+            "fp": 0,
+            "fn": 0,
+            "support": 20
+          },
+          "PORTION:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 23,
+            "fp": 0,
+            "fn": 0,
+            "support": 23
+          },
+          "PRICE:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 18,
+            "fp": 0,
+            "fn": 0,
+            "support": 18
+          },
+          "PRICE:positive": {
+            "precision": 1.0,
+            "recall": 0.865,
+            "f1": 0.928,
+            "tp": 32,
+            "fp": 0,
+            "fn": 5,
+            "support": 37
+          },
+          "SERVICE:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 19,
+            "fp": 0,
+            "fn": 0,
+            "support": 19
+          },
+          "TASTE:negative": {
+            "precision": 0.939,
+            "recall": 0.92,
+            "f1": 0.929,
+            "tp": 46,
+            "fp": 3,
+            "fn": 4,
+            "support": 50
+          },
+          "TASTE:positive": {
+            "precision": 0.99,
+            "recall": 0.971,
+            "f1": 0.98,
+            "tp": 100,
+            "fp": 1,
+            "fn": 3,
+            "support": 103
+          },
+          "WRONG_ITEM:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 21,
+            "fp": 0,
+            "fn": 0,
+            "support": 21
+          }
+        }
+      },
+      "sentiment_accuracy": 0.915,
+      "issue_set_exact_match": 0.95
+    },
+    "llm_zero_shot": {
+      "issues": {
+        "n": 400,
+        "micro": {
+          "precision": 0.995,
+          "recall": 0.98,
+          "f1": 0.987,
+          "tp": 197,
+          "fp": 1,
+          "fn": 4
+        },
+        "per_code": {
+          "BLAND": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 31,
+            "fp": 0,
+            "fn": 0,
+            "support": 31
+          },
+          "BOX_DAMAGED": {
+            "precision": 1.0,
+            "recall": 0.933,
+            "f1": 0.966,
+            "tp": 14,
+            "fp": 0,
+            "fn": 1,
+            "support": 15
+          },
+          "COLD_FOOD": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 18,
+            "fp": 0,
+            "fn": 0,
+            "support": 18
+          },
+          "DIRTY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "support": 3
+          },
+          "EXPENSIVE": {
+            "precision": 0.944,
+            "recall": 0.944,
+            "f1": 0.944,
+            "tp": 17,
+            "fp": 1,
+            "fn": 1,
+            "support": 18
+          },
+          "LATE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 6,
+            "fp": 0,
+            "fn": 0,
+            "support": 6
+          },
+          "MISSING_ITEM": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 21,
+            "fp": 0,
+            "fn": 0,
+            "support": 21
+          },
+          "NOT_FRESH": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 9,
+            "fp": 0,
+            "fn": 0,
+            "support": 9
+          },
+          "RUDE": {
+            "precision": 1.0,
+            "recall": 0.895,
+            "f1": 0.944,
+            "tp": 17,
+            "fp": 0,
+            "fn": 2,
+            "support": 19
+          },
+          "SAUCE_SPILL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 23,
+            "fp": 0,
+            "fn": 0,
+            "support": 23
+          },
+          "SMALL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 20,
+            "fp": 0,
+            "fn": 0,
+            "support": 20
+          },
+          "TOO_SALTY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 5,
+            "fp": 0,
+            "fn": 0,
+            "support": 5
+          },
+          "TOO_SPICY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 13,
+            "fp": 0,
+            "fn": 0,
+            "support": 13
+          }
+        }
+      },
+      "aspect_sentiment_pairs": {
+        "n": 400,
+        "micro": {
+          "precision": 0.897,
+          "recall": 0.976,
+          "f1": 0.935,
+          "tp": 446,
+          "fp": 51,
+          "fn": 11
+        },
+        "per_code": {
+          "DELIVERY:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 24,
+            "fp": 0,
+            "fn": 0,
+            "support": 24
+          },
+          "DELIVERY:positive": {
+            "precision": 1.0,
+            "recall": 0.893,
+            "f1": 0.943,
+            "tp": 25,
+            "fp": 0,
+            "fn": 3,
+            "support": 28
+          },
+          "FRESHNESS:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 9,
+            "fp": 0,
+            "fn": 0,
+            "support": 9
+          },
+          "FRESHNESS:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 29,
+            "fp": 0,
+            "fn": 0,
+            "support": 29
+          },
+          "HYGIENE:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "support": 3
+          },
+          "PACKAGING:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 37,
+            "fp": 0,
+            "fn": 0,
+            "support": 37
+          },
+          "PACKAGING:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 36,
+            "fp": 0,
+            "fn": 0,
+            "support": 36
+          },
+          "PORTION:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 20,
+            "fp": 0,
+            "fn": 0,
+            "support": 20
+          },
+          "PORTION:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 23,
+            "fp": 0,
+            "fn": 0,
+            "support": 23
+          },
+          "PRICE:negative": {
+            "precision": 0.895,
+            "recall": 0.944,
+            "f1": 0.919,
+            "tp": 17,
+            "fp": 2,
+            "fn": 1,
+            "support": 18
+          },
+          "PRICE:positive": {
+            "precision": 1.0,
+            "recall": 0.973,
+            "f1": 0.986,
+            "tp": 36,
+            "fp": 0,
+            "fn": 1,
+            "support": 37
+          },
+          "SERVICE:negative": {
+            "precision": 0.95,
+            "recall": 1.0,
+            "f1": 0.974,
+            "tp": 19,
+            "fp": 1,
+            "fn": 0,
+            "support": 19
+          },
+          "TASTE:negative": {
+            "precision": 0.602,
+            "recall": 1.0,
+            "f1": 0.752,
+            "tp": 50,
+            "fp": 33,
+            "fn": 0,
+            "support": 50
+          },
+          "TASTE:positive": {
+            "precision": 0.866,
+            "recall": 0.942,
+            "f1": 0.902,
+            "tp": 97,
+            "fp": 15,
+            "fn": 6,
+            "support": 103
+          },
+          "WRONG_ITEM:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 21,
+            "fp": 0,
+            "fn": 0,
+            "support": 21
+          }
+        }
+      },
+      "sentiment_accuracy": 0.965,
+      "issue_set_exact_match": 0.988,
+      "stats": {
+        "llm": 400,
+        "fallback": 0,
+        "dropped_unsupported": 0,
+        "errors": []
+      },
+      "usage": {
+        "model": "gemini-3.5-flash-lite",
+        "total": {
+          "calls": 40,
+          "prompt_tokens": 33484,
+          "completion_tokens": 31856,
+          "total_tokens": 65340,
+          "retries": 10,
+          "cost_usd": 0.089685,
+          "latency_s": 163.456
+        },
+        "by_step": {
+          "extract_zero": {
+            "calls": 40,
+            "prompt_tokens": 33484,
+            "completion_tokens": 31856,
+            "total_tokens": 65340,
+            "retries": 10,
+            "cost_usd": 0.089685,
+            "latency_s": 163.456
+          }
+        },
+        "note": "chi phí là ước tính theo đơn giá cấu hình (LLM_PRICE_IN_PER_M/LLM_PRICE_OUT_PER_M)"
+      },
+      "wall_seconds": 164.0,
+      "model": "gemini-3.5-flash-lite",
+      "llm_only": null
+    },
+    "llm_few_shot": {
+      "issues": {
+        "n": 400,
+        "micro": {
+          "precision": 1.0,
+          "recall": 0.97,
+          "f1": 0.985,
+          "tp": 195,
+          "fp": 0,
+          "fn": 6
+        },
+        "per_code": {
+          "BLAND": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 31,
+            "fp": 0,
+            "fn": 0,
+            "support": 31
+          },
+          "BOX_DAMAGED": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 15,
+            "fp": 0,
+            "fn": 0,
+            "support": 15
+          },
+          "COLD_FOOD": {
+            "precision": 1.0,
+            "recall": 0.944,
+            "f1": 0.971,
+            "tp": 17,
+            "fp": 0,
+            "fn": 1,
+            "support": 18
+          },
+          "DIRTY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "support": 3
+          },
+          "EXPENSIVE": {
+            "precision": 1.0,
+            "recall": 0.944,
+            "f1": 0.971,
+            "tp": 17,
+            "fp": 0,
+            "fn": 1,
+            "support": 18
+          },
+          "LATE": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 6,
+            "fp": 0,
+            "fn": 0,
+            "support": 6
+          },
+          "MISSING_ITEM": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 21,
+            "fp": 0,
+            "fn": 0,
+            "support": 21
+          },
+          "NOT_FRESH": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 9,
+            "fp": 0,
+            "fn": 0,
+            "support": 9
+          },
+          "RUDE": {
+            "precision": 1.0,
+            "recall": 0.789,
+            "f1": 0.882,
+            "tp": 15,
+            "fp": 0,
+            "fn": 4,
+            "support": 19
+          },
+          "SAUCE_SPILL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 23,
+            "fp": 0,
+            "fn": 0,
+            "support": 23
+          },
+          "SMALL": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 20,
+            "fp": 0,
+            "fn": 0,
+            "support": 20
+          },
+          "TOO_SALTY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 5,
+            "fp": 0,
+            "fn": 0,
+            "support": 5
+          },
+          "TOO_SPICY": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 13,
+            "fp": 0,
+            "fn": 0,
+            "support": 13
+          }
+        }
+      },
+      "aspect_sentiment_pairs": {
+        "n": 400,
+        "micro": {
+          "precision": 0.901,
+          "recall": 0.98,
+          "f1": 0.939,
+          "tp": 448,
+          "fp": 49,
+          "fn": 9
+        },
+        "per_code": {
+          "DELIVERY:negative": {
+            "precision": 1.0,
+            "recall": 0.958,
+            "f1": 0.979,
+            "tp": 23,
+            "fp": 0,
+            "fn": 1,
+            "support": 24
+          },
+          "DELIVERY:positive": {
+            "precision": 1.0,
+            "recall": 0.964,
+            "f1": 0.982,
+            "tp": 27,
+            "fp": 0,
+            "fn": 1,
+            "support": 28
+          },
+          "FRESHNESS:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 9,
+            "fp": 0,
+            "fn": 0,
+            "support": 9
+          },
+          "FRESHNESS:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 29,
+            "fp": 0,
+            "fn": 0,
+            "support": 29
+          },
+          "HYGIENE:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 3,
+            "fp": 0,
+            "fn": 0,
+            "support": 3
+          },
+          "PACKAGING:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 37,
+            "fp": 0,
+            "fn": 0,
+            "support": 37
+          },
+          "PACKAGING:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 36,
+            "fp": 0,
+            "fn": 0,
+            "support": 36
+          },
+          "PORTION:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 20,
+            "fp": 0,
+            "fn": 0,
+            "support": 20
+          },
+          "PORTION:positive": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 23,
+            "fp": 0,
+            "fn": 0,
+            "support": 23
+          },
+          "PRICE:negative": {
+            "precision": 0.895,
+            "recall": 0.944,
+            "f1": 0.919,
+            "tp": 17,
+            "fp": 2,
+            "fn": 1,
+            "support": 18
+          },
+          "PRICE:positive": {
+            "precision": 1.0,
+            "recall": 0.973,
+            "f1": 0.986,
+            "tp": 36,
+            "fp": 0,
+            "fn": 1,
+            "support": 37
+          },
+          "SERVICE:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 19,
+            "fp": 0,
+            "fn": 0,
+            "support": 19
+          },
+          "TASTE:negative": {
+            "precision": 0.633,
+            "recall": 1.0,
+            "f1": 0.775,
+            "tp": 50,
+            "fp": 29,
+            "fn": 0,
+            "support": 50
+          },
+          "TASTE:positive": {
+            "precision": 0.845,
+            "recall": 0.951,
+            "f1": 0.895,
+            "tp": 98,
+            "fp": 18,
+            "fn": 5,
+            "support": 103
+          },
+          "WRONG_ITEM:negative": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "tp": 21,
+            "fp": 0,
+            "fn": 0,
+            "support": 21
+          }
+        }
+      },
+      "sentiment_accuracy": 0.958,
+      "issue_set_exact_match": 0.985,
+      "stats": {
+        "llm": 400,
+        "fallback": 0,
+        "dropped_unsupported": 0,
+        "errors": []
+      },
+      "usage": {
+        "model": "gemini-3.5-flash-lite",
+        "total": {
+          "calls": 40,
+          "prompt_tokens": 44724,
+          "completion_tokens": 29512,
+          "total_tokens": 74236,
+          "retries": 3,
+          "cost_usd": 0.087197,
+          "latency_s": 161.157
+        },
+        "by_step": {
+          "extract_few": {
+            "calls": 40,
+            "prompt_tokens": 44724,
+            "completion_tokens": 29512,
+            "total_tokens": 74236,
+            "retries": 3,
+            "cost_usd": 0.087197,
+            "latency_s": 161.157
+          }
+        },
+        "note": "chi phí là ước tính theo đơn giá cấu hình (LLM_PRICE_IN_PER_M/LLM_PRICE_OUT_PER_M)"
+      },
+      "wall_seconds": 161.7,
+      "model": "gemini-3.5-flash-lite",
+      "llm_only": null
+    }
+  }
+}

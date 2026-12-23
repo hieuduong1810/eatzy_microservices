@@ -113,7 +113,7 @@ class LLMClient:
 
 class GeminiClient(LLMClient):
     def __init__(self, api_key: str | None = None, model: str | None = None, budget: Budget | None = None, timeout: float | None = None,
-                 max_retries: int = 3, transport: httpx.BaseTransport | None = None, sleep=time.sleep):
+                 max_retries: int = 5, transport: httpx.BaseTransport | None = None, sleep=time.sleep):
         super().__init__(budget)
         self.api_key = api_key or config.GEMINI_KEY
         if not self.api_key:
@@ -137,6 +137,10 @@ class GeminiClient(LLMClient):
         return {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": gen}
 
     def _call(self, system, user, schema, temperature, max_tokens):
+        gap = float(os.getenv("LLM_MIN_INTERVAL_S", "0")) - (time.monotonic() - getattr(self, "_last", 0.0))  # giãn nhịp gọi để tránh vượt hạn mức
+        if gap > 0:
+            self._sleep(gap)
+        self._last = time.monotonic()
         body, retries = self._body(system, user, schema, temperature, max_tokens), 0
         last: Exception | None = None
         for attempt in range(self.max_retries + 1):
@@ -152,7 +156,7 @@ class GeminiClient(LLMClient):
                     raise last  # 400/401/403: thử lại vô ích; không in thân phản hồi để khỏi lộ dữ liệu
             if attempt < self.max_retries:
                 retries += 1
-                delay = min(20.0, 1.5 * 2 ** attempt) + random.random() * 0.5
+                delay = min(40.0, 2.0 * 2 ** attempt) + random.random() * 0.5
                 log.warning("Gemini lỗi tạm thời, thử lại lần %s sau %.1fs: %s", retries, delay, last)
                 self._sleep(delay)
         raise last or LLMError("Gemini không phản hồi")
