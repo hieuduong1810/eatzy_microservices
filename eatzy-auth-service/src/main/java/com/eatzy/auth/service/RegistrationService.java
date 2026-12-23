@@ -1,0 +1,27 @@
+package com.eatzy.auth.service;
+
+import com.eatzy.auth.domain.User;
+import com.eatzy.common.exception.IdInvalidException;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class RegistrationService {
+    private final UserService users;
+    private final EmailVerificationService verification;
+
+    public RegistrationService(UserService users, EmailVerificationService verification) {
+        this.users = users;
+        this.verification = verification;
+    }
+    /**
+     * User, hashed challenge and encrypted delivery job commit together. SMTP runs after commit.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public User register(User input) throws IdInvalidException {
+        User saved = users.handleCreateUser(input);
+        verification.sendVerificationEmail(saved);
+        return saved;
+    }
+}

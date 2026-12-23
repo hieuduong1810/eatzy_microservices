@@ -1,0 +1,7 @@
+<configuration>
+    <!-- This isolated HTTP test must not connect to a developer's Logstash. -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder><pattern>%level %logger{40} - %msg%n</pattern></encoder>
+    </appender>
+    <root level="WARN"><appender-ref ref="CONSOLE"/></root>
+</configuration>

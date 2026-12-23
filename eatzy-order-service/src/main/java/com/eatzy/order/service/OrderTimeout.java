@@ -1,0 +1,23 @@
+package com.eatzy.order.service;
+
+import com.eatzy.order.domain.Order;
+import java.time.Instant;
+import java.util.Set;
+
+/** Rechecked under the Order write lock, after a scheduler's candidate snapshot may have changed. */
+public enum OrderTimeout {
+    PAYMENT, RESTAURANT_RESPONSE, DRIVER_SEARCH;
+
+    boolean matches(Order order, Instant cutoff) {
+        if (cutoff == null) throw new IllegalArgumentException("Timeout cutoff required");
+        return switch (this) {
+            case PAYMENT -> "VNPAY".equals(order.getPaymentMethod()) && "UNPAID".equals(order.getPaymentStatus())
+                    && ("PENDING".equals(order.getOrderStatus()) || "PREPARING".equals(order.getOrderStatus()))
+                    && before(order.getCreatedAt(), cutoff);
+            case RESTAURANT_RESPONSE -> "PENDING".equals(order.getOrderStatus()) && before(order.getCreatedAt(), cutoff);
+            case DRIVER_SEARCH -> "PREPARING".equals(order.getOrderStatus()) && order.getDriverId() == null
+                    && before(order.getPreparingAt(), cutoff);
+        };
+    }
+    private static boolean before(Instant value, Instant cutoff) { return value != null && value.isBefore(cutoff); }
+}

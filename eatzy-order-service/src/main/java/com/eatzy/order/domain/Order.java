@@ -1,17 +1,34 @@
 package com.eatzy.order.domain;
 
 import jakarta.persistence.*;
+
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
 /**
- * Order entity - Builder Pattern (via Lombok @Builder).
- * Cross-domain references stored as IDs instead of JPA relations.
+ * Order entity - Builder Pattern (via Lombok @Builder). Cross-domain references stored as IDs
+ * instead of JPA relations.
  */
 @Entity
-@Table(name = "orders")
+@Table(
+        name = "orders",
+        uniqueConstraints =
+                @UniqueConstraint(
+                        name = "uk_order_request",
+                        columnNames = {"customer_id", "request_key"}),
+        indexes = {
+            @Index(name = "idx_order_customer_created", columnList = "customer_id,createdAt"),
+            @Index(
+                    name = "idx_order_restaurant_status",
+                    columnList = "restaurant_id,orderStatus,createdAt"),
+            @Index(name = "idx_order_driver_status", columnList = "driver_id,orderStatus"),
+            @Index(name = "idx_order_cleanup", columnList = "orderStatus,createdAt"),
+            @Index(name = "idx_order_driver_created", columnList = "driver_id,createdAt,id"),
+            @Index(name = "idx_order_restaurant_created", columnList = "restaurant_id,createdAt,id")
+        })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -21,6 +38,36 @@ public class Order {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Version private Long version;
+
+    @Column(name = "request_key", length = 100)
+    private String requestKey;
+
+    @Column(length = 64)
+    private String requestFingerprint;
+
+    private String workflowStatus;
+
+    @Column(length = 160)
+    private String activeOperation;
+
+    @Column(columnDefinition = "TEXT")
+    private String paymentUrl;
+
+    private Long restaurantOwnerId;
+    private String customerNameSnapshot;
+    private String customerPhoneSnapshot;
+    private String restaurantNameSnapshot;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal driverEarningSnapshot;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal restaurantEarningSnapshot;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal distanceSnapshot;
 
     // Cross-domain: store ID only (was @ManyToOne User in monolith)
     @Column(name = "customer_id")
@@ -80,6 +127,7 @@ public class Order {
     private String rejectionCode; // OUT_OF_STOCK | OVERLOADED | CLOSED | OTHER
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
+    @org.hibernate.annotations.BatchSize(size = 100)
     private List<OrderItem> orderItems;
 
     // Cross-domain: store voucher IDs (was @ManyToMany Voucher in monolith)

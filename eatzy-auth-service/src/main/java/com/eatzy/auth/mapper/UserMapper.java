@@ -10,6 +10,28 @@ import com.eatzy.auth.domain.res.user.ResUserDTO;
 @Component
 public class UserMapper {
 
+    public ResUserDTO fromPage(com.eatzy.auth.domain.res.user.UserPageView user) {
+        ResUserDTO dto = new ResUserDTO();
+        dto.setId(user.getId());
+        dto.setName(user.getName());
+        dto.setEmail(user.getEmail());
+        dto.setPhoneNumber(user.getPhoneNumber());
+        dto.setGender(user.getGender());
+        dto.setAddress(user.getAddress());
+        dto.setAge(user.getAge());
+        dto.setIsActive(user.getIsActive());
+        dto.setCreatedAt(user.getCreatedAt());
+        dto.setUpdatedAt(user.getUpdatedAt());
+        if (user.getRole() != null) {
+            var role = new ResUserDTO.Role();
+            role.setId(user.getRole().getId());
+            role.setName(user.getRole().getName());
+            role.setActive(user.getRole().isActive());
+            dto.setRole(role);
+        }
+        return dto;
+    }
+
     public ResCreateUserDTO convertToResCreateUserDTO(User user) {
         if (user == null) return null;
         ResCreateUserDTO resUserDTO = new ResCreateUserDTO();
@@ -33,6 +55,7 @@ public class UserMapper {
     public ResUserDTO convertToResUserDTO(User user) {
         if (user == null) return null;
         ResUserDTO resUserDTO = new ResUserDTO();
+        resUserDTO.setIsActive(user.getIsActive());
         ResUserDTO.Role role = new ResUserDTO.Role();
         resUserDTO.setId(user.getId());
         resUserDTO.setName(user.getName());
@@ -46,6 +69,7 @@ public class UserMapper {
         if (user.getRole() != null) {
             role.setId(user.getRole().getId());
             role.setName(user.getRole().getName());
+            role.setActive(user.getRole().isActive());
             resUserDTO.setRole(role);
         }
         return resUserDTO;

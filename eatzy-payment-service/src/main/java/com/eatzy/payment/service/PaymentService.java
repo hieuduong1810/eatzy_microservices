@@ -18,6 +18,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 
 @Service
@@ -70,10 +71,12 @@ public class PaymentService {
         return strategy.processCallback(queryParams);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> processRefund(Long orderId, Long customerId, BigDecimal refundAmount)
             throws IdInvalidException {
         Map<String, Object> result = new HashMap<>();
+
+        validatePaymentAmount(orderId, refundAmount);
 
         Long adminId = getAdminId();
         if (adminId == null)
@@ -122,14 +125,23 @@ public class PaymentService {
         return result;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> processCODPaymentOnDelivery(Long orderId, Long driverId, BigDecimal totalAmount)
             throws IdInvalidException {
         Map<String, Object> result = new HashMap<>();
 
+        validatePaymentAmount(orderId, totalAmount);
+
         Wallet driverWallet = walletService.getWalletByUserId(driverId);
         if (driverWallet == null)
             throw new IdInvalidException("Driver wallet not found");
+
+        Long adminId = getAdminId();
+        if (adminId == null)
+            throw new IdInvalidException("Admin user not found");
+        Wallet adminWallet = walletService.getWalletByUserId(adminId);
+        if (adminWallet == null)
+            throw new IdInvalidException("Admin wallet not found");
 
         WalletTransaction driverTransaction = WalletTransaction.builder()
                 .wallet(driverWallet)
@@ -143,27 +155,27 @@ public class PaymentService {
                 .build();
         walletTransactionService.createWalletTransaction(driverTransaction);
 
-        Long adminId = getAdminId();
-        if (adminId != null) {
-            Wallet adminWallet = walletService.getWalletByUserId(adminId);
-            if (adminWallet != null) {
-                WalletTransaction adminTransaction = WalletTransaction.builder()
-                        .wallet(adminWallet)
-                        .transactionType(TransactionType.COD_RECEIVED)
-                        .amount(totalAmount)
-                        .balanceAfter(adminWallet.getBalance().add(totalAmount))
-                        .description("COD payment received from order #" + orderId)
-                        .orderId(orderId)
-                        .status("SUCCESS")
-                        .transactionDate(Instant.now())
-                        .build();
-                walletTransactionService.createWalletTransaction(adminTransaction);
-            }
-        }
+        WalletTransaction adminTransaction = WalletTransaction.builder()
+                .wallet(adminWallet)
+                .transactionType(TransactionType.COD_RECEIVED)
+                .amount(totalAmount)
+                .balanceAfter(adminWallet.getBalance().add(totalAmount))
+                .description("COD payment received from order #" + orderId)
+                .orderId(orderId)
+                .status("SUCCESS")
+                .transactionDate(Instant.now())
+                .build();
+        walletTransactionService.createWalletTransaction(adminTransaction);
 
         result.put("success", true);
         result.put("message", "COD payment recorded successfully");
         return result;
+    }
+
+    private void validatePaymentAmount(Long orderId, BigDecimal amount) throws IdInvalidException {
+        if (orderId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IdInvalidException("Order ID and positive payment amount are required");
+        }
     }
 
     public Map<String, BigDecimal> calculateCommissions(BigDecimal deliveryFee, BigDecimal subtotal) {
@@ -194,91 +206,24 @@ public class PaymentService {
         return commissions;
     }
 
+    @Transactional(readOnly = true)
     public BigDecimal calculateVoucherDiscount(List<Long> voucherIds, BigDecimal subtotal, Long restaurantId,
             Long customerId, BigDecimal deliveryFee) {
-        if (voucherIds == null || voucherIds.isEmpty() || subtotal == null)
-            return BigDecimal.ZERO;
-
-        BigDecimal totalDiscount = BigDecimal.ZERO;
+        if (voucherIds == null || voucherIds.isEmpty()) return BigDecimal.ZERO;
+        if (voucherIds.size() > 20 || voucherIds.stream().anyMatch(id -> id == null || id <= 0)
+                || restaurantId == null || restaurantId <= 0 || customerId != null && customerId <= 0)
+            throw new IllegalArgumentException("Valid quote identities and at most 20 vouchers are required");
+        BigDecimal shipping = deliveryFee == null ? BigDecimal.ZERO : deliveryFee;
+        VoucherDiscountPolicy.validateOrderAmounts(subtotal, shipping);
+        var eligible = new java.util.ArrayList<Voucher>();
         Instant now = Instant.now();
-
-        for (Long vId : voucherIds) {
-            Voucher v = voucherService.findVoucherEntityById(vId);
-            if (v == null || !v.getActive())
-                continue;
-
-            // Time validation
-            if (v.getStartDate() != null && now.isBefore(v.getStartDate()))
-                continue;
-            if (v.getEndDate() != null && now.isAfter(v.getEndDate()))
-                continue;
-
-            // Quantity validation
-            if (v.getRemainingQuantity() != null && v.getRemainingQuantity() <= 0)
-                continue;
-
-            // Khung giờ (giờ Việt Nam)
-            if (v.getStartHour() != null && v.getEndHour() != null) {
-                java.time.ZonedDateTime vn = now.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-                int h = vn.getHour();
-                boolean in = v.getStartHour() <= v.getEndHour() ? (h >= v.getStartHour() && h < v.getEndHour())
-                        : (h >= v.getStartHour() || h < v.getEndHour());
-                if (!in) continue;
-                if (v.getDaysOfWeek() != null && !v.getDaysOfWeek().isBlank()
-                        && !java.util.Arrays.asList(v.getDaysOfWeek().split(",")).contains(String.valueOf(vn.getDayOfWeek().getValue()))) continue;
-            }
-
-            // Minimum order value validation
-            if (v.getMinOrderValue() != null && subtotal.compareTo(v.getMinOrderValue()) < 0)
-                continue;
-
-            // Restaurant validation
-            if (v.getRestaurantIds() != null && !v.getRestaurantIds().isEmpty()) {
-                if (!v.getRestaurantIds().contains(restaurantId))
-                    continue;
-            }
-
-            // Usage validation
-            if (customerId != null && v.getUsageLimitPerUser() != null) {
-                try {
-                    Long usageCount = orderServiceClient.countByCustomerIdAndVoucherId(customerId, vId);
-                    if (usageCount != null && usageCount >= v.getUsageLimitPerUser()) {
-                        continue; // limit reached
-                    }
-                } catch (Exception e) {
-                    continue; // fail-safe: ignore voucher if checking fails
-                }
-            }
-
-            BigDecimal currentDiscount = BigDecimal.ZERO;
-            if ("PERCENTAGE".equalsIgnoreCase(v.getDiscountType())) {
-                currentDiscount = subtotal.multiply(v.getDiscountValue()).divide(new BigDecimal("100"), 2,
-                        BigDecimal.ROUND_HALF_UP);
-                if (v.getMaxDiscountAmount() != null && currentDiscount.compareTo(v.getMaxDiscountAmount()) > 0) {
-                    currentDiscount = v.getMaxDiscountAmount();
-                }
-            } else if ("FIXED".equalsIgnoreCase(v.getDiscountType())) {
-                currentDiscount = v.getDiscountValue();
-            } else if ("FREESHIP".equalsIgnoreCase(v.getDiscountType()) && deliveryFee != null) {
-                // Free shipping: discount is limited by voucher's discountValue
-                // If deliveryFee < discountValue, only deduct deliveryFee (don't over-discount)
-                // If deliveryFee >= discountValue, only deduct discountValue (cap at voucher
-                // value)
-                if (deliveryFee.compareTo(v.getDiscountValue()) < 0) {
-                    currentDiscount = deliveryFee;
-                } else {
-                    currentDiscount = v.getDiscountValue();
-                }
-            }
-
-            totalDiscount = totalDiscount.add(currentDiscount);
-            // Optionally, we could limit discount so it doesn't exceed subtotal
-            if (totalDiscount.compareTo(subtotal) >= 0) {
-                return subtotal;
-            }
+        for (Long id : voucherIds.stream().distinct().sorted().toList()) {
+            Voucher v = voucherService.findVoucherEntityById(id);
+            if (!VoucherDiscountPolicy.eligible(v, restaurantId, subtotal, customerId, 0, now)) continue;
+            long used = v.getUsageLimitPerUser() == null ? 0 : voucherService.countUsage(customerId, id);
+            if (VoucherDiscountPolicy.eligible(v, restaurantId, subtotal, customerId, used, now)) eligible.add(v);
         }
-
-        return totalDiscount;
+        return VoucherDiscountPolicy.discount(eligible, subtotal, shipping);
     }
 
     private BigDecimal getSystemConfigValue(String key, BigDecimal defaultValue) {

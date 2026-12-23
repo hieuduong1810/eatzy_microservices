@@ -25,54 +25,49 @@ public class EmailVerificationService {
 
     private final EmailVerificationRepository emailVerificationRepository;
     private final UserRepository userRepository;
-    private final EmailService emailService;
-    private final Random random = new Random();
+    private final OtpDeliveryStore deliveries;
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
+    private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder otpEncoder = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
 
     public EmailVerificationService(
             EmailVerificationRepository emailVerificationRepository,
             UserRepository userRepository,
-            EmailService emailService) {
+            OtpDeliveryStore deliveries) {
         this.emailVerificationRepository = emailVerificationRepository;
         this.userRepository = userRepository;
-        this.emailService = emailService;
+        this.deliveries = deliveries;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void sendVerificationEmail(User user) throws IdInvalidException {
         if (user == null) {
             throw new IdInvalidException("User không được để trống");
         }
 
+        user = userRepository.findLockedByEmail(user.getEmail()).orElseThrow(() -> new IdInvalidException("Invalid verification request"));
+        if (user.isAccountBlocked() || emailVerificationRepository.existsByUserAndIsVerifiedTrue(user)) {
+            throw new IdInvalidException("Account cannot be activated through email verification");
+        }
         if (user.getIsActive() != null && user.getIsActive()) {
             throw new IdInvalidException("Tài khoản đã được kích hoạt");
         }
 
-        emailVerificationRepository.findByUserAndIsVerifiedFalse(user)
-                .ifPresent(existing -> {
-                    emailVerificationRepository.delete(existing);
-                    log.info("Deleted existing unverified OTP for user: {}", user.getEmail());
-                });
+        Optional<EmailVerification> pending = emailVerificationRepository.findByUserAndIsVerifiedFalse(user);
+        if (pending.isPresent()) {
+            if (pending.get().getCreatedAt().isAfter(Instant.now().minusSeconds(60)))
+                throw new IdInvalidException("Please wait at least one minute before requesting another code");
+            emailVerificationRepository.delete(pending.get());
+        }
 
         String otpCode = generateOtp();
         Instant expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES);
-        EmailVerification verification = new EmailVerification(user, otpCode, expiresAt);
-        emailVerificationRepository.save(verification);
-
-        try {
-            String baseUrl = getBaseUrl();
-            emailService.sendVerificationEmail(
-                    user.getEmail(),
-                    user.getName() != null ? user.getName() : "User",
-                    otpCode,
-                    baseUrl);
-            log.info("Verification OTP email sent successfully to: {}", user.getEmail());
-        } catch (Exception e) {
-            log.error("Failed to send verification email to: {}", user.getEmail(), e);
-            throw new IdInvalidException("Không thể gửi email xác thực. Vui lòng thử lại sau.");
-        }
+        EmailVerification verification = new EmailVerification(user, otpEncoder.encode(otpCode), expiresAt);
+        emailVerificationRepository.saveAndFlush(verification);
+        deliveries.enqueue(verification, new OtpDeliveryStore.Payload(user.getEmail(),
+                user.getName() != null ? user.getName() : "User", otpCode, getBaseUrl()));
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void resendVerificationEmail(String email) throws IdInvalidException {
         User user = userRepository.findByEmail(email);
 
@@ -99,51 +94,31 @@ public class EmailVerificationService {
         sendVerificationEmail(user);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = IdInvalidException.class)
     public User verifyEmail(String email, String otpCode) throws IdInvalidException {
-        if (email == null || email.trim().isEmpty()) {
-            throw new IdInvalidException("Email không được để trống");
+        if (email == null || otpCode == null || !otpCode.matches("[0-9]{6}"))
+            throw new IdInvalidException("Invalid verification code");
+        User user = userRepository.findLockedByEmail(email)
+                .orElseThrow(() -> new IdInvalidException("Invalid verification code"));
+        if (user.isAccountBlocked() || Boolean.TRUE.equals(user.getIsActive())
+                || emailVerificationRepository.existsByUserAndIsVerifiedTrue(user))
+            throw new IdInvalidException("Account cannot be activated through email verification");
+        EmailVerification verification = emailVerificationRepository.findByUserAndIsVerifiedFalse(user)
+                .orElseThrow(() -> new IdInvalidException("Invalid verification code"));
+        if (verification.isExpired() || verification.getFailedAttempts() >= 5)
+            throw new IdInvalidException("Verification code expired; request a new code");
+        // Plain-text challenges from before this migration must be reissued.
+        if (verification.getOtpCode() == null || !verification.getOtpCode().startsWith("$2")
+                || !otpEncoder.matches(otpCode, verification.getOtpCode())) {
+            verification.setFailedAttempts(verification.getFailedAttempts() + 1);
+            emailVerificationRepository.save(verification);
+            throw new IdInvalidException("Invalid verification code");
         }
-
-        if (otpCode == null || otpCode.trim().isEmpty()) {
-            throw new IdInvalidException("Mã OTP không được để trống");
-        }
-
-        Optional<EmailVerification> verificationOpt = emailVerificationRepository
-                .findByEmailAndOtpCodeAndIsVerifiedFalse(email, otpCode);
-
-        if (verificationOpt.isEmpty()) {
-            throw new IdInvalidException("Mã OTP không hợp lệ hoặc đã được sử dụng");
-        }
-
-        EmailVerification verification = verificationOpt.get();
-
-        if (verification.isExpired()) {
-            throw new IdInvalidException(
-                    "Mã OTP đã hết hạn. Vui lòng yêu cầu gửi lại mã mới");
-        }
-
         verification.setIsVerified(true);
         verification.setVerifiedAt(Instant.now());
         emailVerificationRepository.save(verification);
-
-        User user = verification.getUser();
         user.setIsActive(true);
-        userRepository.save(user);
-
-        try {
-            String baseUrl = getBaseUrl();
-            emailService.sendWelcomeEmail(
-                    user.getEmail(),
-                    user.getName() != null ? user.getName() : "User",
-                    baseUrl);
-        } catch (Exception e) {
-            log.warn("Failed to send welcome email to: {}", user.getEmail(), e);
-        }
-
-        log.info("Email verified successfully for user: {}", user.getEmail());
-
-        return user;
+        return userRepository.save(user);
     }
 
     public boolean isEmailVerified(String email) {
@@ -169,29 +144,8 @@ public class EmailVerificationService {
         return String.valueOf(otp);
     }
 
-    private String getBaseUrl() {
-        try {
-            ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder
-                    .getRequestAttributes();
-            if (attributes != null) {
-                HttpServletRequest request = attributes.getRequest();
-                String scheme = request.getScheme();
-                String serverName = request.getServerName();
-                int serverPort = request.getServerPort();
+    @org.springframework.beans.factory.annotation.Value("${eatzy.auth.public-base-url:http://localhost:8080}")
+    private String publicBaseUrl;
 
-                StringBuilder baseUrl = new StringBuilder();
-                baseUrl.append(scheme).append("://").append(serverName);
-
-                if (("http".equals(scheme) && serverPort != 80) ||
-                        ("https".equals(scheme) && serverPort != 443)) {
-                    baseUrl.append(":").append(serverPort);
-                }
-
-                return baseUrl.toString();
-            }
-        } catch (Exception e) {
-            log.warn("Could not extract base URL from request: {}", e.getMessage());
-        }
-        return "http://localhost:8080";
-    }
+    private String getBaseUrl() { return publicBaseUrl; }
 }

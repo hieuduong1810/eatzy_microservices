@@ -1,6 +1,15 @@
 x-env-mapping: &env-mapping
+  OTP_DELIVERY_KEY: ${OTP_DELIVERY_KEY:?Set a persistent Base64-encoded 32-byte OTP delivery key}
+  EATZY_METRICS_TOKEN: ${EATZY_METRICS_TOKEN:-}
   EUREKA_URL: http://eatzy-discovery-server:8761/eureka/
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eatzy-discovery-server:8761/eureka/
+  # Single-instance local services keep their identity when Docker replaces a container.
+  EUREKA_INSTANCE_INSTANCE_ID: "$${spring.application.name}:$${server.port}"
+  EUREKA_CLIENT_REGISTRY_FETCH_INTERVAL_SECONDS: "5"
+  EUREKA_CLIENT_INITIAL_INSTANCE_INFO_REPLICATION_INTERVAL_SECONDS: "5"
+  EUREKA_INSTANCE_LEASE_RENEWAL_INTERVAL_IN_SECONDS: "10"
+  EUREKA_INSTANCE_LEASE_EXPIRATION_DURATION_IN_SECONDS: "30"
+  SPRING_CLOUD_LOADBALANCER_CACHE_ENABLED: "false"
   DB_HOST: ${LOCAL_DB_HOST:-host.docker.internal}
   DB_PORT: ${LOCAL_DB_PORT:-3307}
   REDIS_HOST: redis
@@ -13,6 +22,9 @@ x-env-mapping: &env-mapping
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   SPRING_CONFIG_IMPORT: optional:configserver:http://eatzy-config-server:8888
   JWT_KEYSTORE_PATH: file:/app/eatzy.jks
+  # Local readiness must not wait for an external SMTP server on every health probe.
+  # This only disables the mail health probe; sending mail still uses normal SMTP config.
+  MANAGEMENT_HEALTH_MAIL_ENABLED: ${LOCAL_MAIL_HEALTH_ENABLED:-false}
 
 services:
   # ==========================================
@@ -99,11 +111,17 @@ services:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-discovery-server:latest
     build:
       context: .
-      dockerfile: eatzy-discovery-server/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-discovery-server
     container_name: eatzy-discovery-server
     restart: always
     environment:
       JAVA_TOOL_OPTIONS: ${LOCAL_JAVA_TOOL_OPTIONS:--Xms64m -Xmx384m}
+      # Local only: expire dead containers promptly; production keeps its separate policy.
+      EUREKA_SERVER_ENABLE_SELF_PRESERVATION: "false"
+      EUREKA_SERVER_EVICTION_INTERVAL_TIMER_IN_MS: "5000"
+      EUREKA_SERVER_USE_READ_ONLY_RESPONSE_CACHE: "false"
     ports:
       - "8761:8761"
     healthcheck:
@@ -117,7 +135,9 @@ services:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-config-server:latest
     build:
       context: .
-      dockerfile: eatzy-config-server/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-config-server
     container_name: eatzy-config-server
     restart: always
     healthcheck:
@@ -144,7 +164,9 @@ services:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-api-gateway:latest
     build:
       context: .
-      dockerfile: eatzy-api-gateway/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-api-gateway
     container_name: eatzy-api-gateway
     restart: always
     healthcheck:
@@ -162,16 +184,21 @@ services:
         condition: service_healthy
       eatzy-config-server:
         condition: service_healthy
+      eatzy-auth-service:
+        condition: service_healthy
     env_file:
       - .env
     environment:
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004}
       <<: *env-mapping
 
   eatzy-auth-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-auth-service:latest
     build:
       context: .
-      dockerfile: eatzy-auth-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-auth-service
     container_name: eatzy-auth-service
     restart: always
     healthcheck:
@@ -179,7 +206,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 120s
+      # Cold startup with all Java services can exceed five minutes on local Docker.
+      start_period: ${LOCAL_AUTH_START_PERIOD:-600s}
     ports:
       - "8081:8081"
     depends_on:
@@ -194,6 +222,13 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_AUTH_TOKEN:-}
+      EATZY_ORDER_SERVICE_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_PAYMENT_SERVICE_TOKEN: ${INTERNAL_PAYMENT_TOKEN:-}
+      EATZY_RESTAURANT_SERVICE_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
+      EATZY_COMMUNICATION_SERVICE_TOKEN: ${INTERNAL_COMMUNICATION_TOKEN:-}
+      EATZY_CART_SERVICE_TOKEN: ${INTERNAL_CART_TOKEN:-}
+      EATZY_INTERACTION_SERVICE_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
       <<: *env-mapping
     volumes:
       - type: bind
@@ -207,7 +242,9 @@ services:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-restaurant-service:latest
     build:
       context: .
-      dockerfile: eatzy-restaurant-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-restaurant-service
     container_name: eatzy-restaurant-service
     restart: always
     healthcheck:
@@ -230,13 +267,19 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
+      EATZY_ORDER_SERVICE_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_CART_SERVICE_TOKEN: ${INTERNAL_CART_TOKEN:-}
+      EATZY_INTERACTION_SERVICE_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
       <<: *env-mapping
 
   eatzy-order-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-order-service:latest
     build:
       context: .
-      dockerfile: eatzy-order-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-order-service
     container_name: eatzy-order-service
     restart: always
     healthcheck:
@@ -259,13 +302,20 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_PAYMENT_SERVICE_TOKEN: ${INTERNAL_PAYMENT_TOKEN:-}
+      EATZY_COMMUNICATION_SERVICE_TOKEN: ${INTERNAL_COMMUNICATION_TOKEN:-}
+      EATZY_RESTAURANT_SERVICE_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
+      EATZY_INTERACTION_SERVICE_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
       <<: *env-mapping
 
   eatzy-communication-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-communication-service:latest
     build:
       context: .
-      dockerfile: eatzy-communication-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-communication-service
     container_name: eatzy-communication-service
     restart: always
     healthcheck:
@@ -288,13 +338,17 @@ services:
     env_file:
       - .env
     environment:
+      APP_ALLOWED_ORIGINS: ${APP_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004}
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_COMMUNICATION_TOKEN:-}
       <<: *env-mapping
 
   eatzy-cart-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-cart-service:latest
     build:
       context: .
-      dockerfile: eatzy-cart-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-cart-service
     container_name: eatzy-cart-service
     restart: always
     healthcheck:
@@ -315,13 +369,16 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_CART_TOKEN:-}
       <<: *env-mapping
 
   eatzy-payment-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-payment-service:latest
     build:
       context: .
-      dockerfile: eatzy-payment-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-payment-service
     container_name: eatzy-payment-service
     restart: always
     healthcheck:
@@ -342,13 +399,19 @@ services:
     env_file:
       - .env
     environment:
+      VNPAY_RETURNURL: ${VNPAY_RETURN_URL:-}
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_PAYMENT_TOKEN:-}
+      EATZY_ORDER_SERVICE_TOKEN: ${INTERNAL_ORDER_TOKEN:-}
+      EATZY_PAYMENT_TREASURY_USER_ID: ${PAYMENT_TREASURY_USER_ID:-}
       <<: *env-mapping
 
   eatzy-interaction-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-interaction-service:latest
     build:
       context: .
-      dockerfile: eatzy-interaction-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-interaction-service
     container_name: eatzy-interaction-service
     restart: always
     healthcheck:
@@ -371,13 +434,17 @@ services:
     env_file:
       - .env
     environment:
+      EATZY_INTERNAL_TOKEN: ${INTERNAL_INTERACTION_TOKEN:-}
+      EATZY_RESTAURANT_SERVICE_TOKEN: ${INTERNAL_RESTAURANT_TOKEN:-}
       <<: *env-mapping
 
   eatzy-system-config-service:
     image: ${DOCKERHUB_USER:-hieuduong1810}/eatzy-system-config-service:latest
     build:
       context: .
-      dockerfile: eatzy-system-config-service/Dockerfile
+      dockerfile: Dockerfile.local
+      args:
+        SERVICE_NAME: eatzy-system-config-service
     container_name: eatzy-system-config-service
     restart: always
     healthcheck:

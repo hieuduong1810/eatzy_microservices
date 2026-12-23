@@ -1,6 +1,7 @@
 package com.eatzy.cart.domain;
 
 import jakarta.persistence.*;
+
 import lombok.*;
 
 @Entity

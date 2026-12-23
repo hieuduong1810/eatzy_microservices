@@ -28,6 +28,11 @@ public class ResRestaurantDTO {
     private BigDecimal commissionRate;
     private BigDecimal averageRating;
     private Integer reviewCount;
+    private Integer oneStarCount;
+    private Integer twoStarCount;
+    private Integer threeStarCount;
+    private Integer fourStarCount;
+    private Integer fiveStarCount;
     private String schedule;
     private String avatarUrl;
     private String coverImageUrl;

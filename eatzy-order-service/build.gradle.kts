@@ -2,12 +2,16 @@ plugins {
     java
 }
 
+tasks.test {
+    inputs.property("auditMariaDb", providers.environmentVariable("EATZY_AUDIT_MARIADB").orElse("false"))
+}
+
 dependencies {
     // Common module
     implementation(project(":eatzy-common"))
 
     // Web
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
 
     // JPA + Database
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
@@ -15,7 +19,7 @@ dependencies {
 
     // Security + JWT
     implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
 
     // Eureka Client
     implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
@@ -33,7 +37,7 @@ dependencies {
     implementation("com.fasterxml.jackson.core:jackson-annotations")
 
     // Kafka
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // Redis (for driver rejection tracking)
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
@@ -46,7 +50,8 @@ dependencies {
 
     // Test
     // OpenAPI / Swagger
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testRuntimeOnly("com.h2database:h2")
 }

@@ -25,10 +25,14 @@ public class RestaurantController {
 
     private final RestaurantService restaurantService;
     private final RestaurantMapper restaurantMapper;
+    private final com.eatzy.restaurant.service.MenuReadService menuReads;
+    private final com.eatzy.restaurant.service.PublicCatalogPageCache publicPages;
 
-    public RestaurantController(RestaurantService restaurantService, RestaurantMapper restaurantMapper) {
+    public RestaurantController(RestaurantService restaurantService, RestaurantMapper restaurantMapper,com.eatzy.restaurant.service.MenuReadService menuReads,com.eatzy.restaurant.service.PublicCatalogPageCache publicPages) {
         this.restaurantService = restaurantService;
         this.restaurantMapper = restaurantMapper;
+        this.menuReads=menuReads;
+        this.publicPages=publicPages;
     }
 
     // ==================== CRUD APIs ====================
@@ -52,8 +56,8 @@ public class RestaurantController {
     @GetMapping("/restaurants")
     @ApiMessage("Get all restaurants")
     public ResponseEntity<ResultPaginationDTO> getAllRestaurants(
-            @Filter Specification<Restaurant> spec, Pageable pageable) {
-        ResultPaginationDTO result = restaurantService.getAllRestaurants(spec, pageable);
+            @Filter Specification<Restaurant> spec, Pageable pageable,@RequestParam(value="filter",required=false) String filter) {
+        ResultPaginationDTO result = filter==null || filter.isBlank()?publicPages.page(pageable):restaurantService.getAllRestaurants(spec,pageable);
         return ResponseEntity.ok(result);
     }
 
@@ -140,19 +144,16 @@ public class RestaurantController {
             @RequestParam(value = "latitude", required = false) BigDecimal lat,
             @RequestParam(value = "longitude", required = false) BigDecimal lng,
             @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "search", required = false) String search,
             @Filter Specification<Restaurant> spec, Pageable pageable) {
-        return ResponseEntity.ok(restaurantService.getNearbyRestaurants(lat, lng, keyword, spec, pageable));
+        return ResponseEntity.ok(restaurantService.getNearbyRestaurants(lat, lng, keyword == null || keyword.isBlank() ? search : keyword, spec, pageable));
     }
 
     @GetMapping("/restaurants/{id}/menu")
     @ApiMessage("Get restaurant menu")
     public ResponseEntity<ResRestaurantMenuDTO> getRestaurantMenu(
             @PathVariable("id") Long id) throws IdInvalidException {
-        Restaurant restaurant = restaurantService.getRestaurantById(id);
-        if (restaurant == null) {
-            throw new IdInvalidException("Restaurant not found with id: " + id);
-        }
-        return ResponseEntity.ok(restaurantMapper.convertToMenuDTO(restaurant));
+        return ResponseEntity.ok(menuReads.menu(id));
     }
 
     @GetMapping("/restaurants/slug/{slug}")

@@ -45,6 +45,7 @@ public class CustomerProfileService {
     }
 
     public CustomerProfile createCustomerProfile(CustomerProfile customerProfile) throws IdInvalidException {
+        if (customerProfile.getId() != 0) throw new IdInvalidException("New records must not include an ID");
         // check user exists
         if (customerProfile.getUser() != null) {
             User user = this.userService.getUserById(customerProfile.getUser().getId());
@@ -84,7 +85,10 @@ public class CustomerProfileService {
     }
 
     public ResultPaginationDTO getAllCustomerProfiles(Specification<CustomerProfile> spec, Pageable pageable) {
-        Page<CustomerProfile> page = this.customerProfileRepository.findAll(spec, pageable);
+        Page<com.eatzy.auth.domain.res.customerProfile.CustomerPageRow> page =
+                this.customerProfileRepository.findBy(
+                        spec == null ? (root, query, cb) -> null : spec,
+                        query -> query.as(com.eatzy.auth.domain.res.customerProfile.CustomerPageRow.class).page(pageable));
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
         meta.setPage(pageable.getPageNumber() + 1);
@@ -94,7 +98,7 @@ public class CustomerProfileService {
         result.setMeta(meta);
 
         List<ResCustomerProfileDTO> dtoList = page.getContent().stream()
-                .map(customerProfileMapper::convertToDTO)
+                .map(customerProfileMapper::convertPageToDTO)
                 .collect(Collectors.toList());
         result.setResult(dtoList);
         return result;
@@ -118,7 +122,9 @@ public class CustomerProfileService {
         return this.getCustomerProfileByUserId(user.getId());
     }
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public CustomerProfile createCurrentUserProfile(CustomerProfile customerProfile) throws IdInvalidException {
+        if (customerProfile.getId() != 0) throw new IdInvalidException("New records must not include an ID");
         String userEmail = SecurityUtils.getCurrentUserLogin()
                 .orElseThrow(() -> new IdInvalidException("No authenticated user found"));
 
@@ -132,10 +138,12 @@ public class CustomerProfileService {
             throw new IdInvalidException("Customer profile already exists for the current user");
         }
 
+        if (customerProfile.getUser() != null) user = userService.updateCurrentPersonalDetails(customerProfile.getUser());
         customerProfile.setUser(user);
         return customerProfileRepository.save(customerProfile);
     }
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public CustomerProfile updateCurrentUserProfile(CustomerProfile customerProfile) throws IdInvalidException {
         String userEmail = SecurityUtils.getCurrentUserLogin()
                 .orElseThrow(() -> new IdInvalidException("No authenticated user found"));
@@ -148,6 +156,10 @@ public class CustomerProfileService {
         CustomerProfile currentProfile = this.getCustomerProfileByUserId(user.getId());
         if (currentProfile == null) {
             throw new IdInvalidException("Customer profile not found for the current user");
+        }
+
+        if (customerProfile.getUser() != null) {
+            currentProfile.setUser(userService.updateCurrentPersonalDetails(customerProfile.getUser()));
         }
 
         // Update fields

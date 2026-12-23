@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# Local Compose builds Java from source; release Dockerfiles still consume CI-built JARs.
+FROM eclipse-temurin:17-jdk-noble AS java-build
+WORKDIR /workspace
+ENV GRADLE_USER_HOME=/root/.gradle
+COPY gradlew gradlew.bat settings.gradle.kts build.gradle.kts ./
+COPY gradle/ gradle/
+COPY scripts/java/ scripts/java/
+COPY eatzy-common/ eatzy-common/
+COPY eatzy-discovery-server/ eatzy-discovery-server/
+COPY eatzy-config-server/ eatzy-config-server/
+COPY eatzy-api-gateway/ eatzy-api-gateway/
+COPY eatzy-auth-service/ eatzy-auth-service/
+COPY eatzy-restaurant-service/ eatzy-restaurant-service/
+COPY eatzy-order-service/ eatzy-order-service/
+COPY eatzy-cart-service/ eatzy-cart-service/
+COPY eatzy-payment-service/ eatzy-payment-service/
+COPY eatzy-communication-service/ eatzy-communication-service/
+COPY eatzy-interaction-service/ eatzy-interaction-service/
+COPY eatzy-system-config-service/ eatzy-system-config-service/
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew
+RUN --mount=type=cache,target=/root/.gradle \
+    ./gradlew prepareDockerArtifacts --no-daemon --no-parallel --console=plain
+
+FROM eclipse-temurin:17-jre-noble AS runtime
+ARG SERVICE_NAME
+WORKDIR /app
+COPY --from=java-build /workspace/docker-artifacts/${SERVICE_NAME}.jar /app/app.jar
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

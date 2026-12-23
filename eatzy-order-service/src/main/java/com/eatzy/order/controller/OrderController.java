@@ -1,8 +1,8 @@
 package com.eatzy.order.controller;
 
-import com.eatzy.common.dto.RestResponse;
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.util.SecurityUtils;
 import com.eatzy.order.domain.Order;
 import com.eatzy.order.dto.request.ReqDeliveryFeeDTO;
 import com.eatzy.order.dto.request.ReqOrderDTO;
@@ -10,9 +10,10 @@ import com.eatzy.order.dto.response.ResDeliveryFeeDTO;
 import com.eatzy.order.dto.response.ResOrderDTO;
 import com.eatzy.order.service.OrderEarningsSummaryService;
 import com.eatzy.order.service.OrderService;
-import com.eatzy.common.util.SecurityUtils;
 import com.turkraft.springfilter.boot.Filter;
+
 import jakarta.validation.Valid;
+
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -29,29 +30,60 @@ public class OrderController {
     private final OrderService orderService;
     private final OrderEarningsSummaryService earningsSummaryService;
 
-    public OrderController(OrderService orderService,
-            OrderEarningsSummaryService earningsSummaryService) {
+    public OrderController(
+            OrderService orderService, OrderEarningsSummaryService earningsSummaryService) {
         this.orderService = orderService;
         this.earningsSummaryService = earningsSummaryService;
+    }
+
+    @GetMapping({"/orders/internal/{id}", "/internal/orders/{id}"})
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('INTERNAL_PAYMENT','INTERNAL_COMMUNICATION','INTERNAL_RESTAURANT','INTERNAL_INTERACTION')")
+    public ResponseEntity<ResOrderDTO> getInternalOrder(@PathVariable Long id)
+            throws IdInvalidException {
+        return ResponseEntity.ok(orderService.getOrderDTOById(id));
+    }
+
+    @GetMapping({
+        "/orders/internal/driver/{driverId}/active",
+        "/internal/orders/driver/{driverId}/active"
+    })
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('INTERNAL_COMMUNICATION')")
+    public ResponseEntity<ResOrderDTO> getInternalActiveOrder(@PathVariable Long driverId) {
+        return ResponseEntity.ok(orderService.getActiveOrderDTOByDriverId(driverId));
     }
 
     // ==================== CRUD ====================
 
     @PostMapping("/orders")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<ResOrderDTO> createOrder(
             @Valid @RequestBody ReqOrderDTO reqOrderDTO,
+            @RequestHeader("Idempotency-Key") String requestKey,
             jakarta.servlet.http.HttpServletRequest request)
             throws IdInvalidException {
 
         String clientIp = request.getRemoteAddr();
-        String baseUrl = request.getScheme() + "://" + request.getServerName() + ":" + request.getServerPort();
+        String baseUrl =
+                request.getScheme()
+                        + "://"
+                        + request.getServerName()
+                        + ":"
+                        + request.getServerPort();
 
-        ResOrderDTO orderDTO = orderService.createOrderFromReqDTO(reqOrderDTO, clientIp, baseUrl);
-        return ResponseEntity.status(HttpStatus.CREATED).body(orderDTO);
+        ResOrderDTO orderDTO =
+                orderService.createOrderFromReqDTO(reqOrderDTO, clientIp, baseUrl, requestKey);
+        return ResponseEntity.status(
+                        "ACTIVE".equals(orderDTO.getWorkflowStatus())
+                                ? HttpStatus.CREATED
+                                : HttpStatus.ACCEPTED)
+                .body(orderDTO);
     }
 
     @GetMapping("/orders/{id}")
-    public ResponseEntity<ResOrderDTO> getOrderById(@PathVariable("id") Long id) throws IdInvalidException {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.read(#id)")
+    public ResponseEntity<ResOrderDTO> getOrderById(@PathVariable("id") Long id)
+            throws IdInvalidException {
         ResOrderDTO orderDTO = orderService.getOrderDTOById(id);
         if (orderDTO == null) {
             throw new IdInvalidException("Order not found with id: " + id);
@@ -60,17 +92,21 @@ public class OrderController {
     }
 
     @GetMapping("/orders")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ResultPaginationDTO> getAllOrders(
             @Filter Specification<Order> spec, Pageable pageable) {
         return ResponseEntity.ok(orderService.getAllOrdersDTO(spec, pageable));
     }
 
     @PutMapping("/orders")
-    public ResponseEntity<ResOrderDTO> updateOrder(@RequestBody Order order) throws IdInvalidException {
+    @org.springframework.security.access.prepost.PreAuthorize("denyAll()")
+    public ResponseEntity<ResOrderDTO> updateOrder(@RequestBody Order order)
+            throws IdInvalidException {
         return ResponseEntity.ok(orderService.updateOrder(order));
     }
 
     @DeleteMapping("/orders/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("denyAll()")
     public ResponseEntity<Void> deleteOrder(@PathVariable Long id) {
         orderService.deleteOrder(id);
         return ResponseEntity.noContent().build();
@@ -79,28 +115,40 @@ public class OrderController {
     // ==================== QUERY BY ROLE ====================
 
     @GetMapping("/orders/restaurant/{restaurantId}")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "@orderAccess.restaurant(#restaurantId)")
     public ResponseEntity<ResultPaginationDTO> getOrdersByRestaurant(
             @PathVariable("restaurantId") Long restaurantId,
-            @Filter Specification<Order> spec, Pageable pageable) {
-        return ResponseEntity.ok(orderService.getOrdersDTOByRestaurantIdWithSpec(restaurantId, spec, pageable));
+            @Filter Specification<Order> spec,
+            Pageable pageable) {
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByRestaurantIdWithSpec(restaurantId, spec, pageable));
     }
 
     @GetMapping("/orders/customer/{customerId}")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#customerId)")
     public ResponseEntity<ResultPaginationDTO> getOrdersByCustomer(
             @PathVariable("customerId") Long customerId,
-            @Filter Specification<Order> spec, Pageable pageable) {
-        return ResponseEntity.ok(orderService.getOrdersDTOByCustomerIdWithSpec(customerId, spec, pageable));
+            @Filter Specification<Order> spec,
+            Pageable pageable) {
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByCustomerIdWithSpec(customerId, spec, pageable));
     }
 
     @GetMapping("/orders/driver/{driverId}")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#driverId)")
     public ResponseEntity<ResultPaginationDTO> getOrdersByDriver(
             @PathVariable("driverId") Long driverId,
-            @Filter Specification<Order> spec, Pageable pageable) {
-        return ResponseEntity.ok(orderService.getOrdersDTOByDriverIdWithSpec(driverId, spec, pageable));
+            @Filter Specification<Order> spec,
+            Pageable pageable) {
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByDriverIdWithSpec(driverId, spec, pageable));
     }
 
     @GetMapping("/orders/driver/{driverId}/active")
-    public ResponseEntity<ResOrderDTO> getActiveOrderByDriverId(@PathVariable("driverId") Long driverId) {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#driverId)")
+    public ResponseEntity<ResOrderDTO> getActiveOrderByDriverId(
+            @PathVariable("driverId") Long driverId) {
         ResOrderDTO orderDTO = orderService.getActiveOrderDTOByDriverId(driverId);
         if (orderDTO == null) {
             return ResponseEntity.noContent().build();
@@ -109,40 +157,54 @@ public class OrderController {
     }
 
     @GetMapping("/orders/restaurant/{restaurantId}/status/{status}")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "@orderAccess.restaurant(#restaurantId)")
     public ResponseEntity<List<ResOrderDTO>> getOrdersByRestaurantAndStatus(
-            @PathVariable("restaurantId") Long restaurantId, @PathVariable("status") String status) {
-        return ResponseEntity.ok(orderService.getOrdersDTOByRestaurantIdAndStatus(restaurantId, status));
+            @PathVariable("restaurantId") Long restaurantId,
+            @PathVariable("status") String status) {
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByRestaurantIdAndStatus(restaurantId, status));
     }
 
     @GetMapping("/orders/restaurant/{restaurantId}/date-range")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "@orderAccess.restaurant(#restaurantId)")
     public ResponseEntity<List<ResOrderDTO>> getOrdersByRestaurantAndDateRange(
             @PathVariable("restaurantId") Long restaurantId,
             @RequestParam(value = "startDate", required = false) java.time.Instant startDate,
             @RequestParam(value = "endDate", required = false) java.time.Instant endDate) {
-        return ResponseEntity.ok(orderService.getOrdersDTOByRestaurantIdAndDateRange(restaurantId, startDate, endDate));
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByRestaurantIdAndDateRange(
+                        restaurantId, startDate, endDate));
     }
 
     @GetMapping("/orders/my-restaurant")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('RESTAURANT','ADMIN')")
     public ResponseEntity<ResultPaginationDTO> getOrdersByCurrentOwnerRestaurant(
             @Filter Specification<Order> spec, Pageable pageable) throws IdInvalidException {
         return ResponseEntity.ok(orderService.getOrdersByCurrentOwnerRestaurant(spec, pageable));
     }
 
     @GetMapping("/orders/my-customer")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('CUSTOMER','ADMIN')")
     public ResponseEntity<ResultPaginationDTO> getMyCustomerOrders(
             @Filter Specification<Order> spec, Pageable pageable) throws IdInvalidException {
         Long customerId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(orderService.getOrdersDTOByCustomerIdWithSpec(customerId, spec, pageable));
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByCustomerIdWithSpec(customerId, spec, pageable));
     }
 
     @GetMapping("/orders/my-driver")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('DRIVER','ADMIN')")
     public ResponseEntity<ResultPaginationDTO> getMyDriverOrders(
             @Filter Specification<Order> spec, Pageable pageable) throws IdInvalidException {
         Long driverId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(orderService.getOrdersDTOByDriverIdWithSpec(driverId, spec, pageable));
+        return ResponseEntity.ok(
+                orderService.getOrdersDTOByDriverIdWithSpec(driverId, spec, pageable));
     }
 
     @GetMapping("/orders/my-restaurant/status/{status}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('RESTAURANT','ADMIN')")
     public ResponseEntity<List<ResOrderDTO>> getOrdersByCurrentOwnerRestaurantAndStatus(
             @PathVariable("status") String status) throws IdInvalidException {
         return ResponseEntity.ok(orderService.getOrdersByCurrentOwnerRestaurantAndStatus(status));
@@ -151,66 +213,88 @@ public class OrderController {
     // ==================== ORDER LIFECYCLE (State Pattern) ====================
 
     @PatchMapping("/orders/{id}/restaurant/accept")
-    public ResponseEntity<ResOrderDTO> acceptOrderByRestaurant(@PathVariable("id") Long id) throws IdInvalidException {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    public ResponseEntity<ResOrderDTO> acceptOrderByRestaurant(@PathVariable("id") Long id)
+            throws IdInvalidException {
         return ResponseEntity.ok(orderService.acceptOrderByRestaurant(id));
     }
 
     @PatchMapping("/orders/{id}/restaurant/reject")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
     public ResponseEntity<ResOrderDTO> rejectOrderByRestaurant(
             @PathVariable("id") Long id,
-            @RequestParam(name = "reason", required = false, defaultValue = "Đơn hàng bị từ chối bởi nhà hàng") String reason)
+            @RequestParam(
+                            name = "reason",
+                            required = false,
+                            defaultValue = "Đơn hàng bị từ chối bởi nhà hàng")
+                    String reason)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.rejectOrderByRestaurant(id, reason));
     }
 
     @PatchMapping("/orders/{id}/customer/cancel")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.customer(#id)")
     public ResponseEntity<ResOrderDTO> cancelOrder(
             @PathVariable("id") Long id,
-            @RequestParam(name = "reason", required = false, defaultValue = "Đơn hàng bị hủy") String reason)
+            @RequestParam(name = "reason", required = false, defaultValue = "Đơn hàng bị hủy")
+                    String reason)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.cancelOrder(id, reason));
     }
 
     @PatchMapping("/orders/{id}/restaurant/ready")
-    public ResponseEntity<ResOrderDTO> markOrderAsReady(@PathVariable("id") Long id) throws IdInvalidException {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    public ResponseEntity<ResOrderDTO> markOrderAsReady(@PathVariable("id") Long id)
+            throws IdInvalidException {
         return ResponseEntity.ok(orderService.markOrderAsReady(id));
     }
 
     @PatchMapping("/orders/{id}/assign-driver")
-    public ResponseEntity<ResOrderDTO> assignDriver(@PathVariable("id") Long id) throws IdInvalidException {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    public ResponseEntity<ResOrderDTO> assignDriver(@PathVariable("id") Long id)
+            throws IdInvalidException {
         return ResponseEntity.ok(orderService.assignDriver(id));
     }
 
     @PatchMapping("/orders/{id}/driver/accept")
-    public ResponseEntity<ResOrderDTO> acceptOrderByDriver(
-            @PathVariable("id") Long id) throws IdInvalidException {
-        return ResponseEntity.ok(orderService.acceptOrderByDriver(id, SecurityUtils.getCurrentUserId()));
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.driver(#id)")
+    public ResponseEntity<ResOrderDTO> acceptOrderByDriver(@PathVariable("id") Long id)
+            throws IdInvalidException {
+        return ResponseEntity.ok(
+                orderService.acceptOrderByDriver(id, SecurityUtils.getCurrentUserId()));
     }
 
     @PatchMapping("/orders/{id}/driver/reject")
-    public ResponseEntity<ResOrderDTO> rejectOrderByDriver(
-            @PathVariable("id") Long id) throws IdInvalidException {
-        return ResponseEntity.ok(orderService.rejectOrderByDriver(id, SecurityUtils.getCurrentUserId()));
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.driver(#id)")
+    public ResponseEntity<ResOrderDTO> rejectOrderByDriver(@PathVariable("id") Long id)
+            throws IdInvalidException {
+        return ResponseEntity.ok(
+                orderService.rejectOrderByDriver(id, SecurityUtils.getCurrentUserId()));
     }
 
     @PatchMapping("/orders/{id}/driver/picked-up")
-    public ResponseEntity<ResOrderDTO> markOrderAsPickedUp(
-            @PathVariable("id") Long id) throws IdInvalidException {
-        return ResponseEntity.ok(orderService.markOrderAsPickedUp(id, SecurityUtils.getCurrentUserId()));
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.driver(#id)")
+    public ResponseEntity<ResOrderDTO> markOrderAsPickedUp(@PathVariable("id") Long id)
+            throws IdInvalidException {
+        return ResponseEntity.ok(
+                orderService.markOrderAsPickedUp(id, SecurityUtils.getCurrentUserId()));
     }
 
     @PatchMapping("/orders/{id}/driver/arrived")
-    public ResponseEntity<ResOrderDTO> markOrderAsArrived(
-            @PathVariable("id") Long id) throws IdInvalidException {
-        return ResponseEntity.ok(orderService.markOrderAsArrived(id, SecurityUtils.getCurrentUserId()));
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.driver(#id)")
+    public ResponseEntity<ResOrderDTO> markOrderAsArrived(@PathVariable("id") Long id)
+            throws IdInvalidException {
+        return ResponseEntity.ok(
+                orderService.markOrderAsArrived(id, SecurityUtils.getCurrentUserId()));
     }
 
     @PatchMapping("/orders/{id}/driver/delivered")
-    public ResponseEntity<ResOrderDTO> markOrderAsDelivered(
-            @PathVariable("id") Long id) throws IdInvalidException {
-        ResOrderDTO orderDTO = orderService.markOrderAsDelivered(id, SecurityUtils.getCurrentUserId());
-        // Create earnings summary after delivery
-        earningsSummaryService.createEarningsSummary(id);
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.driver(#id)")
+    public ResponseEntity<ResOrderDTO> markOrderAsDelivered(@PathVariable("id") Long id)
+            throws IdInvalidException {
+        ResOrderDTO orderDTO =
+                orderService.markOrderAsDelivered(id, SecurityUtils.getCurrentUserId());
+        // Settlement and earnings are owned by the durable delivery Saga.
         return ResponseEntity.ok(orderDTO);
     }
 
@@ -219,9 +303,10 @@ public class OrderController {
     @PostMapping("/orders/delivery-fee")
     public ResponseEntity<ResDeliveryFeeDTO> calculateDeliveryFee(
             @Valid @RequestBody ReqDeliveryFeeDTO reqDeliveryFeeDTO) throws IdInvalidException {
-        return ResponseEntity.ok(orderService.getDeliveryFee(
-                reqDeliveryFeeDTO.getRestaurantId(),
-                BigDecimal.valueOf(reqDeliveryFeeDTO.getDeliveryLatitude()),
-                BigDecimal.valueOf(reqDeliveryFeeDTO.getDeliveryLongitude())));
+        return ResponseEntity.ok(
+                orderService.getDeliveryFee(
+                        reqDeliveryFeeDTO.getRestaurantId(),
+                        BigDecimal.valueOf(reqDeliveryFeeDTO.getDeliveryLatitude()),
+                        BigDecimal.valueOf(reqDeliveryFeeDTO.getDeliveryLongitude())));
     }
 }

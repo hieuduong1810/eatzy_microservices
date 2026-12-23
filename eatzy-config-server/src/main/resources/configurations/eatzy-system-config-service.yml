@@ -20,13 +20,17 @@ spring:
         one-indexed-parameters: true
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: ${SHOW_SQL:false}
     properties:
       hibernate:
         format_sql: true
 
 # Security & JWT Token Verification
+app:
+  jwks:
+    uri: ${APP_JWKS_URI:http://eatzy-auth-service:8081/.well-known/jwks.json}
+
 foodDelivery:
   jwt:
 

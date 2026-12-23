@@ -15,6 +15,7 @@ public class ResUserDTO {
     private GenderEnum gender;
     private String address;
     private Integer age;
+    private Boolean isActive;
     private Instant createdAt;
     private Instant updatedAt;
     private Role role;
@@ -24,5 +25,6 @@ public class ResUserDTO {
     public static class Role {
         private long id;
         private String name;
+        private boolean active;
     }
 }

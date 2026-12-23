@@ -4,6 +4,8 @@ import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.payment.dto.request.ReqPaymentInitiateDTO;
 import com.eatzy.payment.repository.WalletRepository;
 import com.eatzy.payment.service.PaymentService;
+import com.eatzy.payment.service.PaymentParticipantService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,12 +19,15 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final WalletRepository walletRepository;
+    private final PaymentParticipantService participant;
 
-    public PaymentController(PaymentService paymentService, WalletRepository walletRepository) {
+    public PaymentController(PaymentService paymentService, WalletRepository walletRepository, PaymentParticipantService participant) {
         this.paymentService = paymentService;
         this.walletRepository = walletRepository;
+        this.participant = participant;
     }
 
+    @PreAuthorize("denyAll()")
     @PostMapping("/initiate")
     public ResponseEntity<Map<String, Object>> initiatePayment(@RequestBody ReqPaymentInitiateDTO req) throws Exception {
         return ResponseEntity.ok(paymentService.initiatePayment(req));
@@ -31,9 +36,10 @@ public class PaymentController {
     @GetMapping("/vnpay/callback")
     public ResponseEntity<Map<String, Object>> vnpayCallback(@RequestParam Map<String, String> params)
             throws Exception {
-        return ResponseEntity.ok(paymentService.handleCallback("VNPAY", params));
+        return ResponseEntity.ok(participant.providerCallback(params));
     }
 
+    @PreAuthorize("denyAll()")
     @PostMapping("/cod/delivery")
     public ResponseEntity<Map<String, Object>> processCODPaymentOnDelivery(
             @RequestParam("orderId") Long orderId,
@@ -42,6 +48,7 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.processCODPaymentOnDelivery(orderId, driverId, amount));
     }
 
+    @PreAuthorize("denyAll()")
     @PostMapping("/refund")
     public ResponseEntity<Map<String, Object>> processRefund(
             @RequestParam("orderId") Long orderId,
@@ -120,8 +127,10 @@ public class PaymentController {
      * Check which driver user IDs have wallet balance > 0.
      * Matches eatzy_backend: balance > 0 check in assignDriver business logic.
      */
-    @PostMapping("/wallets/validate-balance")
+    @PreAuthorize("hasAuthority('ROLE_INTERNAL_ORDER')")
+    @PostMapping("/internal/wallets/validate-balance")
     public ResponseEntity<List<Long>> validateDriverWalletBalances(@RequestBody List<Long> userIds) {
+        if (userIds != null && userIds.size() > 100) throw new IllegalArgumentException("At most 100 driver IDs are allowed");
         if (userIds == null || userIds.isEmpty()) {
             return ResponseEntity.ok(List.of());
         }

@@ -1,130 +1,87 @@
 package com.eatzy.communication.config;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.messaging.Message;
-import org.springframework.messaging.MessageChannel;
-import org.springframework.messaging.MessagingException;
-import org.springframework.messaging.simp.stomp.StompCommand;
-import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
-import org.springframework.messaging.support.ChannelInterceptor;
-import org.springframework.messaging.support.MessageHeaderAccessor;
+import com.eatzy.communication.designpattern.adapter.OrderServiceClient;
+import org.springframework.messaging.*;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.stomp.*;
+import org.springframework.messaging.support.*;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.stereotype.Component;
+import java.time.Instant;
+import java.util.*;
+import java.util.regex.Pattern;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.stream.Collectors;
-
-/**
- * STOMP-level authentication interceptor for WebSocket connections.
- * 
- * Intercepts the STOMP CONNECT frame to validate the JWT token
- * and set the authenticated Principal for the WebSocket session.
- * 
- * This approach is the microservices best practice because:
- * 1. Works with any transport (WebSocket, SockJS, polling)
- * 2. Does not depend on Servlet API (compatible with WebFlux gateway)
- * 3. Authentication happens at protocol level, not HTTP level
- * 
- * Client must send token in one of these ways:
- * - STOMP header: Authorization: Bearer {token}
- * - STOMP native header: token: {token}
- */
 @Component
 public class WebSocketAuthChannelInterceptor implements ChannelInterceptor {
-
-    private static final Logger log = LoggerFactory.getLogger(WebSocketAuthChannelInterceptor.class);
-
-    private final JwtDecoder jwtDecoder;
-
-    public WebSocketAuthChannelInterceptor(JwtDecoder jwtDecoder) {
-        this.jwtDecoder = jwtDecoder;
+    private static final Set<String> USER_QUEUES=Set.of("/user/queue/orders","/user/queue/system","/user/queue/driver-location");
+    private static final Pattern CHAT=Pattern.compile("^/user/queue/chat/order/([1-9][0-9]{0,18})(/typing)?$");
+    private static final Pattern COMMAND=Pattern.compile("^/app/(chat|typing)/([1-9][0-9]{0,18})$");
+    private final JwtDecoder decoder;
+    private final WebSocketSessionRegistry sessions;
+    private final OrderServiceClient orders;
+    public WebSocketAuthChannelInterceptor(JwtDecoder decoder,WebSocketSessionRegistry sessions,OrderServiceClient orders) {
+        this.decoder=decoder;this.sessions=sessions;this.orders=orders;
     }
-
-    @Override
-    public Message<?> preSend(Message<?> message, MessageChannel channel) {
-        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-
-        if (accessor == null || accessor.getCommand() == null) {
-            return message;
-        }
-
-        if (StompCommand.CONNECT.equals(accessor.getCommand())) {
-            // Extract JWT token from STOMP headers
-            String token = extractToken(accessor);
-
-            if (token == null || token.isEmpty()) {
-                log.warn("❌ WebSocket CONNECT rejected - no token provided");
-                throw new MessagingException("Authentication required. Provide JWT token in Authorization header or 'token' native header.");
+    @Override public Message<?> preSend(Message<?> message,MessageChannel channel) {
+        StompHeaderAccessor a=MessageHeaderAccessor.getAccessor(message,StompHeaderAccessor.class);
+        if(a==null || a.getCommand()==null)return message;
+        String id=a.getSessionId();
+        if(a.getCommand()==StompCommand.DISCONNECT){sessions.removed(id);return message;}
+        try {
+            if(a.getCommand()==StompCommand.CONNECT || a.getCommand()==StompCommand.STOMP) {
+                String header=a.getFirstNativeHeader("Authorization");
+                String token=header!=null && header.startsWith("Bearer ")?header.substring(7):a.getFirstNativeHeader("token");
+                if(token==null || token.length()>16384)throw new MessagingException("Access token required");
+                var session=sessions.authenticate(id,decoder.decode(token));
+                a.setUser(new UsernamePasswordAuthenticationToken(session.email,null,
+                        session.authorities.stream().map(SimpleGrantedAuthority::new).toList()));
+                return message;
             }
-
-            try {
-                Jwt jwt = jwtDecoder.decode(token);
-                String email = jwt.getSubject();
-
-                if (email == null || email.isEmpty()) {
-                    throw new MessagingException("Invalid JWT: no subject (email) found");
+            var session=sessions.require(id);session.received(Instant.now());
+            if(a.getUser()==null || !session.email.equals(a.getUser().getName()))throw new MessagingException("Session identity mismatch");
+            if(message.getPayload() instanceof byte[] bytes && bytes.length>8192)throw new MessagingException("Socket payload exceeds limit");
+            switch(a.getCommand()) {
+                case SUBSCRIBE -> {
+                    String dest=Objects.toString(a.getDestination(),"");
+                    var match=CHAT.matcher(dest);
+                    if(match.matches())participant(Long.parseLong(match.group(1)),session);
+                    else if(!USER_QUEUES.contains(dest))throw new MessagingException("Subscription destination is not allowed");
+                    String sub=a.getSubscriptionId();
+                    if(sub==null || sub.length()>100 || session.subscriptions.size()>=64)throw new MessagingException("Subscription limit exceeded");
+                    session.subscriptions.put(sub,dest);
                 }
-
-                // Extract authorities/roles from JWT claims
-                List<SimpleGrantedAuthority> authorities = extractAuthorities(jwt);
-
-                // Create authentication token and set as user Principal
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(email, null, authorities);
-
-                accessor.setUser(authentication);
-                log.info("✅ WebSocket authenticated for user: {} with {} authorities", email, authorities.size());
-
-            } catch (MessagingException e) {
-                throw e;
-            } catch (Exception e) {
-                log.error("❌ WebSocket auth failed: {}", e.getMessage());
-                throw new MessagingException("Authentication failed: " + e.getMessage());
+                case UNSUBSCRIBE -> {if(a.getSubscriptionId()!=null)session.subscriptions.remove(a.getSubscriptionId());}
+                case SEND -> {
+                    String dest=Objects.toString(a.getDestination(),"");var match=COMMAND.matcher(dest);
+                    if(match.matches())participant(Long.parseLong(match.group(2)),session);
+                    else if(!"/app/driver/location".equals(dest) || !session.authorities.contains("ROLE_DRIVER"))
+                        throw new MessagingException("Send destination is not allowed");
+                }
+                default -> throw new MessagingException("Unsupported STOMP command");
             }
-        }
-
-        return message;
+            return message;
+        } catch(RuntimeException rejected) {sessions.close(id);throw new MessagingException("Socket request is not authorized");}
     }
-
-    /**
-     * Extract JWT token from STOMP headers.
-     * Supports two formats:
-     * 1. Authorization: Bearer {token}
-     * 2. token: {token} (native header)
-     */
-    private String extractToken(StompHeaderAccessor accessor) {
-        // Try "Authorization: Bearer xxx" header first
-        String authHeader = accessor.getFirstNativeHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            return authHeader.substring(7);
-        }
-
-        // Fallback: try "token" native header
-        String token = accessor.getFirstNativeHeader("token");
-        if (token != null && !token.isEmpty()) {
-            return token;
-        }
-
-        return null;
+    private void participant(Long id,WebSocketSessionRegistry.Session session) {
+        Map<String,Object> order=orders.getOrderById(id);
+        if(order==null || !same(order.get("customer"),session) && !same(order.get("driver"),session))
+            throw new MessagingException("Order participant required");
     }
-
-    /**
-     * Extract granted authorities from JWT claims.
-     * Looks for "permission" claim (matching SecurityConfig's JwtGrantedAuthoritiesConverter).
-     */
-    @SuppressWarnings("unchecked")
-    private List<SimpleGrantedAuthority> extractAuthorities(Jwt jwt) {
-        Object permissionClaim = jwt.getClaim("permission");
-        if (permissionClaim instanceof List) {
-            return ((List<String>) permissionClaim).stream()
-                    .map(SimpleGrantedAuthority::new)
-                    .collect(Collectors.toList());
-        }
-        return Collections.emptyList();
+    private boolean same(Object value,WebSocketSessionRegistry.Session session) {
+        return value instanceof Map<?,?> user && session.userId.toString().equals(Objects.toString(user.get("id"),""))
+                && session.email.equals(user.get("email"));
+    }
+    public Message<?> outbound(Message<?> message) {
+        String id=SimpMessageHeaderAccessor.getSessionId(message.getHeaders());
+        if(id==null)return message;
+        try {
+            var session = sessions.require(id);
+            Object recipient = message.getHeaders().get(com.eatzy.communication.service.RedisSocketFanout.RECIPIENT_ID_HEADER);
+            // A reused email can route to a different current account. Drop that message, keep its session.
+            if (recipient != null && (!(recipient instanceof Long expected) || !session.userId.equals(expected))) return null;
+            return message;
+        } catch(RuntimeException denied){sessions.close(id);return null;}
     }
 }

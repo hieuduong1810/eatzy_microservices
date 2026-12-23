@@ -1,7 +1,5 @@
 package com.eatzy.restaurant.domain;
 
-import java.util.List;
-
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.Entity;
@@ -11,14 +9,21 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.List;
+
 @Entity
-@Table(name = "restaurant_types")
+@Table(
+        name = "restaurant_types",
+        uniqueConstraints =
+                @UniqueConstraint(name = "uk_restaurant_type_slug", columnNames = "slug"))
 @Getter
 @Setter
 @NoArgsConstructor

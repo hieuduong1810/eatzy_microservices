@@ -12,6 +12,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.math.BigDecimal;
 
@@ -25,6 +26,7 @@ public class WalletTransactionController {
         this.walletTransactionService = walletTransactionService;
     }
 
+    @PreAuthorize("denyAll()")
     @PostMapping("/deposit")
     public ResponseEntity<ResWalletTransactionDTO> deposit(
             @RequestParam("walletId") Long walletId,
@@ -34,6 +36,7 @@ public class WalletTransactionController {
                 .ok(walletTransactionService.depositToWallet(walletId, amount, description, TransactionType.DEPOSIT));
     }
 
+    @PreAuthorize("denyAll()")
     @PostMapping("/withdraw")
     public ResponseEntity<ResWalletTransactionDTO> withdraw(
             @RequestParam("walletId") Long walletId,
@@ -43,15 +46,16 @@ public class WalletTransactionController {
                 walletTransactionService.withdrawFromWallet(walletId, amount, description, TransactionType.WITHDRAWAL));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<ResultPaginationDTO> getAllTransactions(
-            @Filter Specification<WalletTransaction> spec, Pageable pageable) {
-        // Here we could enforce security to only allow the user to see their own
-        // transactions
+            @Filter Specification<WalletTransaction> spec, Pageable pageable,
+            @RequestParam(required = false) String search) {
         return ResponseEntity
-                .ok(walletTransactionService.getWalletTransactionsByWalletIdWithSpec(null, spec, pageable));
+                .ok(walletTransactionService.searchTransactions(spec, pageable, search));
     }
 
+    @PreAuthorize("@paymentAccess.canReadWallet(#walletId)")
     @GetMapping("/wallet/{walletId}")
     public ResponseEntity<ResultPaginationDTO> getTransactionsByWallet(
             @PathVariable Long walletId,
@@ -65,8 +69,9 @@ public class WalletTransactionController {
      * Hỗ trợ phân trang: ?page=1&size=15&sort=createdAt,desc
      */
     @GetMapping("/my-transactions")
-    public ResponseEntity<ResultPaginationDTO> getMyTransactions(Pageable pageable)
+    public ResponseEntity<ResultPaginationDTO> getMyTransactions(@Filter Specification<WalletTransaction> spec, Pageable pageable,
+            @RequestParam(required = false) String search, @RequestParam(required = false) Long transactionId)
             throws IdInvalidException {
-        return ResponseEntity.ok(walletTransactionService.getMyTransactions(pageable));
+        return ResponseEntity.ok(walletTransactionService.getMyTransactions(spec, pageable, search, transactionId));
     }
 }

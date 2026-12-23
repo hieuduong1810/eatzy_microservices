@@ -11,6 +11,7 @@ import java.util.Optional;
 @Repository
 public interface FavoriteRepository extends JpaRepository<Favorite, Long>, JpaSpecificationExecutor<Favorite> {
     List<Favorite> findByCustomerId(Long customerId);
+    List<Favorite> findByCustomerId(Long customerId, org.springframework.data.domain.Pageable page);
 
     Optional<Favorite> findByCustomerIdAndRestaurantId(Long customerId, Long restaurantId);
 

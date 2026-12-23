@@ -1,0 +1,114 @@
+package com.eatzy.interaction.service;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.eatzy.interaction.designpattern.adapter.*;
+import com.eatzy.interaction.designpattern.event.KafkaProducerService;
+import com.eatzy.interaction.domain.Review;
+import com.eatzy.interaction.repository.ReviewRepository;
+
+import org.junit.jupiter.api.*;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+
+import java.util.*;
+
+class ReviewAuthorizationTest {
+    ReviewRepository rows = mock(ReviewRepository.class);
+    RestaurantServiceClient restaurants = mock(RestaurantServiceClient.class);
+    ReviewService service =
+            new ReviewService(
+                    rows,
+                    mock(AuthServiceClient.class),
+                    mock(OrderServiceClient.class),
+                    restaurants,
+                    mock(UserScoringService.class),
+                    mock(KafkaProducerService.class));
+
+    @BeforeEach
+    void setup() {
+        var r =
+                Review.builder()
+                        .id(1L)
+                        .customerId(2L)
+                        .targetId(10L)
+                        .reviewTarget("restaurant")
+                        .rating(4)
+                        .build();
+        when(rows.findById(1L)).thenReturn(Optional.of(r));
+        when(rows.save(any())).thenAnswer(i -> i.getArgument(0));
+    }
+
+    @AfterEach
+    void clear() {
+        SecurityContextHolder.clearContext();
+    }
+
+    void login(long id, String role) {
+        var jwt =
+                Jwt.withTokenValue("test")
+                        .header("alg", "RS256")
+                        .claim("user", Map.of("id", id))
+                        .build();
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new JwtAuthenticationToken(
+                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
+    @Test
+    void unrelatedCustomerCannotEditOrDeleteReview() {
+        login(3, "CUSTOMER");
+        var input = Review.builder().id(1L).comment("tampered").build();
+        assertThatThrownBy(() -> service.updateReview(input))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThatThrownBy(() -> service.deleteReview(1L))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(rows, never()).save(any());
+        verify(rows, never()).deleteById(any());
+    }
+
+    @Test
+    void customerCannotForgeRestaurantReply() {
+        login(2, "CUSTOMER");
+        assertThatThrownBy(
+                        () -> service.updateReview(Review.builder().id(1L).reply("forged").build()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
+    void owningRestaurantCanReplyButCannotChangeRating() throws Exception {
+        login(4, "RESTAURANT");
+        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        assertThat(
+                        service.updateReview(Review.builder().id(1L).reply("Thank you").build())
+                                .getReply())
+                .isEqualTo("Thank you");
+        assertThatThrownBy(() -> service.updateReview(Review.builder().id(1L).rating(5).build()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
+    void anotherRestaurantCannotReply() {
+        login(4, "RESTAURANT");
+        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 11));
+        assertThatThrownBy(
+                        () ->
+                                service.updateReview(
+                                        Review.builder().id(1L).reply("other restaurant").build()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
+    void authorCanEditOwnCommentWithoutChangingIdentity() throws Exception {
+        login(2, "CUSTOMER");
+        var output =
+                service.updateReview(
+                        Review.builder().id(1L).customerId(999L).comment("Updated").build());
+        assertThat(output.getComment()).isEqualTo("Updated");
+        assertThat(rows.findById(1L).orElseThrow().getCustomerId()).isEqualTo(2L);
+    }
+}

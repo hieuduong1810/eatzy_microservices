@@ -1,11 +1,25 @@
 package com.eatzy.interaction.domain;
 
 import jakarta.persistence.*;
+
 import lombok.*;
+
 import java.time.Instant;
 
 @Entity
-@Table(name = "reviews")
+@Table(
+        name = "reviews",
+        uniqueConstraints =
+                @UniqueConstraint(
+                        name = "uk_review_order_target",
+                        columnNames = {"order_id", "review_target"}),
+        indexes = {
+            @Index(name = "idx_review_target", columnList = "review_target,target_id,created_at"),
+            @Index(name = "idx_review_customer_created", columnList = "customer_id,created_at,id"),
+            @Index(
+                    name = "idx_review_legacy_target_created",
+                    columnList = "review_target,target_name,created_at,id")
+        })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -15,6 +29,11 @@ public class Review {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Version private Long version;
+
+    @Column(name = "target_id")
+    private Long targetId;
 
     @Column(name = "order_id", nullable = false)
     private Long orderId;

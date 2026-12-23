@@ -9,6 +9,6 @@ import java.util.Map;
 @FeignClient(name = "eatzy-order-service")
 public interface OrderServiceClient {
 
-    @GetMapping("/api/v1/orders/{id}")
+    @GetMapping("/api/v1/internal/orders/{id}")
     Map<String, Object> getOrderById(@PathVariable("id") Long id);
 }

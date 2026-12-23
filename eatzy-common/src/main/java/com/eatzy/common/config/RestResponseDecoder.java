@@ -40,7 +40,8 @@ public class RestResponseDecoder implements Decoder {
         // Read the response body as bytes so we can process it
         byte[] bodyBytes;
         try (InputStream is = response.body().asInputStream()) {
-            bodyBytes = is.readAllBytes();
+            bodyBytes = is.readNBytes(4 * 1024 * 1024 + 1);
+            if (bodyBytes.length > 4 * 1024 * 1024) throw new IOException("Downstream response exceeds the 4 MiB limit");
         }
 
         if (bodyBytes.length == 0) {

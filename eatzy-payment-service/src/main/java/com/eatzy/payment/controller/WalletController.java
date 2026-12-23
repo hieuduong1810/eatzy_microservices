@@ -24,4 +24,13 @@ public class WalletController {
     public ResponseEntity<ResWalletDTO> getMyWallet() throws IdInvalidException {
         return ResponseEntity.ok(walletService.getMyWallet());
     }
+
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/user/{userId}")
+    public ResponseEntity<ResWalletDTO> getWalletForUser(@PathVariable Long userId) {
+        if (userId == null || userId <= 0) throw new IllegalArgumentException("Valid user ID is required");
+        var wallet = walletService.getWalletByUserId(userId);
+        return ResponseEntity.ok(wallet == null ? null : ResWalletDTO.builder()
+                .id(wallet.getId()).userId(wallet.getUserId()).balance(wallet.getBalance()).build());
+    }
 }

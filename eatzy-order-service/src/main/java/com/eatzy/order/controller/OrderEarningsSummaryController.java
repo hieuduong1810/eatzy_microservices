@@ -3,6 +3,7 @@ package com.eatzy.order.controller;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.order.domain.OrderEarningsSummary;
 import com.eatzy.order.service.OrderEarningsSummaryService;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +22,9 @@ public class OrderEarningsSummaryController {
     }
 
     @GetMapping("/earnings/order/{orderId}")
-    public ResponseEntity<OrderEarningsSummary> getByOrder(@PathVariable Long orderId) throws IdInvalidException {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.read(#orderId)")
+    public ResponseEntity<OrderEarningsSummary> getByOrder(@PathVariable Long orderId)
+            throws IdInvalidException {
         Optional<OrderEarningsSummary> summary = earningsSummaryService.getByOrderId(orderId);
         if (summary.isEmpty()) {
             throw new IdInvalidException("Earnings summary not found for order: " + orderId);
@@ -30,13 +33,18 @@ public class OrderEarningsSummaryController {
     }
 
     @GetMapping("/earnings/driver/{driverId}/total")
-    public ResponseEntity<Map<String, BigDecimal>> getDriverTotalEarnings(@PathVariable Long driverId) {
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#driverId)")
+    public ResponseEntity<Map<String, BigDecimal>> getDriverTotalEarnings(
+            @PathVariable Long driverId) {
         BigDecimal total = earningsSummaryService.getDriverTotalEarnings(driverId);
         return ResponseEntity.ok(Map.of("totalEarnings", total));
     }
 
     @GetMapping("/earnings/restaurant/{restaurantId}/total")
-    public ResponseEntity<Map<String, BigDecimal>> getRestaurantTotalEarnings(@PathVariable Long restaurantId) {
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "@orderAccess.restaurant(#restaurantId)")
+    public ResponseEntity<Map<String, BigDecimal>> getRestaurantTotalEarnings(
+            @PathVariable Long restaurantId) {
         BigDecimal total = earningsSummaryService.getRestaurantTotalEarnings(restaurantId);
         return ResponseEntity.ok(Map.of("totalEarnings", total));
     }

@@ -8,16 +8,19 @@ import java.util.Map;
 
 @FeignClient(name = "eatzy-auth-service")
 public interface AuthServiceClient {
+    @org.springframework.web.bind.annotation.PostMapping("/api/v1/internal/users/display")
+    java.util.List<com.eatzy.common.dto.UserDisplay> getUserDisplays(
+            @org.springframework.web.bind.annotation.RequestBody java.util.List<Long> ids);
     
-    @GetMapping("/api/v1/users/{id}")
+    @GetMapping("/api/v1/users/internal/{id}")
     Map<String, Object> getUserById(@PathVariable("id") Long id);
 
-    @GetMapping("/api/v1/users/email/{email}")
+    @GetMapping("/api/v1/users/internal/email/{email}")
     Map<String, Object> getUserByEmail(@PathVariable("email") String email);
     
-    @GetMapping("/api/v1/driver-profiles/user/{userId}")
+    @GetMapping("/api/v1/driver-profiles/internal/user/{userId}")
     Map<String, Object> getDriverProfileByUserId(@PathVariable("userId") Long userId);
 
-    @GetMapping("/api/v1/users/role/{roleName}")
+    @GetMapping("/api/v1/users/internal/role/{roleName}")
     Map<String, Object> getUserByRoleName(@PathVariable("roleName") String roleName);
 }

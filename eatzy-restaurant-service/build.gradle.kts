@@ -3,8 +3,9 @@ plugins {
 }
 
 dependencies {
+    implementation("com.github.ben-manes.caffeine:caffeine")
     // Web
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation(project(":eatzy-common"))
 
     // JPA + Database
@@ -13,7 +14,7 @@ dependencies {
 
     // Security + JWT
     implementation("org.springframework.boot:spring-boot-starter-security")
-    implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
 
     // Eureka Client
     implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
@@ -31,7 +32,7 @@ dependencies {
     implementation("com.fasterxml.jackson.core:jackson-annotations")
 
     // Kafka
-    implementation("org.springframework.kafka:spring-kafka")
+    implementation("org.springframework.boot:spring-boot-starter-kafka")
 
     // Spring Filter (ho tro @Filter Specification tren Controller)
     implementation("com.turkraft.springfilter:jpa:3.1.7")
@@ -41,7 +42,10 @@ dependencies {
 
     // Test
     // OpenAPI / Swagger
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.6")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testRuntimeOnly("com.h2database:h2")
 }
+
+tasks.test { inputs.property("auditMariaDb", providers.environmentVariable("EATZY_AUDIT_MARIADB").orElse("false")) }

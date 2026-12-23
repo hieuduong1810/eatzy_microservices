@@ -1,16 +1,16 @@
 package com.eatzy.auth.service;
 
-import java.util.Optional;
+import com.eatzy.auth.domain.Permission;
+import com.eatzy.auth.repository.PermissionRepository;
+import com.eatzy.common.dto.ResultPaginationDTO;
+import com.eatzy.common.exception.IdInvalidException;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
-import com.eatzy.auth.domain.Permission;
-import com.eatzy.common.dto.ResultPaginationDTO;
-import com.eatzy.auth.repository.PermissionRepository;
-import com.eatzy.common.exception.IdInvalidException;
+import java.util.Optional;
 
 @Service
 public class PermissionService {
@@ -29,47 +29,63 @@ public class PermissionService {
     }
 
     public boolean checkPermissionExists(Permission permission) {
-        return permissionRepository.existsByApiPathAndMethodAndModule(permission.getApiPath(), permission.getMethod(),
-                permission.getModule());
+        return permissionRepository.existsByApiPathAndMethodAndModule(
+                permission.getApiPath(), permission.getMethod(), permission.getModule());
     }
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public Permission createPermission(Permission permission) {
-        return permissionRepository.save(permission);
+        if (permission.getId() != null)
+            throw new IllegalArgumentException("New permission must not include an ID");
+        requireField(permission.getName());
+        requireField(permission.getApiPath());
+        requireField(permission.getMethod());
+        requireField(permission.getModule());
+        if (checkPermissionExists(permission))
+            throw new IllegalArgumentException("Permission already exists");
+        return permissionRepository.save(
+                new Permission(
+                        permission.getName(),
+                        permission.getApiPath(),
+                        permission.getMethod(),
+                        permission.getModule()));
     }
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public Permission updatePermission(Permission permission) throws IdInvalidException {
-
-        // check id
-        Permission currentPermission = getPermissionById(permission.getId());
-        if (currentPermission == null) {
+        if (permission.getId() == null || permission.getId() <= 0)
+            throw new IdInvalidException("Permission ID is required");
+        var current = getPermissionById(permission.getId());
+        if (current == null)
             throw new IdInvalidException("Permission not found with id: " + permission.getId());
-        }
-
-        if (permission.getApiPath() != null) {
-            currentPermission.setApiPath(permission.getApiPath());
-        }
-        if (permission.getName() != null) {
-            currentPermission.setName(permission.getName());
-        }
-        if (permission.getMethod() != null) {
-            currentPermission.setMethod(permission.getMethod());
-        }
-        if (permission.getModule() != null) {
-            currentPermission.setModule(permission.getModule());
-        }
-
-        // check exist
-        boolean isPermissionExist = checkPermissionExists(currentPermission);
-        if (isPermissionExist) {
-            if (permission.getName() != null && !permission.getName().equals(currentPermission.getName())) {
-                throw new IdInvalidException("Permission already exists: " + currentPermission.getName());
-            }
-        }
-        return permissionRepository.save(currentPermission);
+        String path =
+                permission.getApiPath() == null ? current.getApiPath() : permission.getApiPath();
+        String method =
+                permission.getMethod() == null ? current.getMethod() : permission.getMethod();
+        String module =
+                permission.getModule() == null ? current.getModule() : permission.getModule();
+        requireField(permission.getName() == null ? current.getName() : permission.getName());
+        requireField(path);
+        requireField(method);
+        requireField(module);
+        if (permissionRepository.existsByApiPathAndMethodAndModuleAndIdNot(
+                path, method, module, current.getId()))
+            throw new IdInvalidException("Permission already exists");
+        if (permission.getName() != null) current.setName(permission.getName());
+        current.setApiPath(path);
+        current.setMethod(method);
+        current.setModule(module);
+        return permissionRepository.save(current);
     }
 
-    public ResultPaginationDTO getAllPermissions(Specification<Permission> spec,
-            Pageable pageable) {
+    private static void requireField(String value) {
+        if (value == null || value.isBlank() || value.length() > 255)
+            throw new IllegalArgumentException(
+                    "Permission fields must contain 1 to 255 characters");
+    }
+
+    public ResultPaginationDTO getAllPermissions(
+            Specification<Permission> spec, Pageable pageable) {
         Page<Permission> page = this.permissionRepository.findAll(spec, pageable);
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
@@ -82,14 +98,18 @@ public class PermissionService {
         return result;
     }
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void deletePermission(Long id) {
         Optional<Permission> permissionOpt = this.permissionRepository.findById(id);
         if (permissionOpt.isPresent()) {
             Permission permission = permissionOpt.get();
             if (permission.getRoles() != null) {
-                permission.getRoles().forEach(role -> {
-                    role.getPermissions().remove(permission);
-                });
+                permission
+                        .getRoles()
+                        .forEach(
+                                role -> {
+                                    role.getPermissions().remove(permission);
+                                });
             }
             this.permissionRepository.deleteById(id);
         }

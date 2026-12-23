@@ -1,0 +1,60 @@
+# Optional local-only overlay. Run after scripts/init-local.ps1; the base Compose stays unchanged.
+services:
+  prometheus:
+    image: prom/prometheus@sha256:e4254400b85610324913f0dc4acf92603d9984e7519414c5a12811aa6146acc3
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1
+    ports: ['127.0.0.1:9090:9090']
+    command: ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.retention.time=2d', '--storage.tsdb.retention.size=1GB']
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - type: bind
+        source: ./local/monitoring/metrics-token
+        target: /run/secrets/eatzy-metrics-token
+        read_only: true
+        bind: {create_host_path: false}
+      - prometheus-data:/prometheus
+    depends_on: [alertmanager]
+  alertmanager:
+    image: prom/alertmanager@sha256:51a825c2a40acc3e338fdd00d622e01ec090f72be2b3ea46be0839cd47a4d286
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    ports: ['127.0.0.1:9093:9093']
+    command: ['--config.file=/etc/alertmanager/config.yml', '--storage.path=/alertmanager']
+    volumes:
+      - ./monitoring/alertmanager/config.yml:/etc/alertmanager/config.yml:ro
+      - alertmanager-data:/alertmanager
+  grafana:
+    image: grafana/grafana@sha256:2d1f9ae67c1778d33e291d4c3c759cd8b650e67491f02533499eb950e075eeb5
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 1
+    ports: ['127.0.0.1:3005:3000']
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - type: bind
+        source: ./local/monitoring/grafana-admin-password
+        target: /run/secrets/grafana-admin-password
+        read_only: true
+        bind: {create_host_path: false}
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

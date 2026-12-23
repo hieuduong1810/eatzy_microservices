@@ -1,0 +1,16 @@
+CREATE DATABASE IF NOT EXISTS eatzy_auth_db;
+GRANT ALL ON `eatzy\_auth\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_restaurant_db;
+GRANT ALL ON `eatzy\_restaurant\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_order_db;
+GRANT ALL ON `eatzy\_order\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_payment_db;
+GRANT ALL ON `eatzy\_payment\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_interaction_db;
+GRANT ALL ON `eatzy\_interaction\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_communication_db;
+GRANT ALL ON `eatzy\_communication\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_cart_db;
+GRANT ALL ON `eatzy\_cart\_db`.* TO 'eatzy'@'%';
+CREATE DATABASE IF NOT EXISTS eatzy_system_config_db;
+GRANT ALL ON `eatzy\_system\_config\_db`.* TO 'eatzy'@'%';

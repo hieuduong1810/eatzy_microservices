@@ -11,9 +11,11 @@ import java.util.Map;
  */
 @FeignClient(name = "eatzy-order-service")
 public interface OrderServiceClient {
-    @GetMapping("/api/v1/orders/{orderId}")
+    @GetMapping("/api/v1/internal/orders/driver/{driverId}/location-target")
+    Map<String,Object> getDriverLocationTarget(@PathVariable("driverId") Long driverId);
+    @GetMapping("/api/v1/internal/orders/{orderId}")
     Map<String, Object> getOrderById(@PathVariable("orderId") Long orderId);
 
-    @GetMapping("/api/v1/orders/driver/{driverId}/active")
+    @GetMapping("/api/v1/internal/orders/driver/{driverId}/active")
     Map<String, Object> getActiveOrderByDriverId(@PathVariable("driverId") Long driverId);
 }

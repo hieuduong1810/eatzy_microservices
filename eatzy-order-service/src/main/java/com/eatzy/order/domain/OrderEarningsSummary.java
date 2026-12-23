@@ -1,7 +1,9 @@
 package com.eatzy.order.domain;
 
 import jakarta.persistence.*;
+
 import lombok.*;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -17,9 +19,15 @@ public class OrderEarningsSummary {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @OneToOne
     @JoinColumn(name = "order_id")
     private Order order;
+
+    @com.fasterxml.jackson.annotation.JsonProperty("orderId")
+    public Long getOrderId() {
+        return order == null ? null : order.getId();
+    }
 
     // Cross-domain: store ID only (was @ManyToOne User in monolith)
     @Column(name = "driver_id")

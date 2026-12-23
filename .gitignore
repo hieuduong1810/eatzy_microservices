@@ -46,4 +46,27 @@ bin/
 ### Environments ###
 .env
 .env.*
+!.env.example
+/local/
+/performance/private/
+/performance/results/
+
+### Python bytecode ###
+__pycache__/
+*.py[cod]
+
+# Local review output and superseded agent setup notes; not application dependencies.
+/docs/audit/
+/docs/agent/
+/AGENTS.md
+/BACKEND_CHECKLIST.md
+/BACKEND_SENIOR_REVIEW.md
+/performance/baselines/
+**/venv/
+**/.venv/
+*.jks
+*.p12
+*.pem
+
+# Script và ảnh chụp kiểm thử chạy local
 .local/

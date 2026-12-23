@@ -11,12 +11,13 @@ public class KafkaConfig {
 
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, Object> kafkaListenerContainerFactory(
-            ConsumerFactory<String, Object> consumerFactory) {
-        ConcurrentKafkaListenerContainerFactory<String, Object> factory = new ConcurrentKafkaListenerContainerFactory<>();
+            ConsumerFactory<String, Object> consumerFactory,
+            org.springframework.kafka.listener.CommonErrorHandler errors) {
+        ConcurrentKafkaListenerContainerFactory<String, Object> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
-        // Manual acknowledgment if needed, but default is auto
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
-        // Avoid deserialization errors breaking the stream
+        factory.setCommonErrorHandler(errors);
         return factory;
     }
 }

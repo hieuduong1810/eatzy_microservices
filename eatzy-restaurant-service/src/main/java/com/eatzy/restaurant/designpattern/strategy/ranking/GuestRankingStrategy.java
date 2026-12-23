@@ -1,11 +1,13 @@
 package com.eatzy.restaurant.designpattern.strategy.ranking;
 
-import com.eatzy.common.service.MapboxService;
 import com.eatzy.restaurant.domain.Restaurant;
 import com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO;
 import com.eatzy.restaurant.mapper.RestaurantMapper;
-import org.springframework.stereotype.Component;
+import com.eatzy.restaurant.service.DrivingDistanceBatch;
+
 import lombok.extern.slf4j.Slf4j;
+
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -17,28 +19,27 @@ import java.util.List;
 public class GuestRankingStrategy implements RankingStrategy {
 
     private final RestaurantMapper restaurantMapper;
-    private final MapboxService mapboxService;
+    private final DrivingDistanceBatch distances;
     private static final BigDecimal MAX_DISTANCE_KM = new BigDecimal("10.0");
 
-    public GuestRankingStrategy(RestaurantMapper restaurantMapper, MapboxService mapboxService) {
+    public GuestRankingStrategy(RestaurantMapper restaurantMapper, DrivingDistanceBatch distances) {
         this.restaurantMapper = restaurantMapper;
-        this.mapboxService = mapboxService;
+        this.distances = distances;
     }
 
     @Override
-    public List<ResRestaurantMagazineDTO> calculateAndSort(List<Restaurant> restaurants, BigDecimal userLat,
-            BigDecimal userLng, Long userId) {
+    public List<ResRestaurantMagazineDTO> calculateAndSort(
+            List<Restaurant> restaurants, BigDecimal userLat, BigDecimal userLng, Long userId) {
         List<ResRestaurantMagazineDTO> results = new ArrayList<>();
+
+        var routeDistances = distances.lookup(restaurants, userLat, userLng);
 
         for (Restaurant r : restaurants) {
             if (r.getLatitude() == null || r.getLongitude() == null) {
                 continue;
             }
 
-            BigDecimal distance = null;
-            if (userLat != null && userLng != null) {
-                distance = mapboxService.getDrivingDistance(userLat, userLng, r.getLatitude(), r.getLongitude());
-            }
+            BigDecimal distance = routeDistances.get(r.getId());
 
             // Neu khong the lay duoc khoang cach hoac vuot qua khoang cach toi da thi bo
             // qua
@@ -46,19 +47,22 @@ public class GuestRankingStrategy implements RankingStrategy {
                 continue;
             }
 
-            ResRestaurantMagazineDTO dto = restaurantMapper.convertToMagazineDTO(r);
+            ResRestaurantMagazineDTO dto = restaurantMapper.convertToRankingDTO(r);
             dto.setDistance(distance);
 
             // Tinh S_Ngon (Quality Score) cho Guest
-            double qualityScore = r.getAverageRating() != null ? r.getAverageRating().doubleValue() * 20.0 : 0.0;
+            double qualityScore =
+                    r.getAverageRating() != null ? r.getAverageRating().doubleValue() * 20.0 : 0.0;
             dto.setQualityScore(qualityScore);
 
             results.add(dto);
         }
 
         // Sap xep tang dan theo khoang cach (gan nhat len dau)
-        results.sort(Comparator.comparing(ResRestaurantMagazineDTO::getDistance,
-                Comparator.nullsLast(Comparator.naturalOrder())));
+        results.sort(
+                Comparator.comparing(
+                        ResRestaurantMagazineDTO::getDistance,
+                        Comparator.nullsLast(Comparator.naturalOrder())));
 
         log.info("GuestRankingStrategy: processed {} restaurants", results.size());
         return results;

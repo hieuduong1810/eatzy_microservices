@@ -23,6 +23,7 @@ public class EmailVerification {
 
     private String email;
     private String otpCode;
+    private int failedAttempts;
     private Boolean isVerified;
     private Instant expiresAt;
     private Instant createdAt;

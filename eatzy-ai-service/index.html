@@ -7,7 +7,6 @@
     <!-- Sử dụng font Inter hiện đại -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- Thư viện để chuyển Markdown từ AI trả về thành HTML -->
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
         body {
             font-family: 'Inter', sans-serif;
@@ -135,11 +134,11 @@
             const data = await response.json();
             
             // Format kết quả bằng thư viện Marked.js để render Markdown sang HTML
-            resultDiv.innerHTML = marked.parse(data.insights);
+            resultDiv.textContent = data.insights;
             resultDiv.style.display = 'block';
             
         } catch (error) {
-            resultDiv.innerHTML = `<p style="color: red; font-weight: 500;">❌ Lỗi: ${error.message}</p>`;
+            resultDiv.textContent = `Lỗi: ${error.message}`;
             resultDiv.style.display = 'block';
         } finally {
             // Khôi phục UI button

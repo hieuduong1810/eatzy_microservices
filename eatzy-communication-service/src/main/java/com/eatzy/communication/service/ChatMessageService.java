@@ -24,29 +24,8 @@ public class ChatMessageService {
         this.redisChatService = redisChatService;
     }
 
-    public void saveMessage(ChatMessageDTO dto) {
-        try {
-            // 1. Sync Cache (Only Redis)
-            redisChatService.cacheMessage(dto);
-            log.info("💬 Saved chat message to Redis: order={}, sender={}, recipient={}",
-                    dto.getOrderId(), dto.getSenderId(), dto.getRecipientId());
-        } catch (Exception e) {
-            log.error("Failed to save chat message", e);
-        }
-    }
-
-    public List<ChatMessageDTO> getMessageHistory(Long orderId, int page, int size) {
-        try {
-            List<ChatMessageDTO> cached = redisChatService.getCachedMessages(orderId, page, size);
-            if (!cached.isEmpty()) {
-                log.debug("🎯 Retrieved {} messages from Redis for order {}", cached.size(), orderId);
-            }
-            return cached;
-        } catch (Exception e) {
-            log.error("Failed to get message history from Redis", e);
-            return new ArrayList<>();
-        }
-    }
+    public void saveMessage(ChatMessageDTO dto) {redisChatService.cacheMessage(dto);}
+    public List<ChatMessageDTO> getMessageHistory(Long orderId,int page,int size) {return redisChatService.getCachedMessages(orderId,page,size);}
 
     public Long getMessageCount(Long orderId) {
         return redisChatService.getMessageCount(orderId);

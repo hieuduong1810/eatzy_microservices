@@ -1,0 +1,60 @@
+package com.eatzy.auth.domain;
+
+import com.eatzy.common.constant.StatusEnum;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+/** Read contract shared by persisted profiles and scalar page projections. */
+public interface DriverProfileRead {
+    long getId();
+    User getUser();
+    String getVehicleDetails();
+    String getStatus();
+    BigDecimal getCurrentLatitude();
+    BigDecimal getCurrentLongitude();
+    BigDecimal getAverageRating();
+    BigDecimal getCodLimit();
+    Integer getCompletedTrips();
+    String getNationalIdFront();
+    String getNationalIdBack();
+    String getNationalIdNumber();
+    StatusEnum getNationalIdStatus();
+    String getNationalIdRejectionReason();
+    String getProfilePhoto();
+    StatusEnum getProfilePhotoStatus();
+    String getProfilePhotoRejectionReason();
+    String getDriverLicenseImage();
+    String getDriverLicenseNumber();
+    String getDriverLicenseClass();
+    LocalDate getDriverLicenseExpiry();
+    StatusEnum getDriverLicenseStatus();
+    String getDriverLicenseRejectionReason();
+    String getBankName();
+    String getBankBranch();
+    String getBankAccountHolder();
+    String getBankAccountNumber();
+    String getTaxCode();
+    String getBankAccountImage();
+    StatusEnum getBankAccountStatus();
+    String getBankAccountRejectionReason();
+    String getVehicleType();
+    String getVehicleBrand();
+    String getVehicleModel();
+    String getVehicleLicensePlate();
+    Integer getVehicleYear();
+    String getVehicleRegistrationImage();
+    StatusEnum getVehicleRegistrationStatus();
+    String getVehicleRegistrationRejectionReason();
+    String getVehicleInsuranceImage();
+    LocalDate getVehicleInsuranceExpiry();
+    StatusEnum getVehicleInsuranceStatus();
+    String getVehicleInsuranceRejectionReason();
+    String getVehiclePhoto();
+    StatusEnum getVehiclePhotoStatus();
+    String getVehiclePhotoRejectionReason();
+    String getCriminalRecordImage();
+    String getCriminalRecordNumber();
+    LocalDate getCriminalRecordIssueDate();
+    StatusEnum getCriminalRecordStatus();
+    String getCriminalRecordRejectionReason();
+}

@@ -94,10 +94,6 @@ public class DishController {
     @DeleteMapping("/dishes/{id}")
     @ApiMessage("Delete dish by id")
     public ResponseEntity<Void> deleteDish(@PathVariable("id") Long id) throws IdInvalidException {
-        Dish dish = dishService.getDishById(id);
-        if (dish == null) {
-            throw new IdInvalidException("Dish not found with id: " + id);
-        }
         dishService.deleteDish(id);
         return ResponseEntity.ok().body(null);
     }

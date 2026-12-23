@@ -12,4 +12,7 @@ import java.util.List;
 public interface MenuOptionGroupRepository
         extends JpaRepository<MenuOptionGroup, Long>, JpaSpecificationExecutor<MenuOptionGroup> {
     List<MenuOptionGroup> findByDishId(Long dishId);
+
+    List<MenuOptionGroup> findByDishIdIn(java.util.Collection<Long> dishIds);
+    List<MenuOptionGroup> findByDishIdIn(java.util.Collection<Long> dishIds,org.springframework.data.domain.Pageable pageable);
 }

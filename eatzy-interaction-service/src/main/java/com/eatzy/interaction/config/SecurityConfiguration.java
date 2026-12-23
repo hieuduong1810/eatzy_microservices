@@ -26,12 +26,17 @@ public class SecurityConfiguration {
     private String jwkSetUri;
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, org.springframework.core.env.Environment environment) throws Exception {
 
+        http.addFilterAfter(new com.eatzy.common.security.CurrentAccountAuthenticationFilter(environment),
+                org.springframework.security.web.access.intercept.AuthorizationFilter.class);
+        http.addFilterBefore(new com.eatzy.common.security.InternalServiceAuthenticationFilter(environment),
+                org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class);
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(authz -> authz
+                        .requestMatchers(HttpMethod.GET,"/api/v1/reviews/customer/**","/api/v1/reviews/order/**","/api/v1/reviews/my-restaurant").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/reviews/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/favorites/**").authenticated()
                         .requestMatchers("/api/v1/favorites/**").authenticated()
@@ -65,6 +70,8 @@ public class SecurityConfiguration {
     @Bean
     public JwtDecoder jwtDecoder() {
         NimbusJwtDecoder jwtDecoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        jwtDecoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+                org.springframework.security.oauth2.jwt.JwtValidators.createDefault(), new com.eatzy.common.security.AccessTokenValidator()));
         return token -> {
             try {
                 return jwtDecoder.decode(token);

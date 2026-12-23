@@ -3,9 +3,7 @@ package com.eatzy.order.designpattern.cor;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.order.designpattern.context.OrderCreationContext;
 
-/**
- * Base abstract class for the Chain of Responsibility Pattern.
- */
+/** Base abstract class for the Chain of Responsibility Pattern. */
 public abstract class OrderValidationHandler {
     protected OrderValidationHandler next;
 

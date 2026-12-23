@@ -8,6 +8,26 @@ import com.eatzy.auth.domain.res.customerProfile.ResCustomerProfileDTO;
 @Component
 public class CustomerProfileMapper {
 
+    public ResCustomerProfileDTO convertPageToDTO(
+            com.eatzy.auth.domain.res.customerProfile.CustomerPageRow row) {
+        ResCustomerProfileDTO dto = new ResCustomerProfileDTO();
+        dto.setId(row.id());
+        dto.setDateOfBirth(row.dateOfBirth());
+        dto.setHometown(row.hometown());
+        if (row.userId() != null) {
+            ResCustomerProfileDTO.UserCustomer user = new ResCustomerProfileDTO.UserCustomer();
+            user.setId(row.userId());
+            user.setName(row.userName());
+            user.setPhoneNumber(row.userPhoneNumber());
+            user.setIsActive(row.userIsActive());
+            user.setGender(row.userGender());
+            user.setAge(row.userAge());
+            user.setAddress(row.userAddress());
+            dto.setUser(user);
+        }
+        return dto;
+    }
+
     public ResCustomerProfileDTO convertToDTO(CustomerProfile profile) {
         if (profile == null) {
             return null;

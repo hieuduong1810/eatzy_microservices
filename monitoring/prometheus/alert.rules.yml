@@ -1,39 +1,66 @@
 groups:
-  - name: spring-app-alerts
+  - name: eatzy-operations
     rules:
-      - alert: HighErrorRate
-        expr: rate(http_server_requests_seconds_count{status=~"5.."}[1m]) > 2
-        for: 30s
-        labels:
-          severity: critical
-        annotations:
-          summary: "Tỉ lệ lỗi 5xx cao"
-          description: "Có hơn 1 lỗi 5xx mỗi giây trong 1 phút qua."
-      - alert: InstanceDown
-        expr: up == 0
+      - alert: EatzyScrapeUnavailable
+        expr: up{job="eatzy-microservices"} == 0
         for: 2m
-        labels:
-          severity: warning
+        labels: {severity: warning}
         annotations:
-          summary: "Instance offline"
-          description: "{{ $labels.job }} đã offline hơn 2 phút."
-
-  - name: example-alert
-    rules:
-        - alert: HighRequestRate
-          expr: rate(http_requests_total[1m]) > 100
-          for: 1m
-          labels:
-            severity: warning
-          annotations:
-            summary: "High request rate detected"
-
-  - name: example-rules
-    rules:
-        - alert: HighCPUUsage
-          expr: process_cpu_seconds_total > 0.8
-          for: 1m
-          labels:
-            severity: warning
-          annotations:
-            summary: "High CPU usage detected"
+          summary: "Metrics scrape unavailable"
+          description: "Check credentials, endpoint and network for {{ $labels.application }} ({{ $labels.instance }}); scrape failure alone does not prove the service is offline."
+      - alert: EatzyHighErrorRate
+        expr: |
+          (sum by (application) (rate(http_server_requests_seconds_count{job="eatzy-microservices",status=~"5..",uri!~"/actuator.*"}[5m]))
+          / clamp_min(sum by (application) (rate(http_server_requests_seconds_count{job="eatzy-microservices",uri!~"/actuator.*"}[5m])), 0.001) > 0.05)
+          and on (application) (sum by (application) (rate(http_server_requests_seconds_count{job="eatzy-microservices",uri!~"/actuator.*"}[5m])) > 1)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Sustained HTTP error rate"
+          description: "More than 5% of application requests fail with 5xx, with traffic above 1 request/second."
+      - alert: EatzyHighProcessCpu
+        expr: process_cpu_usage{job="eatzy-microservices"} > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Sustained process CPU pressure"
+          description: "Process CPU usage has exceeded 85% for five minutes; inspect quotas and request load."
+      - alert: EatzySagaRequiresReview
+        expr: eatzy_saga_review{job="eatzy-microservices"} > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Order reconciliation required"
+          description: "Orders require review; inspect Saga state and participant ledger before retrying financial operations."
+      - alert: EatzyOutboxBacklog
+        expr: eatzy_outbox_pending{job="eatzy-microservices"} > 1000
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Sustained Order outbox backlog"
+          description: "More than 1000 committed Order events remain unpublished; inspect broker availability and relay failures."
+      - alert: EatzyDltPublished
+        expr: |
+          (increase(eatzy_kafka_dlt_published_total{job="eatzy-microservices"}[5m]) > 0)
+          or ((eatzy_kafka_dlt_published_total{job="eatzy-microservices"} > 0)
+          unless eatzy_kafka_dlt_published_total{job="eatzy-microservices"} offset 5m)
+        labels: {severity: warning}
+        annotations:
+          summary: "Kafka record recovered to DLT"
+          description: "Inspect {{ $labels.topic }}.DLT; reconcile and preview the selected record before replay."
+      - alert: EatzyDltPublishFailed
+        expr: |
+          (increase(eatzy_kafka_dlt_failures_total{job="eatzy-microservices"}[5m]) > 0)
+          or ((eatzy_kafka_dlt_failures_total{job="eatzy-microservices"} > 0)
+          unless eatzy_kafka_dlt_failures_total{job="eatzy-microservices"} offset 5m)
+        labels: {severity: critical}
+        annotations:
+          summary: "Kafka DLT publication failed"
+          description: "Recovery could not publish to {{ $labels.topic }}.DLT; inspect broker access and delivery errors."
+      - alert: EatzyKafkaConsumerLag
+        expr: kafka_consumer_fetch_manager_records_lag_max{job="eatzy-microservices"} > 1000
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Sustained Kafka consumer lag"
+          description: "Consumer lag exceeds 1000 records; inspect processing errors and consumer capacity."

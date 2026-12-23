@@ -1,6 +1,7 @@
 package com.eatzy.auth.controller;
 
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,6 +41,7 @@ public class DriverProfileController {
 
     @PostMapping("/driver-profiles")
     @ApiMessage("Create driver profile")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DRIVER')")
     public ResponseEntity<ResDriverProfileDTO> createDriverProfile(@RequestBody DriverProfile driverProfile)
             throws IdInvalidException {
         ResDriverProfileDTO createdProfile = driverProfileService.createDriverProfile(driverProfile);
@@ -48,6 +50,7 @@ public class DriverProfileController {
 
     @PutMapping("/driver-profiles")
     @ApiMessage("Update driver profile")
+    @PreAuthorize("@authAccess.driverProfile(#driverProfile.id)")
     public ResponseEntity<ResDriverProfileDTO> updateDriverProfile(@RequestBody DriverProfile driverProfile)
             throws IdInvalidException {
         ResDriverProfileDTO updatedProfile = driverProfileService.updateDriverProfile(driverProfile);
@@ -56,6 +59,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles")
     @ApiMessage("Get all driver profiles")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ResultPaginationDTO> getAllDriverProfiles(
             @Filter Specification<DriverProfile> spec, Pageable pageable) {
         ResultPaginationDTO result = driverProfileService.getAllDriverProfiles(spec, pageable);
@@ -64,6 +68,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles/{id}")
     @ApiMessage("Get driver profile by id")
+    @PreAuthorize("@authAccess.driverProfile(#id)")
     public ResponseEntity<ResDriverProfileDTO> getDriverProfileById(@PathVariable("id") Long id)
             throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.getDriverProfileById(id);
@@ -75,6 +80,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles/user/{userId}")
     @ApiMessage("Get driver profile by user id")
+    @PreAuthorize("hasRole('ADMIN') or @authAccess.self(#userId)")
     public ResponseEntity<ResDriverProfileDTO> getDriverProfileByUserId(@PathVariable("userId") Long userId)
             throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.getDriverProfileByUserId(userId);
@@ -86,6 +92,7 @@ public class DriverProfileController {
 
     @DeleteMapping("/driver-profiles/{id}")
     @ApiMessage("Delete driver profile by id")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> deleteDriverProfile(@PathVariable("id") Long id) throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.getDriverProfileById(id);
         if (profile == null) {
@@ -95,8 +102,31 @@ public class DriverProfileController {
         return ResponseEntity.ok().body(null);
     }
 
+    @GetMapping("/driver-profiles/internal/user/{userId}")
+    @PreAuthorize("hasAnyRole('INTERNAL_ORDER', 'INTERNAL_PAYMENT', 'INTERNAL_COMMUNICATION')")
+    public ResponseEntity<Map<String, Object>> getInternalDriver(@PathVariable Long userId) throws IdInvalidException {
+        ResDriverProfileDTO profile = driverProfileService.getDriverProfileByUserId(userId);
+        if (profile == null) throw new IdInvalidException("Driver profile not found");
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("id", profile.getId());
+        result.put("userId", userId);
+        result.put("isActive", profile.getUser() != null && Boolean.TRUE.equals(profile.getUser().getIsActive()));
+        result.put("status", profile.getStatus());
+        result.put("kycEligible", profile.isKycEligible());
+        result.put("currentLatitude", profile.getCurrentLatitude());
+        result.put("currentLongitude", profile.getCurrentLongitude());
+        result.put("averageRating", profile.getAverageRating());
+        result.put("completedTrips", profile.getCompletedTrips());
+        result.put("vehicle_type", profile.getVehicleType());
+        result.put("vehicle_license_plate", profile.getVehicleLicensePlate());
+        result.put("vehicleDetails", profile.getVehicleDetails());
+        result.put("profile_photo", profile.getProfilePhoto());
+        return ResponseEntity.ok(result);
+    }
+
     @PostMapping("/driver-profiles/go-online")
     @ApiMessage("Driver goes online (opens app)")
+    @PreAuthorize("hasRole('DRIVER')")
     public ResponseEntity<ResDriverProfileDTO> goOnline() throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.goOnline();
         return ResponseEntity.ok(profile);
@@ -104,6 +134,7 @@ public class DriverProfileController {
 
     @PostMapping("/driver-profiles/go-offline")
     @ApiMessage("Driver goes offline (closes app)")
+    @PreAuthorize("hasRole('DRIVER')")
     public ResponseEntity<ResDriverProfileDTO> goOffline() throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.goOffline();
         return ResponseEntity.ok(profile);
@@ -111,6 +142,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles/my-profile")
     @ApiMessage("Get current driver's profile")
+    @PreAuthorize("hasRole('DRIVER')")
     public ResponseEntity<ResDriverProfileDTO> getMyProfile() throws IdInvalidException {
         ResDriverProfileDTO dto = driverProfileService.getCurrentDriverProfileDTO();
         return ResponseEntity.ok(dto);
@@ -118,6 +150,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles/my-profile/status")
     @ApiMessage("Get current driver's profile status")
+    @PreAuthorize("hasRole('DRIVER')")
     public ResponseEntity<Map<String, String>> getMyProfileStatus() throws IdInvalidException {
         DriverProfile profile = driverProfileService.getCurrentDriverProfile();
         Map<String, String> response = new HashMap<>();
@@ -125,8 +158,9 @@ public class DriverProfileController {
         return ResponseEntity.ok(response);
     }
 
-    @GetMapping("/driver-profiles/count")
+    @GetMapping({"/driver-profiles/count", "/driver-profiles/internal/count"})
     @ApiMessage("Count drivers by status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'INTERNAL_ORDER')")
     public ResponseEntity<Long> countDrivers(@RequestParam("status") String status) {
         return ResponseEntity.ok(driverProfileService.countDriversByStatus(status));
     }
@@ -135,6 +169,7 @@ public class DriverProfileController {
 
     @PutMapping("/driver-profiles/user/{userId}/status")
     @ApiMessage("Update driver status by user id")
+    @PreAuthorize("hasRole('INTERNAL_ORDER')")
     public ResponseEntity<Void> updateDriverStatus(
             @PathVariable("userId") Long userId,
             @RequestParam("status") String status) throws IdInvalidException {
@@ -148,6 +183,7 @@ public class DriverProfileController {
      */
     @PutMapping("/driver-profiles/user/{userId}/increment-completed-trips")
     @ApiMessage("Increment driver completed trips")
+    @PreAuthorize("hasRole('INTERNAL_ORDER')")
     public ResponseEntity<Void> incrementCompletedTrips(@PathVariable("userId") Long userId) throws IdInvalidException {
         driverProfileService.incrementCompletedTrips(userId);
         return ResponseEntity.ok().build();
@@ -157,8 +193,9 @@ public class DriverProfileController {
      * Validate driver IDs against SQL business rules (status = AVAILABLE, COD limit).
      * Matches eatzy_backend STEP 2: Query SQL to validate business rules.
      */
-    @PostMapping("/driver-profiles/validate-drivers")
+    @PostMapping({"/driver-profiles/validate-drivers", "/driver-profiles/internal/validate-drivers"})
     @ApiMessage("Validate drivers by user IDs against business rules")
+    @PreAuthorize("hasRole('INTERNAL_ORDER')")
     public ResponseEntity<List<Long>> validateDriversByIds(
             @RequestBody List<Long> userIds,
             @RequestParam(value = "minCodLimit", required = false) BigDecimal minCodLimit) {

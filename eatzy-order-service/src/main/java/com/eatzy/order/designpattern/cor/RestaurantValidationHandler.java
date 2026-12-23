@@ -4,6 +4,7 @@ import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.order.designpattern.adapter.RestaurantServiceClient;
 import com.eatzy.order.designpattern.context.OrderCreationContext;
 import com.eatzy.order.dto.request.ReqOrderDTO;
+
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -26,9 +27,11 @@ public class RestaurantValidationHandler extends OrderValidationHandler {
             throw new IdInvalidException("Restaurant is required");
         }
 
-        Map<String, Object> restData = restaurantServiceClient.getRestaurantById(reqOrderDTO.getRestaurant().getId());
+        Map<String, Object> restData =
+                restaurantServiceClient.getRestaurantById(reqOrderDTO.getRestaurant().getId());
         if (restData == null) {
-            throw new IdInvalidException("Restaurant not found with id: " + reqOrderDTO.getRestaurant().getId());
+            throw new IdInvalidException(
+                    "Restaurant not found with id: " + reqOrderDTO.getRestaurant().getId());
         }
 
         // Save to context

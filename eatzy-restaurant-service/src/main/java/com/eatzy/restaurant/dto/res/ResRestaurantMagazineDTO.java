@@ -19,6 +19,7 @@ public class ResRestaurantMagazineDTO {
     private String address;
     private String description;
     private String avatarUrl;
+    private String coverImageUrl;
     private Integer oneStarCount;
     private Integer twoStarCount;
     private Integer threeStarCount;

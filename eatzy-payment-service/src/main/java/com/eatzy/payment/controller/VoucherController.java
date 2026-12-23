@@ -3,6 +3,7 @@ package com.eatzy.payment.controller;
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.payment.domain.Voucher;
+import com.eatzy.payment.dto.request.ReqVoucherDTO;
 import com.eatzy.payment.dto.response.ResVoucherDTO;
 import com.eatzy.payment.service.VoucherService;
 import com.turkraft.springfilter.boot.Filter;
@@ -11,6 +12,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.List;
 
@@ -23,22 +25,25 @@ public class VoucherController {
         this.voucherService = voucherService;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
-    public ResponseEntity<ResVoucherDTO> createVoucher(@RequestBody Voucher voucher) throws IdInvalidException {
-        ResVoucherDTO dto = voucherService.createVoucher(voucher);
+    public ResponseEntity<ResVoucherDTO> createVoucher(@RequestBody ReqVoucherDTO voucher) throws IdInvalidException {
+        ResVoucherDTO dto = voucherService.createVoucher(voucher.toVoucher());
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/all-restaurants")
-    public ResponseEntity<ResVoucherDTO> createVoucherForAllRestaurants(@RequestBody Voucher voucher)
+    public ResponseEntity<ResVoucherDTO> createVoucherForAllRestaurants(@RequestBody ReqVoucherDTO voucher)
             throws IdInvalidException {
-        ResVoucherDTO dto = voucherService.createVoucherForAllRestaurants(voucher);
+        ResVoucherDTO dto = voucherService.createVoucherForAllRestaurants(voucher.toVoucher());
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping
-    public ResponseEntity<ResVoucherDTO> updateVoucher(@RequestBody Voucher voucher) throws IdInvalidException {
-        ResVoucherDTO dto = voucherService.updateVoucher(voucher);
+    public ResponseEntity<ResVoucherDTO> updateVoucher(@RequestBody ReqVoucherDTO voucher) throws IdInvalidException {
+        ResVoucherDTO dto = voucherService.updateVoucher(voucher.toVoucher());
         return ResponseEntity.ok(dto);
     }
 
@@ -65,6 +70,7 @@ public class VoucherController {
         return ResponseEntity.ok(voucherService.getVouchersByRestaurantId(restaurantId));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteVoucher(@PathVariable long id) {
         voucherService.deleteVoucher(id);

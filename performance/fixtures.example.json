@@ -1,0 +1,8 @@
+{
+  "restaurants": [
+    { "id": 1, "dishId": 1, "keyword": "cơm", "latitude": 10.7769, "longitude": 106.7009 }
+  ],
+  "users": [
+    { "userId": 101, "accessToken": "REPLACE_WITH_DEDICATED_TEST_CUSTOMER_ACCESS_TOKEN" }
+  ]
+}

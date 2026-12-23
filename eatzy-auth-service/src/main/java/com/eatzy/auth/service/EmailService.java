@@ -18,10 +18,7 @@ import org.springframework.stereotype.Service;
  *  - Delegates email CONTENT creation to EmailFactory (from eatzy-common).
  *  - Handles transactional emails: OTP verification, Welcome.
  *
- * Why emails stay here (not in communication-service):
- *  - OTP email is transactional — must succeed synchronously.
- *  - If sending fails, the caller throws an exception to rollback the flow.
- *  - Making it async (via Kafka) would break this guarantee.
+ * OTP mail is delivered by the local encrypted outbox worker after the account transaction commits.
  */
 @Service
 @Slf4j
@@ -38,12 +35,11 @@ public class EmailService {
 
     /**
      * Send OTP verification email.
-     * Called synchronously during user registration — failure causes rollback.
+     * Called by the leased delivery worker outside the registration transaction.
      */
     public void sendVerificationEmail(String toEmail, String userName, String otpCode, String baseUrl) {
         Email email = EmailFactory.createOtpEmail(toEmail, userName, otpCode);
         send(email);
-        log.info("Verification OTP email sent to: {}", toEmail);
     }
 
     /**
@@ -54,9 +50,8 @@ public class EmailService {
         Email email = EmailFactory.createWelcomeEmail(toEmail, userName);
         try {
             send(email);
-            log.info("Welcome email sent to: {}", toEmail);
         } catch (Exception e) {
-            log.warn("Failed to send welcome email to {}: {}", toEmail, e.getMessage());
+            log.warn("Welcome email delivery failed ({})", e.getClass().getSimpleName());
             // Non-critical: do not rethrow — verification is already complete
         }
     }
@@ -74,8 +69,7 @@ public class EmailService {
             helper.setText(email.getHtmlBody(), true);
             mailSender.send(message);
         } catch (MessagingException e) {
-            log.error("Failed to send email to {}: {}", email.getTo(), e.getMessage());
-            throw new RuntimeException("Failed to send email to " + email.getTo(), e);
+            throw new RuntimeException("Mail transport failed");
         }
     }
 }

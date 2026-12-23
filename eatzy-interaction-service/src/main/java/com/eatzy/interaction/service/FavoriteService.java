@@ -41,13 +41,10 @@ public class FavoriteService {
         ResFavouriteDTO dto = new ResFavouriteDTO();
         dto.setId(favorite.getId());
 
-        System.out.println("========== DEBUG FAVORITE ID: " + favorite.getId() + " ==========");
 
         // 1. Fetch User Info from Auth Service
         try {
-            System.out.println("Calling Auth Service for Customer ID: " + favorite.getCustomerId());
             Map<String, Object> userMap = authServiceClient.getUserById(favorite.getCustomerId());
-            System.out.println("Auth Service Response: " + userMap);
 
             if (userMap != null) {
                 ResFavouriteDTO.User customerDTO = new ResFavouriteDTO.User();
@@ -56,14 +53,11 @@ public class FavoriteService {
                 dto.setCustomer(customerDTO);
             }
         } catch (FeignException e) {
-            System.err.println("Auth Service Error: " + e.getMessage());
         }
 
         // 2. Fetch Restaurant Info from Restaurant Service
         try {
-            System.out.println("Calling Restaurant Service for Restaurant ID: " + favorite.getRestaurantId());
             Map<String, Object> restMap = restaurantServiceClient.getRestaurantById(favorite.getRestaurantId());
-            System.out.println("Restaurant Service Response: " + restMap);
 
             if (restMap != null) {
                 ResFavouriteDTO.Restaurant restaurantDTO = new ResFavouriteDTO.Restaurant();
@@ -82,7 +76,6 @@ public class FavoriteService {
                 // Map restaurantTypes
                 if (restMap.get("restaurantTypes") != null) {
                     List<Map<String, Object>> typesList = (List<Map<String, Object>>) restMap.get("restaurantTypes");
-                    System.out.println("Restaurant Types found: " + typesList.size());
 
                     restaurantDTO.setRestaurantTypes(typesList.stream().map(type -> {
                         ResFavouriteDTO.RestaurantType typeDTO = new ResFavouriteDTO.RestaurantType();
@@ -94,22 +87,23 @@ public class FavoriteService {
                 dto.setRestaurant(restaurantDTO);
             }
         } catch (FeignException e) {
-            System.err.println("Restaurant Service Error: " + e.getMessage());
         }
 
-        System.out.println("========== END DEBUG ==========");
         return dto;
     }
 
     public ResFavouriteDTO getFavouriteById(Long id) {
         Optional<Favorite> favouriteOpt = this.favoriteRepository.findById(id);
+        favouriteOpt.ifPresent(f -> InteractionAccess.owner(f.getCustomerId()));
         return convertToDTO(favouriteOpt.orElse(null));
     }
 
     public List<ResFavouriteDTO> getFavouritesByCustomerId(Long customerId) {
-        return this.favoriteRepository.findByCustomerId(customerId).stream()
-                .map(this::convertToDTO)
-                .toList();
+        InteractionAccess.owner(customerId);
+        var rows=this.favoriteRepository.findByCustomerId(customerId,org.springframework.data.domain.PageRequest.of(0,101));
+        if(rows.size()>100) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,"Use the paginated favorites endpoint");
+        return convertBatch(rows);
     }
 
     public ResFavouriteDTO createFavourite(Long restaurantId) throws IdInvalidException {
@@ -152,6 +146,12 @@ public class FavoriteService {
     }
 
     public ResultPaginationDTO getAllFavourites(Specification<Favorite> spec, Pageable pageable) {
+        if (pageable.getPageSize() > 100) throw new IllegalArgumentException("Page size exceeds 100");
+        if (!InteractionAccess.authority("ROLE_ADMIN")) {
+            Long actorId = InteractionAccess.actor();
+            Specification<Favorite> owner = (r, q, cb) -> cb.equal(r.get("customerId"), actorId);
+            spec = spec == null ? owner : owner.and(spec);
+        }
         Page<Favorite> page = this.favoriteRepository.findAll(spec, pageable);
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
@@ -160,10 +160,33 @@ public class FavoriteService {
         meta.setTotal(page.getTotalElements());
         meta.setPages(page.getTotalPages());
         result.setMeta(meta);
-        List<ResFavouriteDTO> dtoList = page.getContent().stream()
-                .map(this::convertToDTO)
-                .toList();
+        List<ResFavouriteDTO> dtoList = convertBatch(page.getContent());
         result.setResult(dtoList);
         return result;
+    }
+
+    /** Two bounded RPCs per page instead of two RPCs per row; owner scoping happens before this. */
+    private List<ResFavouriteDTO> convertBatch(List<Favorite> rows) {
+        if(rows.isEmpty()) return List.of();
+        if(rows.size()>100) throw new IllegalArgumentException("Favorite display batch exceeds 100");
+        var users=authServiceClient.getUserDisplay(rows.stream().map(Favorite::getCustomerId).distinct().toList())
+                .stream().collect(Collectors.toMap(com.eatzy.common.dto.UserDisplay::id,java.util.function.Function.identity()));
+        var restaurants=restaurantServiceClient.getRestaurantDisplay(rows.stream().map(Favorite::getRestaurantId).distinct().toList())
+                .stream().collect(Collectors.toMap(com.eatzy.common.dto.RestaurantDisplay::id,java.util.function.Function.identity()));
+        return rows.stream().map(f->{
+            var dto=new ResFavouriteDTO(); dto.setId(f.getId());
+            var user=users.get(f.getCustomerId());
+            if(user!=null) { var customer=new ResFavouriteDTO.User(); customer.setId(user.id()); customer.setName(user.name()); dto.setCustomer(customer); }
+            var r=restaurants.get(f.getRestaurantId());
+            if(r!=null) {
+                var restaurant=new ResFavouriteDTO.Restaurant(); restaurant.setId(r.id()); restaurant.setName(r.name());
+                restaurant.setSlug(r.slug()); restaurant.setAddress(r.address()); restaurant.setDescription(r.description());
+                restaurant.setStatus(r.status()); restaurant.setImageUrl(r.avatarUrl()); restaurant.setAverageRating(r.averageRating());
+                restaurant.setRestaurantTypes(r.restaurantTypes().stream().map(t->{
+                    var type=new ResFavouriteDTO.RestaurantType(); type.setId(t.id()); type.setName(t.name()); return type;
+                }).toList()); dto.setRestaurant(restaurant);
+            }
+            return dto;
+        }).toList();
     }
 }

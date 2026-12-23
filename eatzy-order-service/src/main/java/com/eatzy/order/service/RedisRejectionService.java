@@ -1,10 +1,9 @@
 package com.eatzy.order.service;
 
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.stereotype.Service;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -13,11 +12,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Service for managing driver rejections using Redis SET
- * Key pattern: "order:{orderId}:rejected_drivers"
- * TTL: 24 hours (auto cleanup)
+ * Service for managing driver rejections using Redis SET Key pattern:
+ * "order:{orderId}:rejected_drivers" TTL: 24 hours (auto cleanup)
  *
- * Ported from eatzy_backend RedisRejectionService.
+ * <p>Ported from eatzy_backend RedisRejectionService.
  */
 @Service
 public class RedisRejectionService {
@@ -33,20 +31,19 @@ public class RedisRejectionService {
         this.redisTemplate = redisTemplate;
     }
 
-    /**
-     * Add a driver to the rejected drivers set for an order
-     */
+    /** Add a driver to the rejected drivers set for an order */
     public void addRejectedDriver(Long orderId, Long driverId) {
         String key = buildKey(orderId);
         redisTemplate.opsForSet().add(key, driverId.toString());
         redisTemplate.expire(key, TTL);
-        log.debug("Added driver {} to rejected list for order {} (TTL: {} hours)",
-                driverId, orderId, TTL.toHours());
+        log.debug(
+                "Added driver {} to rejected list for order {} (TTL: {} hours)",
+                driverId,
+                orderId,
+                TTL.toHours());
     }
 
-    /**
-     * Get all rejected driver IDs for an order
-     */
+    /** Get all rejected driver IDs for an order */
     public List<Long> getRejectedDriverIds(Long orderId) {
         String key = buildKey(orderId);
         Set<Object> members = redisTemplate.opsForSet().members(key);
@@ -60,18 +57,13 @@ public class RedisRejectionService {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * Check if a driver has rejected an order
-     */
+    /** Check if a driver has rejected an order */
     public boolean hasDriverRejected(Long orderId, Long driverId) {
         String key = buildKey(orderId);
-        return Boolean.TRUE.equals(
-                redisTemplate.opsForSet().isMember(key, driverId.toString()));
+        return Boolean.TRUE.equals(redisTemplate.opsForSet().isMember(key, driverId.toString()));
     }
 
-    /**
-     * Remove all rejections for an order (cleanup)
-     */
+    /** Remove all rejections for an order (cleanup) */
     public void clearOrderRejections(Long orderId) {
         String key = buildKey(orderId);
         redisTemplate.delete(key);

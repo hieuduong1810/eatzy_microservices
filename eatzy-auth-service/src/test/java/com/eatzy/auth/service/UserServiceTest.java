@@ -43,6 +43,8 @@ class UserServiceTest {
         User user = User.builder().email("test@example.com").password("secret").build();
         when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
+        Role role=new Role();role.setName("CUSTOMER");role.setActive(true);
+        when(roleService.getRoleByName("CUSTOMER")).thenReturn(role);
         User result = userService.handleCreateUser(user);
 
         assertThat(result.getIsActive()).isFalse();
@@ -53,7 +55,7 @@ class UserServiceTest {
     void handleCreateUser_assignsRoleWhenRoleExists() {
         Role role = new Role();
         role.setId(1L);
-        role.setName("CUSTOMER");
+        role.setName("CUSTOMER");role.setActive(true);
 
         User user = User.builder().email("test@example.com").password("secret").role(role).build();
 
@@ -66,18 +68,15 @@ class UserServiceTest {
     }
 
     @Test
-    void handleCreateUser_setsRoleNullWhenRoleNotFound() {
+    void handleCreateUser_rejectsUnknownRegistrationRole() {
         Role role = new Role();
         role.setId(99L);
 
         User user = User.builder().email("test@example.com").password("secret").role(role).build();
 
         when(roleService.getRoleById(99L)).thenReturn(null);
-        when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-        User result = userService.handleCreateUser(user);
-
-        assertThat(result.getRole()).isNull();
+        org.assertj.core.api.Assertions.assertThatThrownBy(()->userService.handleCreateUser(user)).isInstanceOf(IllegalArgumentException.class);
+        verify(userRepository,never()).save(any());
     }
 
     // ==================== checkEmailExists ====================
@@ -137,20 +136,16 @@ class UserServiceTest {
 
     @Test
     void updateUserToken_updatesTokenForExistingUser() {
-        User user = User.builder().email("user@example.com").build();
-        when(userRepository.findByEmail("user@example.com")).thenReturn(user);
+        when(userRepository.replaceRefreshToken(eq("user@example.com"), eq("new-token"), any()))
+                .thenReturn(1);
 
-        userService.updateUserToken("new-token", "user@example.com");
-
-        assertThat(user.getRefreshToken()).isEqualTo("new-token");
-        verify(userRepository).save(user);
+        assertThat(userService.updateUserToken("new-token", "user@example.com")).isTrue();
+        verify(userRepository, never()).save(any());
     }
 
     @Test
     void updateUserToken_doesNothingWhenUserNotFound() {
-        when(userRepository.findByEmail("ghost@example.com")).thenReturn(null);
-
-        userService.updateUserToken("token", "ghost@example.com");
+        assertThat(userService.updateUserToken("token", "ghost@example.com")).isFalse();
 
         verify(userRepository, never()).save(any());
     }

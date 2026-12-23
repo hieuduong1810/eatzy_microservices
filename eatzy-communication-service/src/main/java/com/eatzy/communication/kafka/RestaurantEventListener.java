@@ -19,8 +19,8 @@ import org.springframework.stereotype.Component;
  *
  * Listens to the "restaurant-events" topic published by restaurant-service.
  * When a restaurant is approved:
- *   1. Sends a real email to the owner (via EmailSenderService + EmailFactory).
- *   2. Pushes a WebSocket notification to the owner if they are online.
+ *   1. Persists the notification before attempting its WebSocket publication.
+ *   2. Sends email; an SMTP outage must not erase the owner's durable inbox entry.
  *
  * restaurant-service does NOT know this class exists — full loose coupling.
  */
@@ -31,55 +31,50 @@ public class RestaurantEventListener {
     private final EmailSenderService emailSenderService;
     private final WebSocketService webSocketService;
     private final NotificationFactory notificationFactory;
+    private final com.eatzy.communication.designpattern.adapter.AuthServiceClient auth;
 
     public RestaurantEventListener(EmailSenderService emailSenderService,
                                     WebSocketService webSocketService,
-                                    NotificationFactory notificationFactory) {
+                                    NotificationFactory notificationFactory,
+                                    com.eatzy.communication.designpattern.adapter.AuthServiceClient auth) {
         this.emailSenderService = emailSenderService;
         this.webSocketService = webSocketService;
         this.notificationFactory = notificationFactory;
+        this.auth=auth;
     }
 
     @KafkaListener(topics = "restaurant-events", groupId = "communication-group",
             containerFactory = "kafkaListenerContainerFactory")
-    public void handleRestaurantEvents(Object rawEvent) {
-        if (rawEvent instanceof org.apache.kafka.clients.consumer.ConsumerRecord) {
-            rawEvent = ((org.apache.kafka.clients.consumer.ConsumerRecord<?, ?>) rawEvent).value();
-        }
+    public void handleRestaurantEvents(org.apache.kafka.clients.consumer.ConsumerRecord<String, Object> delivery) {
+        Object rawEvent = delivery.value();
 
-        log.info("📥 Received event on restaurant-events topic: {}", rawEvent);
+        log.debug("Received restaurant lifecycle event");
 
         try {
             ObjectMapper mapper = new ObjectMapper();
             mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+            mapper.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
             mapper.registerModule(new JavaTimeModule());
 
             RestaurantApprovedEvent event = mapper.convertValue(rawEvent, RestaurantApprovedEvent.class);
 
-            if (event == null || event.getOwnerEmail() == null) {
-                log.warn("⚠️ Received null or incomplete RestaurantApprovedEvent, skipping.");
-                return;
-            }
+            if(event==null || event.getOwnerId()==null)throw new IllegalArgumentException("Owner ID required; historical events require reconciliation");
+            long ownerId = NotificationRecipient.id(event.getOwnerId());
+            event.setOwnerEmail(NotificationRecipient.email(auth, ownerId));
 
-            handleRestaurantApproved(event);
+            handleRestaurantApproved(event, NotificationDelivery.key(delivery));
 
         } catch (Exception e) {
             log.error("❌ Error processing restaurant event: {}", e.getMessage(), e);
+            throw new IllegalStateException("Notification processing must be retried",e);
         }
     }
 
-    private void handleRestaurantApproved(RestaurantApprovedEvent event) {
+    private void handleRestaurantApproved(RestaurantApprovedEvent event, String deliveryKey) {
         log.info("🎉 Processing restaurant approved event for: {} (ID: {})",
                 event.getRestaurantName(), event.getRestaurantId());
 
-        // 1. Send email to restaurant owner via EmailFactory (template from eatzy-common)
-        Email email = EmailFactory.createRestaurantApprovedEmail(
-                event.getOwnerEmail(),
-                event.getRestaurantName()
-        );
-        emailSenderService.send(email);
-
-        // 2. Push WebSocket notification if owner is online
+        // Persist first, so users can read the inbox while SMTP is unavailable.
         try {
             SystemNotification notification = notificationFactory.createSystemNotification(
                     event.getOwnerEmail(),
@@ -87,12 +82,15 @@ public class RestaurantEventListener {
                     "Nhà hàng " + event.getRestaurantName() + " đã được phê duyệt. Bạn có thể bắt đầu nhận đơn hàng ngay!",
                     "SUCCESS"
             );
-            webSocketService.pushNotification(notification);
-            log.info("📡 WebSocket notification sent to owner: {}", event.getOwnerEmail());
+            webSocketService.pushNotification(notification, deliveryKey, event.getOwnerId());
+            log.info("Processed notification for restaurant {}", event.getRestaurantId());
         } catch (Exception e) {
             log.warn("⚠️ Failed to push WebSocket notification for restaurant {}: {}",
                     event.getRestaurantId(), e.getMessage());
-            // Non-critical — email was already sent
+            throw new IllegalStateException("Notification persistence/delivery must be retried", e);
         }
+        Email email = EmailFactory.createRestaurantApprovedEmail(
+                event.getOwnerEmail(), event.getRestaurantName());
+        emailSenderService.send(email);
     }
 }

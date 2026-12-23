@@ -5,70 +5,113 @@ spring:
     name: eatzy-api-gateway
   cloud:
     gateway:
-      discovery:
-        locator:
-          enabled: true
-          lower-case-service-id: true
-      globalcors:
-        cors-configurations:
-          "[/**]":
-            allowedOriginPatterns: "*"
-            allowedMethods:
-              - GET
-              - POST
-              - PUT
-              - DELETE
-              - PATCH
-              - OPTIONS
-            allowedHeaders: "*"
-            allowCredentials: true
-      default-filters:
-        - DedupeResponseHeader=Access-Control-Allow-Origin
-          Access-Control-Allow-Credentials, RETAIN_FIRST
-      routes:
-        - id: eatzy-auth-service
-          uri: lb://EATZY-AUTH-SERVICE
-          predicates:
-            - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/roles/**,/api/v1/permissions/**,/api/v1/email/**,/api/v1/driver-profiles/**,/api/v1/customer-profiles/**,/api/v1/customer-profile/**,/api/v1/addresses/**
-        - id: eatzy-restaurant-service
-          uri: lb://EATZY-RESTAURANT-SERVICE
-          predicates:
-            - Path=/api/v1/restaurants,/api/v1/restaurants/**,/api/v1/restaurant-types,/api/v1/restaurant-types/**,/api/v1/menu-option-groups,/api/v1/menu-option-groups/**,/api/v1/menu-options,/api/v1/menu-options/**,/api/v1/dish-categories,/api/v1/dish-categories/**,/api/v1/dishes,/api/v1/dishes/**
-        - id: eatzy-order-service
-          uri: lb://EATZY-ORDER-SERVICE
-          predicates:
-            - Path=/api/v1/orders/**
-        - id: eatzy-communication-service
-          uri: lb://EATZY-COMMUNICATION-SERVICE
-          predicates:
-            - Path=/api/v1/chat/**
-        - id: eatzy-communication-service-ws
-          uri: lb://EATZY-COMMUNICATION-SERVICE
-          predicates:
-            - Path=/ws/**
-        - id: eatzy-cart-service
-          uri: lb://EATZY-CART-SERVICE
-          predicates:
-            - Path=/api/v1/carts/**
-        - id: eatzy-payment-service
-          uri: lb://EATZY-PAYMENT-SERVICE
-          predicates:
-            - Path=/api/v1/payment/**,/api/v1/vouchers/**,/api/v1/wallets/**,/api/v1/wallet-transactions/**
-        - id: eatzy-interaction-service
-          uri: lb://EATZY-INTERACTION-SERVICE
-          predicates:
-            - Path=/api/v1/favorites/**,/api/v1/reviews/**,/api/v1/interaction/**
-        - id: eatzy-system-config-service
-          uri: lb://EATZY-SYSTEM-CONFIG-SERVICE
-          predicates:
-            - Path=/api/v1/system-configurations/**
-        - id: eatzy-ai-service
-          uri: lb://EATZY-AI-SERVICE
-          predicates:
-            - Path=/api/v1/ai/**
-          metadata:
-            response-timeout: -1
-            connect-timeout: 5000
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+              lower-case-service-id: true
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin
+              Access-Control-Allow-Credentials, RETAIN_FIRST
+          routes:
+            - id: eatzy-auth-service
+              uri: lb://EATZY-AUTH-SERVICE
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/roles/**,/api/v1/permissions/**,/api/v1/email/**,/api/v1/driver-profiles/**,/api/v1/driver-kyc-revisions/**,/api/v1/customer-profiles/**,/api/v1/customer-profile/**,/api/v1/addresses/**
+            - id: eatzy-restaurant-service
+              uri: lb://EATZY-RESTAURANT-SERVICE
+              predicates:
+                - Path=/api/v1/restaurants,/api/v1/restaurants/**,/api/v1/restaurant-types,/api/v1/restaurant-types/**,/api/v1/menu-option-groups,/api/v1/menu-option-groups/**,/api/v1/menu-options,/api/v1/menu-options/**,/api/v1/dish-categories,/api/v1/dish-categories/**,/api/v1/dishes,/api/v1/dishes/**
+            - id: eatzy-order-service
+              uri: lb://EATZY-ORDER-SERVICE
+              predicates:
+                - Path=/api/v1/orders/**,/api/v1/earnings/**
+            - id: eatzy-communication-service
+              uri: lb://EATZY-COMMUNICATION-SERVICE
+              predicates:
+                - Path=/api/v1/chat/**,/api/v1/notifications,/api/v1/notifications/**
+            - id: eatzy-communication-service-ws
+              uri: lb://EATZY-COMMUNICATION-SERVICE
+              predicates:
+                - Path=/ws/**
+            - id: eatzy-cart-service
+              uri: lb://EATZY-CART-SERVICE
+              predicates:
+                - Path=/api/v1/carts/**
+            - id: eatzy-payment-service
+              uri: lb://EATZY-PAYMENT-SERVICE
+              predicates:
+                - Path=/api/v1/payment/**,/api/v1/vouchers/**,/api/v1/wallets/**,/api/v1/wallet-transactions/**
+            - id: eatzy-interaction-service
+              uri: lb://EATZY-INTERACTION-SERVICE
+              predicates:
+                - Path=/api/v1/favorites/**,/api/v1/reviews/**,/api/v1/interaction/**
+            - id: eatzy-system-config-service
+              uri: lb://EATZY-SYSTEM-CONFIG-SERVICE
+              predicates:
+                - Path=/api/v1/system-configurations/**
+            - id: eatzy-ai-service
+              uri: lb://EATZY-AI-SERVICE
+              predicates:
+                - Path=/api/v1/ai/**
+              metadata:
+                response-timeout: -1
+                connect-timeout: 5000
+            - id: eatzy-auth-service-docs
+              uri: lb://EATZY-AUTH-SERVICE
+              predicates:
+                - Path=/eatzy-auth-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-restaurant-service-docs
+              uri: lb://EATZY-RESTAURANT-SERVICE
+              predicates:
+                - Path=/eatzy-restaurant-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-order-service-docs
+              uri: lb://EATZY-ORDER-SERVICE
+              predicates:
+                - Path=/eatzy-order-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-cart-service-docs
+              uri: lb://EATZY-CART-SERVICE
+              predicates:
+                - Path=/eatzy-cart-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-payment-service-docs
+              uri: lb://EATZY-PAYMENT-SERVICE
+              predicates:
+                - Path=/eatzy-payment-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-communication-service-docs
+              uri: lb://EATZY-COMMUNICATION-SERVICE
+              predicates:
+                - Path=/eatzy-communication-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-interaction-service-docs
+              uri: lb://EATZY-INTERACTION-SERVICE
+              predicates:
+                - Path=/eatzy-interaction-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-system-config-service-docs
+              uri: lb://EATZY-SYSTEM-CONFIG-SERVICE
+              predicates:
+                - Path=/eatzy-system-config-service/v3/api-docs
+              filters:
+                - StripPrefix=1
+            - id: eatzy-ai-service-docs
+              uri: lb://EATZY-AI-SERVICE
+              predicates:
+                - Path=/eatzy-ai-service/openapi.json
+              filters:
+                - StripPrefix=1
 
 server:
   port: 8080
@@ -106,10 +149,10 @@ eureka:
 
 logging:
   level:
-    org.springframework.cloud.gateway: TRACE
-    org.springframework.http.server.reactive: DEBUG
-    org.springframework.web.reactive: DEBUG
-    reactor.netty: DEBUG
+    org.springframework.cloud.gateway: ${GATEWAY_LOG_LEVEL:INFO}
+    org.springframework.http.server.reactive: ${REACTIVE_HTTP_LOG_LEVEL:INFO}
+    org.springframework.web.reactive: ${WEBFLUX_LOG_LEVEL:INFO}
+    reactor.netty: ${NETTY_LOG_LEVEL:INFO}
 
 management:
   endpoints:

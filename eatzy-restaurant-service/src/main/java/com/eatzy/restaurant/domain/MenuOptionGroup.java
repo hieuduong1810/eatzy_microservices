@@ -19,6 +19,7 @@ public class MenuOptionGroup {
 
     @ManyToOne
     @JoinColumn(name = "dish_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties("menuOptionGroups")
     private Dish dish;
 
     @Column(name = "group_name")

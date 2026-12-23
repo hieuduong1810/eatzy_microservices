@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 @Entity
-@Table(name = "favorites")
+@Table(name = "favorites", uniqueConstraints = @UniqueConstraint(name = "uk_favorite_customer_restaurant", columnNames = {"customer_id", "restaurant_id"}))
 @Getter
 @Setter
 @NoArgsConstructor

@@ -2,9 +2,7 @@ package com.eatzy.cart.designpattern.decorator;
 
 import java.math.BigDecimal;
 
-/**
- * Base Abstract Decorator
- */
+/** Base Abstract Decorator */
 public abstract class PriceDecorator implements ItemPriceCalculator {
 
     protected final ItemPriceCalculator priceCalculator;

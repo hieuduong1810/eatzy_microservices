@@ -3,9 +3,6 @@ package com.eatzy.payment.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
-import java.util.HashMap;
-import java.util.Map;
-
 @Configuration
 @ConfigurationProperties(prefix = "vnpay")
 public class VNPayConfiguration {
@@ -13,6 +10,13 @@ public class VNPayConfiguration {
     private String tmnCode;
     private String hashSecret;
     private String returnUrl;
+
+    public boolean isConfigured() {
+        return url != null && !url.isBlank()
+                && tmnCode != null && !tmnCode.isBlank()
+                && hashSecret != null && !hashSecret.isBlank()
+                && returnUrl != null && !returnUrl.isBlank();
+    }
 
     public String getUrl() {
         return url;

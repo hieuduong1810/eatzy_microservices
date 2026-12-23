@@ -12,6 +12,9 @@ public class RestaurantApprovedEvent implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Long restaurantId;
+    private Long ownerId;
+    public Long getOwnerId(){return ownerId;}
+    public void setOwnerId(Long ownerId){this.ownerId=ownerId;}
     private String restaurantName;
     private String ownerEmail;
     private String ownerName;

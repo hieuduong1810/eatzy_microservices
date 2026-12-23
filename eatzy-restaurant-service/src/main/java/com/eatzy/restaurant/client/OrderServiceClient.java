@@ -11,6 +11,9 @@ import java.util.List;
 
 @FeignClient(name = "eatzy-order-service")
 public interface OrderServiceClient {
+        record DishSales(Long dishId,long quantity,java.math.BigDecimal revenue){}
+        @GetMapping("/api/v1/internal/orders/restaurant/{restaurantId}/dish-sales")
+        List<DishSales> dishSales(@PathVariable("restaurantId") Long restaurantId);
 
         @GetMapping("/api/v1/orders/restaurant/{restaurantId}/date-range")
         List<OrderClientDTO> getOrdersByRestaurantAndDateRange(
