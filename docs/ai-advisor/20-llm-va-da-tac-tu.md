@@ -10,7 +10,7 @@ Tài liệu này mô tả phần dùng LLM (Gemini) của Eatzy Advisor: trích 
 | Nhãn 400 đánh giá | Có, nhưng **do mô hình (Claude) gán, không phải người** (mục 4) |
 | F1 của bộ từ điển so với bộ nhãn đó | Đã đo (mục 6.1) |
 | F1 của Gemini (zero-shot, few-shot) so với bộ nhãn đó | Đã đo (mục 6.2): 0,987 và 0,985, là cận trên |
-| Độ đúng số liệu đa tác tử so với một tác tử (CH4) | **Chưa có số trong tài liệu này** nếu `eval/llm_eval.json` chưa có khối `ch4`; xem mục 6.3 |
+| Độ đúng số liệu đa tác tử so với một tác tử (CH4) | **Chưa đầy đủ**: chỉ có cấu hình một tác tử (mục 6.4); đa tác tử chưa đo xong |
 
 Khi đã chạy, con số nằm ở `eval/llm_eval.json` (nguồn sự thật). Không số nào trong tài liệu này được ước đoán hay lấy từ client giả.
 
@@ -137,8 +137,19 @@ Chi phí zero-shot: 40 lần gọi, 65.340 token (33.484 vào, 31.856 ra), ướ
 - So cặp theo câu D với A, B với A, D với C bằng Wilcoxon signed-rank (`scipy`).
 Chỉ đo số liệu, **chưa đo chất lượng diễn đạt và tính hữu ích** (cần người chấm mù như mục 8.3 của file 09). Bộ 36 câu nhỏ hơn 80 câu trong kế hoạch; câu hỏi sinh theo mẫu nên đa dạng hạn chế.
 
-### 6.4 Kết quả đã chạy
-Xem mục "Kết quả" cuối tài liệu này (được điền từ `eval/llm_eval.json` sau mỗi lần chạy thật). Nếu mục đó chưa có, nghĩa là chưa chạy.
+### 6.4 Kết quả CH4 đã chạy (CHƯA ĐẦY ĐỦ)
+Lần chạy 23/12/2026 với `gemini-3.5-flash-lite`, 36 câu hỏi, một quán, `LLM_MIN_INTERVAL_S=2`. Mạng và Docker trên máy chạy không ổn định (nhiều lỗi 429 và `ConnectError`, Docker Desktop phải khởi động lại giữa chừng), nên **chỉ hai cấu hình một tác tử hoàn tất**; hai cấu hình đa tác tử (C, D) chạy rất chậm và chưa có số khi viết tài liệu này. Số dưới đây lấy từ dòng tóm tắt in ra khi chạy (chưa có tệp chi tiết từng câu), và **chưa kết luận được đa tác tử có hơn một tác tử hay không**.
+
+| Cấu hình | Số liệu đúng | Phủ số liệu chính | Token/câu | USD/câu (ước tính) |
+|---|---|---|---|---|
+| A: một tác tử, không phản biện | 0,981 | 0,833 | 1.127 | 0,0008 |
+| B: một tác tử, có phản biện | 0,944 | 0,786 | 1.145 | 0,0008 |
+| C: đa tác tử, không phản biện | chưa có | chưa có | chưa có | chưa có |
+| D: đa tác tử, có phản biện | chưa có | chưa có | chưa có | chưa có |
+
+Cách đọc A so với B (đừng hiểu là phản biện làm xấu đi): "số đúng" ở đây so với kết quả công cụ **tham chiếu do script chạy với tham số cố định** (ví dụ 7 ngày). Tác tử tự chọn tham số (ví dụ 30 ngày) cho ra số đúng nhưng khác tham chiếu, bị tính là sai. Phản biện trong B chỉ bảo đảm số khớp với **kết quả công cụ mà tác tử đã gọi**, không bảo đảm khớp tham chiếu. Hai cấu hình cũng dùng hai lần gọi LLM độc lập (nhiệt độ 0,2) nên chênh lệch 0,037 trên 36 câu nằm trong dao động ngẫu nhiên. Cần so theo từng câu (`paired_*` trong `llm_eval.json` khi chạy xong) trước khi kết luận.
+
+Muốn có số đầy đủ: chạy lại `python -m eval.run_llm_eval --ch4` khi mạng ổn định (ước 1-2 giờ với giãn nhịp 2 giây; có thể giảm bằng `--limit 12`). Nếu lần chạy ngày 23/12 đã kết thúc sau khi tài liệu này được viết, `eval/llm_eval.json` sẽ có khối `ch4` đầy đủ và khối đó mới là nguồn sự thật.
 
 ## 7. Việc cần người dùng làm
 1. Giữ khóa trong `.local/gemini.env` hoặc biến môi trường của container; **không commit**. Khóa đã từng được dán vào cuộc trò chuyện nên nên xem xét đổi khóa sau đồ án.
