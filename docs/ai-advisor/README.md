@@ -26,6 +26,7 @@ Bộ tài liệu này là **bản thiết kế để làm theo**. Mỗi file tr�
 | 16 | [16-xu-huong-su-kien-gio-mo-cua.md](16-xu-huong-su-kien-gio-mo-cua.md) | Xu hướng loại món trong khu, gợi ý thay món, sự kiện (bóng đá), giờ mở cửa | Backend + AI |
 | 17 | [17-tri-thuc-quan-phan-hoi-hoi-dap.md](17-tri-thuc-quan-phan-hoi-hoi-dap.md) | Tri thức về quán, từ ý kiến đến hành động, phản hồi theo giọng quán, hỏi đáp về quán | Backend + AI |
 | 18 | [18-quy-uoc-code-test-va-chay-local.md](18-quy-uoc-code-test-va-chay-local.md) | Nhánh, môi trường, dựng từ đầu, quy ước code, kiểm thử, ngân sách LLM | Cả nhóm, đọc trước khi code |
+| 20 | [20-llm-va-da-tac-tu.md](20-llm-va-da-tac-tu.md) | LLM Gemini: trích xuất đánh giá (CH3), đa tác tử có phản biện (CH4), cách đo, nhãn do mô hình gán | Backend + AI |
 
 **Đọc nhanh theo vai trò:** người mới vào nhóm đọc README → 01 → 18 → 12. Người làm service Java đọc 14. Người làm từng module đọc file module, rồi mục tương ứng ở 10 và 11.
 
