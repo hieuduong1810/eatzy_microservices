@@ -71,13 +71,15 @@ while d <= date(2026, 12, 8):
     d += timedelta(days=7)
 out["incident_detection"] = dict(scenarios=det, restaurant_week_scans=scans, false_alarms=false_alarms, false_alarm_rate=round(false_alarms / scans, 3))
 
-# 3. Thất thoát nguyên liệu (S9: ga_a từ 23/11)
+# 3. Thất thoát nguyên liệu (S9: ga_a từ 23/11): kiểm định CUSUM so với luật hai kỳ cũ (chi tiết ở eval/scenarios_eval.py)
+from eval import scenarios_eval  # noqa: E402
+
+ids_ = scenarios_eval._rests()
 v9 = {}
-for upto in ("2026-11-22", "2026-11-29", "2026-12-06", "2026-12-08"):
-    flagged = [(x["name"]) for x in inventory.variance(int(key2id["ga_a"]), upto=upto) if x["flagged"]]
-    v9[upto] = flagged
-others = sum(len([x for x in inventory.variance(int(rid)) if x["flagged"]]) for rid in rests["restaurant_id"] if int(rid) != int(key2id["ga_a"]))
-out["shrinkage"] = dict(ga_a_flagged_by_cutoff=v9, flags_in_other_restaurants=others)
+# nhãn = ngày Chủ nhật kiểm kê; upto = hết ngày hôm sau (giờ kiểm kê 23:00 địa phương = 16:00 UTC nằm trong ngày đó)
+for label, upto in (("2026-11-22", "2026-11-23"), ("2026-11-29", "2026-11-30"), ("2026-12-06", "2026-12-07"), ("2026-12-08", "2026-12-09")):
+    v9[label] = {m: [x["name"] for x in inventory.variance(int(key2id["ga_a"]), upto=upto, method=m) if x["flagged"]] for m in ("two_period", "cusum")}
+out["shrinkage"] = dict(ga_a_flagged_by_cutoff=v9, **scenarios_eval.shrinkage(ids_))
 
 # 4. Dự báo nhu cầu và chính sách số lượng chuẩn bị
 rows, pol = [], []
@@ -148,6 +150,12 @@ for rid in rests["restaurant_id"]:
             cover.append(r["ci_low"] <= e <= r["ci_high"])
 out["elasticity"] = dict(dishes=total, with_estimate=len(all_err), reliable=reliable, mae_all=round(float(np.mean(all_err)), 3) if all_err else None,
                          mae_reliable=round(float(np.mean(errs)), 3) if errs else None, ci90_coverage_reliable=round(float(np.mean(cover)), 3) if cover else None)
+
+# 6. Kịch bản S4 (nhu cầu bị che), S10 (bóng đá), S11 (xu hướng loại món), S12 và S13 (giờ mở cửa)
+out["football_s10"] = scenarios_eval.football(ids_)
+out["masked_demand_s4"] = scenarios_eval.masked_demand(ids_)
+out["trend_s11"] = scenarios_eval.trend_s11(ids_)
+out["hours_s12_s13"] = scenarios_eval.hours_s12_s13(ids_)
 
 json.dump(out, open("eval/results.json", "w"), ensure_ascii=False, indent=2, default=str)
 print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
