@@ -30,10 +30,10 @@ public class DishService {
     private final DishCategoryService dishCategoryService;
     private final MenuOptionGroupRepository menuOptionGroupRepository;
     private final MenuOptionRepository menuOptionRepository;
-    private final com.eatzy.restaurant.kafka.RestaurantEventProducer eventProducer;
+    private final org.springframework.beans.factory.ObjectProvider<com.eatzy.restaurant.kafka.RestaurantEventProducer> eventProducer;
 
     public DishService(
-            com.eatzy.restaurant.kafka.RestaurantEventProducer eventProducer,
+            org.springframework.beans.factory.ObjectProvider<com.eatzy.restaurant.kafka.RestaurantEventProducer> eventProducer,
             DishRepository dishRepository,
             RestaurantService restaurantService,
             DishCategoryService dishCategoryService,
@@ -500,7 +500,8 @@ public class DishService {
 
     private void publishStock(Dish d, int before) {
         if (d.getRestaurant() != null && d.getAvailabilityQuantity() != before) {
-            eventProducer.publishDishStock(d.getId(), d.getRestaurant().getId(), d.getAvailabilityQuantity(),
+            var producer = eventProducer.getIfAvailable();
+            if (producer != null) producer.publishDishStock(d.getId(), d.getRestaurant().getId(), d.getAvailabilityQuantity(),
                     d.getAvailabilityQuantity() - before, "OWNER_SET");
         }
     }
