@@ -68,6 +68,7 @@ async def lifespan(app):
 app = FastAPI(title="Eatzy AI Service", lifespan=lifespan)
 from advisor.routes import router as advisor_router  # Eatzy Advisor (docs/ai-advisor)
 app.include_router(advisor_router)
+from advisor.routes_llm import router as _llm_router; app.include_router(_llm_router)  # CH3, CH4: LLM (docs/ai-advisor/20)
 from prometheus_fastapi_instrumentator import Instrumentator
 Instrumentator().instrument(app).expose(app, endpoint="/actuator/prometheus")
 app.add_middleware(CORSMiddleware,
