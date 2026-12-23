@@ -92,6 +92,50 @@ class ReviewAuthorizationTest {
     }
 
     @Test
+    void restaurantReplyRecordsTimeAndDefaultsToManual() throws Exception {
+        login(4, "RESTAURANT");
+        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        service.updateReview(Review.builder().id(1L).reply("Cam on ban").build());
+        var saved = rows.findById(1L).orElseThrow();
+        assertThat(saved.getReplySource()).isEqualTo("MANUAL");
+        assertThat(saved.getRepliedAt()).isNotNull();
+        assertThat(saved.getAiDraftId()).isNull();
+    }
+
+    @Test
+    void restaurantCanSendAiAssistedReplyLinkedToDraft() throws Exception {
+        login(4, "RESTAURANT");
+        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        service.updateReview(
+                Review.builder().id(1L).reply("Cam on ban").replySource("AI_ASSISTED").aiDraftId(77L).build());
+        var saved = rows.findById(1L).orElseThrow();
+        assertThat(saved.getReplySource()).isEqualTo("AI_ASSISTED");
+        assertThat(saved.getAiDraftId()).isEqualTo(77L);
+    }
+
+    @Test
+    void replySourceOutsideKnownValuesIsRejectedWithoutChangingReview() {
+        login(4, "RESTAURANT");
+        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        assertThatThrownBy(
+                        () ->
+                                service.updateReview(
+                                        Review.builder().id(1L).reply("x").replySource("SYSTEM").build()))
+                .isInstanceOf(com.eatzy.common.exception.IdInvalidException.class);
+        assertThat(rows.findById(1L).orElseThrow().getReply()).isNull();
+        verify(rows, never()).save(any());
+    }
+
+    @Test
+    void customerCommentEditDoesNotTouchReplyFields() throws Exception {
+        login(2, "CUSTOMER");
+        service.updateReview(Review.builder().id(1L).comment("ok").replySource("AI_ASSISTED").build());
+        var saved = rows.findById(1L).orElseThrow();
+        assertThat(saved.getReplySource()).isNull();
+        assertThat(saved.getRepliedAt()).isNull();
+    }
+
+    @Test
     void anotherRestaurantCannotReply() {
         login(4, "RESTAURANT");
         when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 11));

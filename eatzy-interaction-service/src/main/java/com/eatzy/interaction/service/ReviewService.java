@@ -466,9 +466,12 @@ public class ReviewService {
             currentReview.setComment(inputReview.getComment());
         }
         if (inputReview.getReply() != null) {
+            String source = inputReview.getReplySource() == null ? "MANUAL" : inputReview.getReplySource();
+            if (!source.equals("MANUAL") && !source.equals("AI_ASSISTED"))
+                throw new IdInvalidException("replySource must be MANUAL or AI_ASSISTED");
             currentReview.setReply(inputReview.getReply());
             currentReview.setRepliedAt(Instant.now());
-            currentReview.setReplySource(inputReview.getReplySource() != null ? inputReview.getReplySource() : "MANUAL");
+            currentReview.setReplySource(source);
             if (inputReview.getAiDraftId() != null) currentReview.setAiDraftId(inputReview.getAiDraftId());
         }
 
