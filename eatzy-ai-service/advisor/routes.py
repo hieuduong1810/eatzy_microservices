@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from . import auth, briefing, chat, config, data, db, forecast, hours, inventory, menu, pricing, reviews
+from . import auth, briefing, chat, config, data, db, forecast, hours, inventory, menu, pricing, reviews, trends
 
 router = APIRouter(prefix="/api/v1/ai/advisor", tags=["advisor"])
 _cache: dict = {}
@@ -78,7 +78,9 @@ def price_ideas(me=Depends(auth.current_restaurant)):
 
 @router.get("/menu")
 def get_menu(me=Depends(auth.current_restaurant)):
-    return _clean(dict(matrix=menu.matrix(me["restaurant_id"]), combos=menu.combos(me["restaurant_id"])))
+    # xu hướng cả khu: chỉ trả loại món có từ 3 quán bán trở lên để không lộ doanh số của một quán cho quán khác
+    area = [t for t in trends.area_trends() if t["label"] in ("RISING", "DECLINING") and t["restaurants"] >= 3]
+    return _clean(dict(matrix=menu.matrix(me["restaurant_id"]), combos=menu.combos(me["restaurant_id"]), area_trends=area))
 
 
 @router.get("/hours")
