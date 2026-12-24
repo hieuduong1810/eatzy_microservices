@@ -209,7 +209,7 @@ def load_results(conn, sim, o, ids):
     # đánh giá
     revs = []
     for k, rv in enumerate(o["reviews"]):
-        revs.append(dict(id=k + 1, order_id=rv["order_id"], customer_id=rv["_cust"]["uid"], review_target="restaurant", target_name=rv["name"], rating=rv["rating"], comment=rv["comment"],
+        revs.append(dict(id=k + 1, order_id=rv["order_id"], customer_id=rv["_cust"]["uid"], review_target="restaurant", target_id=rv["restaurant_id"], target_name=rv["name"], rating=rv["rating"], comment=rv["comment"],
                          reply=rv["reply"], created_at=u(rv["created_at"]), restaurant_id=rv["restaurant_id"], replied_at=u(rv["replied_at"]), reply_source=rv["reply_source"]))
     db.insert(conn, INT, "reviews", revs)
     # điểm sao của quán

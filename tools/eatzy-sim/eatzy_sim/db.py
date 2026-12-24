@@ -26,6 +26,9 @@ def insert(conn, schema, table, rows, chunk=4000):
     cols = columns(conn, schema, table)
     if not cols:
         raise RuntimeError(f"Không thấy bảng {schema}.{table}: hãy chạy service tương ứng một lần để Hibernate tạo bảng")
+    if "version" in cols and "version" not in rows[0]:  # khóa lạc quan của Hibernate (@Version): để trống thì ứng dụng không cập nhật được dòng này
+        for r in rows:
+            r["version"] = 0
     keys = [k for k in rows[0].keys() if k in cols]
     missing = [k for k in rows[0].keys() if k not in cols]
     if missing:
