@@ -28,6 +28,7 @@ def main():
     load.ddl_aux(conn)
     sim = Sim()
     ids = load.seed_world(conn, sim)
+    load.seed_demo_base(conn, sim, ids)
     print("sinh dữ liệu ...")
     o = sim.run(start, end, wx)
     print(f"đơn={len(o['orders'])} món={len(o['items'])} review={len(o['reviews'])} kho={len(o['stock_tx'])}  ({time.time()-t0:.0f}s)")

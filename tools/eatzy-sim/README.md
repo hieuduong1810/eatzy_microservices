@@ -9,7 +9,15 @@ Sinh dữ liệu thống nhất cho 15 quán, 2.000 khách, 60 tài xế từ 01
 ./run.ps1 reset --confirm
 ```
 
-Cần: Docker, MariaDB local (cổng 3307) đã được các service Java tạo bảng. Python chạy trong container.
+Cần: Docker, MariaDB local (cổng 3307) đã được Flyway tạo bảng (mỗi service Java tự chạy migration khi khởi động trên DB trống). Python chạy trong container.
+
+Để có đúng bộ dữ liệu dùng trong báo cáo (64.800 đơn, 6.903 đánh giá), chạy:
+
+```powershell
+./run.ps1 backfill --from 2026-09-01 --to 2026-12-08
+```
+
+Ngày kết thúc phải khớp `ADVISOR_TODAY` (2026-12-09) trong `docker-compose.local.yml`. Bộ mô phỏng cũng ghi biểu phí giao hàng và số dư ví giả lập để đặt được đơn mới khi demo; Advisor không đọc các bảng này.
 
 **Đã làm:** quán/món/giá/giá vốn, thời tiết thật Open-Meteo, lịch (lễ, rằm, thi), nhu cầu NegBin theo giờ × thứ × thời tiết × uy tín × khuyến mãi,
 chọn món logit có độ co giãn, hết hàng và nhu cầu bị che, vận hành (chế biến, tài xế, giao, hủy), voucher, review có khía cạnh đáp án,

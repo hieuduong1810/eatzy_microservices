@@ -7,8 +7,16 @@ import numpy as np
 
 from . import config, db, scenarios, world
 
-AUTH, REST, ORD, INT, PAY, SIM, AI = ("eatzy_auth_db", "eatzy_restaurant_db", "eatzy_order_db", "eatzy_interaction_db", "eatzy_payment_db",
-                                      "eatzy_sim_db", "eatzy_ai_db")
+AUTH, REST, ORD, INT, PAY, SIM, AI, CONF = ("eatzy_auth_db", "eatzy_restaurant_db", "eatzy_order_db", "eatzy_interaction_db", "eatzy_payment_db",
+                                      "eatzy_sim_db", "eatzy_ai_db", "eatzy_system_config_db")
+
+# Cấu hình phí và số dư ví giả lập: thiếu chúng thì ứng dụng từ chối đặt đơn khi demo.
+SYSTEM_CONFIG = [("DELIVERY_BASE_FEE", "15000", "Phí giao cơ bản (VND)"), ("DELIVERY_BASE_DISTANCE", "3", "Quãng đường tính phí cơ bản (km)"),
+                 ("DELIVERY_PER_KM_FEE", "5000", "Phí mỗi km tiếp theo (VND)"), ("DELIVERY_MIN_FEE", "10000", "Phí giao tối thiểu (VND)"),
+                 ("DRIVER_SEARCH_RADIUS_KM", "5", "Bán kính tìm tài xế (km)"), ("RESTAURANT_COMMISSION_PERCENT", "15", "Hoa hồng thu của quán (%)"),
+                 ("DRIVER_COMMISSION_PERCENT", "20", "Hoa hồng thu trên phí giao của tài xế (%)"),
+                 # giao diện tài xế và trang quản trị đọc hai khóa _RATE này
+                 ("RESTAURANT_COMMISSION_RATE", "15", "Hoa hồng thu của quán (%)"), ("DRIVER_COMMISSION_RATE", "20", "Hoa hồng thu trên phí giao của tài xế (%)")]
 
 
 def slug(s):
@@ -30,6 +38,7 @@ def reset(conn):
     db.truncate(conn, ORD, ["order_item_options", "order_items", "voucher_order", "order_earnings_summary", "orders"])
     db.truncate(conn, INT, ["reviews", "favorites", "user_restaurant_scores", "user_type_scores"])
     db.truncate(conn, PAY, ["voucher_restaurant", "vouchers", "wallet_transactions", "wallets"])
+    db.truncate(conn, CONF, ["system_configuration"])
     with conn.cursor() as c:
         c.execute(f"drop database if exists {SIM}")
         c.execute(f"create database {SIM} character set utf8mb4")
@@ -159,6 +168,17 @@ def seed_world(conn, sim):
         db.insert(conn, REST, t, rows)
     # voucher chiến dịch (sinh ở run) -> ghi sau khi chạy
     return dict(owners=owners, opt_ids=opt_ids)
+
+
+def seed_demo_base(conn, sim, ids):
+    """Cấu hình phí và ví để đặt được đơn mới khi demo; Advisor không đọc các bảng này."""
+    now = datetime(2026, 8, 25)
+    db.insert(conn, CONF, "system_configuration", [dict(id=i + 1, config_key=k, config_value=v, description=d, updated_at=u(now)) for i, (k, v, d) in enumerate(SYSTEM_CONFIG)])
+    # người dùng số 1 (quản trị) giữ ví của sàn: khớp EATZY_PAYMENT_TREASURY_USER_ID trong scripts/local/start-java.ps1
+    opening = [(1, 50_000_000)] + [(x, 0) for x in ids["owners"].values()] + [(d["uid"], 2_000_000) for d in sim.drivers] + [(c["uid"], 2_000_000) for c in sim.customers]
+    db.insert(conn, PAY, "wallets", [dict(id=i + 1, user_id=x, balance=b) for i, (x, b) in enumerate(opening)])
+    db.insert(conn, PAY, "wallet_transactions", [dict(wallet_id=i + 1, amount=b, balance_after=b, transaction_type="DEPOSIT", status="SUCCESS", description="Số dư mở đầu giả lập",
+                                                     created_at=u(now), transaction_date=u(now)) for i, (_, b) in enumerate(opening) if b])
 
 
 def load_results(conn, sim, o, ids):
