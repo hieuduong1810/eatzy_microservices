@@ -6,11 +6,12 @@ Tài liệu này mô tả phần dùng LLM (Gemini) của Eatzy Advisor: trích 
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Mã nguồn, route, kiểm thử bằng client giả (39 kiểm thử) | Xong, đạt |
+| Mã nguồn, route, kiểm thử bằng client giả (49 kiểm thử) | Xong, đạt |
 | Nhãn 400 đánh giá | Có, nhưng **do mô hình (Claude) gán, không phải người** (mục 4) |
 | F1 của bộ từ điển so với bộ nhãn đó | Đã đo (mục 6.1) |
 | F1 của Gemini (zero-shot, few-shot) so với bộ nhãn đó | Đã đo (mục 6.2): 0,987 và 0,985, là cận trên |
-| Độ đúng số liệu đa tác tử so với một tác tử (CH4) | **Chưa đầy đủ**: chỉ có cấu hình một tác tử (mục 6.4); đa tác tử chưa đo xong |
+| Độ đúng số liệu đa tác tử so với một tác tử (CH4) | Đã đo (mục 6.4): đúng ngang nhau, đa tác tử tốn 2,1 lần token và chậm 2,8 lần |
+| Khả năng bắt lỗi của tác tử phản biện | Đã đo (mục 6.5): bắt 92,6% con số bị cố ý sửa sai |
 
 Khi đã chạy, con số nằm ở `eval/llm_eval.json` (nguồn sự thật). Không số nào trong tài liệu này được ước đoán hay lấy từ client giả.
 
@@ -25,9 +26,10 @@ advisor/llm/
   critic.py   Phản biện bằng code: đối chiếu mọi con số với kết quả công cụ
   agents.py   Đa tác tử (điều phối -> chuyên gia -> người viết -> phản biện) và chế độ một tác tử
 advisor/routes_llm.py   POST /api/v1/ai/advisor/chat/llm, POST /api/v1/ai/advisor/reviews/extract-llm
-eval/run_llm_eval.py    đo CH3 và CH4, ghi eval/llm_eval.json
+eval/run_llm_eval.py    đo CH3 và CH4, ghi eval/llm_eval.json (từng câu trả lời CH4 ở eval/ch4_runs.jsonl)
+eval/run_critic_eval.py đo phản biện bằng cách cài lỗi vào câu trả lời thật, ghi eval/critic_eval.json (không gọi LLM)
 eval/labeling/          bộ mẫu 400, nhãn, hướng dẫn, chấm F1 và kappa
-tests/test_llm.py       39 kiểm thử bằng client giả và httpx.MockTransport
+tests/test_llm.py       49 kiểm thử bằng client giả và httpx.MockTransport
 ```
 
 Không thêm dependency: dùng `httpx` đã có trong `requirements.txt`. `main.py` chỉ thêm một dòng `include_router`.
@@ -36,7 +38,7 @@ Không thêm dependency: dùng `httpx` đã có trong `requirements.txt`. `main.
 
 ### 3.1 Client Gemini
 - Gọi `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`, khóa ở header `x-goog-api-key` (không bao giờ ghi vào log hay phản hồi lỗi).
-- Timeout 45 giây (biến `LLM_TIMEOUT_S`), tối đa 3 lần thử lại cho 408/429/5xx và lỗi mạng, lùi dần có nhiễu. 400/401/403 không thử lại.
+- Timeout 45 giây (biến `LLM_TIMEOUT_S`), tối đa 5 lần thử lại cho 408/429/5xx và lỗi mạng, lùi dần có nhiễu (2 đến 40 giây). 400/401/403 không thử lại.
 - Hạn mức mỗi lượt (`Budget`): số lần gọi và tổng token. Vượt thì ném `BudgetExceeded`; trích xuất rơi về từ điển, hỏi đáp rơi về bộ quy tắc `chat.answer`.
 - Chi phí: token vào/ra lấy từ `usageMetadata` (token "suy nghĩ" tính như token ra); USD = token × đơn giá. Đơn giá mặc định 0,30 và 2,50 USD cho 1 triệu token là **ước tính**, đặt lại bằng `LLM_PRICE_IN_PER_M` và `LLM_PRICE_OUT_PER_M` theo bảng giá hiện hành của mô hình đang dùng. Sổ chi phí tách theo bước (`router`, `select_*`, `finding_*`, `writer`, `fix`, `extract_*`).
 - `GEMINI_THINKING_BUDGET` (tùy chọn) gửi `thinkingConfig.thinkingBudget` để giảm token suy nghĩ ở mô hình hỗ trợ.
@@ -59,17 +61,21 @@ câu hỏi -> Điều phối (chọn 1-3 chuyên gia)
              sai -> yêu cầu viết lại (tối đa 2 vòng) -> còn sai -> lược bỏ câu chứa số sai
 ```
 - Công cụ là hàm Python gọi đúng bộ phân tích có sẵn; `restaurant_id` lấy từ JWT, không phải tham số LLM điền; tham số số nguyên bị kẹp trong khoảng cho phép; không có text-to-SQL.
-- **Phản biện** (`critic.verify`): rút mọi số trong câu trả lời, hiểu cách viết Việt (`12.345.678`, `3,5`, `25%`). Số hợp lệ nếu khớp theo độ làm tròn đang hiển thị một giá trị trong kết quả công cụ, hoặc số phần tử của danh sách, hoặc dạng phần trăm (x100), hoặc nghìn/triệu, hoặc có trong câu hỏi. Ngày tháng trong kết quả công cụ cũng được tính. Danh sách đánh số đầu dòng không bị tính. Trích dẫn `[tên]` phải là công cụ đã chạy.
+- **Phản biện** (`critic.verify`): rút mọi số trong câu trả lời, hiểu cách viết Việt (`12.345.678`, `3,5`, `25%`). Số hợp lệ nếu khớp, theo độ làm tròn đang hiển thị, một giá trị trong kết quả công cụ, số phần tử của danh sách, hoặc số có trong câu hỏi. Ba luật chặt hơn bản đầu:
+  - Dòng nhắc tên một món hoặc nguyên liệu thì con số chỉ được đối chiếu với bản ghi của đúng tên đó hoặc với số liệu chung của quán.
+  - Chỉ đổi thang (×100, nghìn, triệu) khi đơn vị được viết ra (`%`, `nghìn`, `triệu`).
+  - Ngày tháng so như ngày tháng, không coi là hai con số rời; nhãn kỹ thuật như `q50` không bị coi là số.
+  - Danh sách đánh số đầu dòng không bị tính. Trích dẫn `[tên]` phải là công cụ đã chạy. Còn sai sau hai vòng sửa thì câu chứa số hoặc ngày sai bị lược.
 - **Một tác tử**: một lượt chọn công cụ trong toàn bộ 9 công cụ rồi một lượt viết; phản biện bật hoặc tắt được. Bốn cấu hình đo: A một tác tử, B một tác tử có phản biện, C đa tác tử, D đa tác tử có phản biện (rút từ mục 8.2 của file 09; chưa làm cấu hình E).
 - Nếu LLM hỏng giữa chừng (`LLMError`), câu trả lời rơi về bộ quy tắc `chat.answer` và ghi `fallback: true`.
-- Giới hạn của phản biện: nó kiểm tra **con số và nguồn trích dẫn**, không kiểm tra nhân quả hay chất lượng diễn đạt; câu có số nhưng sai ngữ cảnh (số đúng nhưng gán nhầm món) vẫn lọt. Đo độ đúng nghĩa cần người chấm.
+- Giới hạn của phản biện: nó kiểm tra **con số, ngày và nguồn trích dẫn**, không kiểm tra nhân quả hay chất lượng diễn đạt. Số sai tình cờ trùng giá trị khác của chính món đó vẫn lọt, ví dụ tráo dự báo với số phần nên chuẩn bị (mục 6.5).
 
 ### 3.4 Route
 Cả hai route xác thực JWT như các route cũ (`auth.current_restaurant`), lấy quán từ token.
 
 | Route | Nội dung |
 |---|---|
-| `POST /api/v1/ai/advisor/chat/llm` | Body `{message, mode: "multi"\|"single", critic: bool}`. Mặc định `multi` có phản biện. Trả `answer`, `agents`, `tools`, `critic`, `trace`, `usage`, `fallback`. |
+| `POST /api/v1/ai/advisor/chat/llm` | Body `{message, mode: "multi"\|"single", critic: bool}`. Mặc định `single` có phản biện (theo kết quả mục 6.4); giao diện gọi `single` ở nút "Hỏi AI" và `multi` ở "Phân tích sâu". Trả `answer`, `agents`, `tools`, `critic`, `trace`, `usage`, `fallback`. |
 | `POST /api/v1/ai/advisor/reviews/extract-llm` | Body `{review_ids?, limit?, few_shot?}` (tối đa 50). Chỉ đọc đánh giá **của quán trong token**; không nhận văn bản tự do (tránh thành cổng gọi LLM miễn phí). |
 
 Chưa đặt khóa: 503 với thông báo "Chức năng LLM chưa bật: chưa cấu hình GOOGLE_API_KEY...". Nhà cung cấp lỗi: 502. Mỗi request một client riêng nên hạn mức (24 lần gọi, 80.000 token) và sổ chi phí tách biệt. `GET /status` đã có trường `llm` cho biết có khóa hay chưa.
@@ -97,6 +103,8 @@ docker run --rm -v "$PWD/eatzy-ai-service:/app" -w /app --env-file .local/gemini
   --add-host host.docker.internal:host-gateway -e ADVISOR_DB_URL=... -e ADVISOR_TODAY=2026-12-09 \
   --entrypoint python eatzy-ai-merged -m eval.run_llm_eval            # CH3 và CH4 -> eval/llm_eval.json
 # --ch3 | --ch4 | --restaurant-id N | --limit N (chạy thử rẻ) | --selftest (client giả, không mạng, không ghi kết quả)
+# --rescore: chấm lại câu trả lời đã lưu bằng luật phản biện hiện tại, chỉ gọi LLM cho câu bị nêu lỗi mới
+# python -m eval.run_critic_eval: đo phản biện, không cần khóa. Tệp kết quả có khối first_version (số của bản đầu) gắn tay; chạy lại thì phải gắn lại khối này
 ```
 Dịch vụ thật đọc cùng biến (`GOOGLE_API_KEY` hoặc `GEMINI_API_KEY`, `GEMINI_MODEL`). Mô hình `gemini-2.5-flash` đã bị khóa với tài khoản mới nên mặc định trong `advisor/config.py` là `gemini-3.5-flash-lite`.
 
@@ -128,7 +136,7 @@ Chi phí zero-shot: 40 lần gọi, 65.340 token (33.484 vào, 31.856 ra), ướ
 - F1 cặp (khía cạnh, cảm xúc) của LLM thấp hơn từ điển (0,935 so với 0,967) với precision cặp chỉ 0,897: LLM nêu nhiều cặp hơn nhãn; chưa phân tích nguyên nhân (có thể do quy ước gán khía cạnh khen).
 - Chi tiết từng mã nằm trong `eval/llm_eval.json`.
 ### 6.3 CH4: đa tác tử so với một tác tử
-36 câu hỏi (12 mẫu × 3 cách hỏi; tra cứu, chẩn đoán, dự báo, chiến lược, tổng hợp) trên một quán. Đáp án là kết quả công cụ **chạy trực tiếp** (độc lập với vết của tác tử). Chỉ số mỗi cấu hình A–D:
+36 câu hỏi (12 mẫu × 3 cách hỏi; tra cứu, chẩn đoán, dự báo, chiến lược, tổng hợp), mỗi cách hỏi trên một quán khác nhau (quán 8, 9, 6). Đáp án là kết quả công cụ **chạy trực tiếp** (độc lập với vết của tác tử). Chỉ số mỗi cấu hình A–D:
 - Độ đúng số liệu: tỉ lệ con số trong câu trả lời khớp kết quả công cụ tham chiếu; tỉ lệ câu có mọi số đúng.
 - Độ phủ số liệu chính: tỉ lệ số liệu then chốt của câu hỏi có mặt trong câu trả lời.
 - Tỉ lệ gọi đúng công cụ tham chiếu.
@@ -137,19 +145,33 @@ Chi phí zero-shot: 40 lần gọi, 65.340 token (33.484 vào, 31.856 ra), ướ
 - So cặp theo câu D với A, B với A, D với C bằng Wilcoxon signed-rank (`scipy`).
 Chỉ đo số liệu, **chưa đo chất lượng diễn đạt và tính hữu ích** (cần người chấm mù như mục 8.3 của file 09). Bộ 36 câu nhỏ hơn 80 câu trong kế hoạch; câu hỏi sinh theo mẫu nên đa dạng hạn chế.
 
-### 6.4 Kết quả CH4 đã chạy (CHƯA ĐẦY ĐỦ)
-Lần chạy 23/12/2026 với `gemini-3.5-flash-lite`, 36 câu hỏi, một quán, `LLM_MIN_INTERVAL_S=2`. Mạng và Docker trên máy chạy không ổn định (nhiều lỗi 429 và `ConnectError`, Docker Desktop phải khởi động lại giữa chừng), nên **chỉ hai cấu hình một tác tử hoàn tất**; hai cấu hình đa tác tử (C, D) chạy rất chậm và chưa có số khi viết tài liệu này. Số dưới đây lấy từ dòng tóm tắt in ra khi chạy (chưa có tệp chi tiết từng câu), và **chưa kết luận được đa tác tử có hơn một tác tử hay không**.
+### 6.4 Kết quả CH4 (24/12/2026, đủ bốn cấu hình)
+`gemini-3.5-flash-lite`, 36 câu hỏi, 3 quán. Nguồn: `eval/llm_eval.json` khối `ch4`.
 
-| Cấu hình | Số liệu đúng | Phủ số liệu chính | Token/câu | USD/câu (ước tính) |
-|---|---|---|---|---|
-| A: một tác tử, không phản biện | 0,981 | 0,833 | 1.127 | 0,0008 |
-| B: một tác tử, có phản biện | 0,944 | 0,786 | 1.145 | 0,0008 |
-| C: đa tác tử, không phản biện | chưa có | chưa có | chưa có | chưa có |
-| D: đa tác tử, có phản biện | chưa có | chưa có | chưa có | chưa có |
+| Cấu hình | Số có căn cứ | Số liệu chính | Trong phạm vi câu hỏi | Token/câu | Lần gọi | Độ trễ p50 / p95 (giây) | USD/câu (ước tính) |
+|---|---|---|---|---|---|---|---|
+| A, B: một tác tử (không / có phản biện, kết quả trùng nhau) | 282/282 | 32/33 | 98,2% | 1.204 | 2,0 | 2,7 / 7,1 | 0,0008 |
+| C: đa tác tử | 379/380 | 32/33 | 89,2% | 2.512 | 4,8 | 7,5 / 18,1 | |
+| D: đa tác tử, có phản biện | mọi số | 32/33 | 89,2% | 2.556 | 4,8 | 7,5 / 19,9 | 0,0020 |
 
-Cách đọc A so với B (đừng hiểu là phản biện làm xấu đi): "số đúng" ở đây so với kết quả công cụ **tham chiếu do script chạy với tham số cố định** (ví dụ 7 ngày). Tác tử tự chọn tham số (ví dụ 30 ngày) cho ra số đúng nhưng khác tham chiếu, bị tính là sai. Phản biện trong B chỉ bảo đảm số khớp với **kết quả công cụ mà tác tử đã gọi**, không bảo đảm khớp tham chiếu. Hai cấu hình cũng dùng hai lần gọi LLM độc lập (nhiệt độ 0,2) nên chênh lệch 0,037 trên 36 câu nằm trong dao động ngẫu nhiên. Cần so theo từng câu (`paired_*` trong `llm_eval.json` khi chạy xong) trước khi kết luận.
+- Đa tác tử **không đúng hơn** một tác tử, tốn 2,1 lần token và chậm 2,8 lần. Vì vậy sản phẩm mặc định một tác tử có phản biện.
+- Đa tác tử nêu nhiều số hơn nhưng phần thêm chủ yếu ngoài điều được hỏi. Chưa có người chấm nên không kết luận phần thêm có ích hay thừa.
+- Số liệu chính duy nhất bị thiếu: món có dự báo cao nhất là nước ngọt lon, cả hai kiến trúc không coi là "món chính".
+- Lượt chạy thử phát hiện bốn lỗi, đã sửa rồi đo lại từ đầu: nhãn `q50` bị coi là số; công cụ dự báo không cho biết ngày nên "ngày mai" nhận số hôm nay (thêm `day_offset`); một số kết quả thiếu khoảng thời gian; ngày hôm nay bị chấm là không có nguồn.
+- Hệ thống được chỉnh trên chính bộ câu hỏi này nên kết quả có phần lạc quan.
 
-Muốn có số đầy đủ: chạy lại `python -m eval.run_llm_eval --ch4` khi mạng ổn định (ước 1-2 giờ với giãn nhịp 2 giây; có thể giảm bằng `--limit 12`). Nếu lần chạy ngày 23/12 đã kết thúc sau khi tài liệu này được viết, `eval/llm_eval.json` sẽ có khối `ch4` đầy đủ và khối đó mới là nguồn sự thật.
+### 6.5 Phản biện bắt được bao nhiêu lỗi
+`run_critic_eval` cố ý sửa sai từng con số trong 72 câu trả lời thật (lệch 5–200%) rồi đếm số lần phản biện nêu ra.
+
+| Loại lỗi cài vào | Bản đầu | Bản hiện tại |
+|---|---|---|
+| Mọi số bị sửa sai | 72,8% | 92,6% |
+| Số dưới 100 | 56,3% | 88,1% |
+| Số từ 100 đến 9.999 | 99,4% | 99,8% |
+| Số từ 10.000 | 99,9% | 99,9% |
+| Tráo với một số đúng khác trong câu | 0,2% | 60,5% |
+
+Trên 72 câu gốc, bản hiện tại nêu một câu, và đó là lỗi thật (viết "đến 07/12" trong khi dữ liệu đến 08/12); vòng sửa đã sửa đúng.
 
 ## 7. Việc cần người dùng làm
 1. Giữ khóa trong `.local/gemini.env` hoặc biến môi trường của container; **không commit**. Khóa đã từng được dán vào cuộc trò chuyện nên nên xem xét đổi khóa sau đồ án.

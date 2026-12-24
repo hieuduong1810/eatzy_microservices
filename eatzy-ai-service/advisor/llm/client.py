@@ -1,6 +1,6 @@
 """Client Gemini qua REST (httpx, đồng bộ) cho CH3/CH4: timeout, thử lại, hạn mức, ghi token và chi phí ước tính.
 Giao diện chung `LLMClient.generate(...)` để thay bằng FakeClient khi kiểm thử. Tài liệu API:
-https://ai.google.dev/api/generate-content  (chưa gọi thật trong repo này vì chưa có khóa; xem docs/ai-advisor/20)."""
+https://ai.google.dev/api/generate-content  (kết quả đo với mô hình thật: docs/ai-advisor/20)."""
 from __future__ import annotations
 
 import json

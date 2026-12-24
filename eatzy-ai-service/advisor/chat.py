@@ -42,10 +42,11 @@ def answer(rid: int, name: str, message: str) -> dict:
         text = f"{s['n']} đánh giá 28 ngày qua, trung bình {s['avg_rating']} sao, đã trả lời {s['reply_rate']:.0%}.\n" + (
             "\n".join(f"- {a['label']} đang tăng ({a['recent_rate']:.0%} so với {a['baseline_rate']:.0%} trước đó). Gợi ý: {a['actions'][0]}" for a in al) if al else "Chưa thấy vấn đề nào tăng bất thường.")
         return dict(answer=text, intent="reviews", data=dict(summary=s, alerts=al), sources=["reviews"])
-    if any(k in t for k in ("ngay mai", "du bao", "chuan bi", "lam bao nhieu", "nau bao nhieu")):
-        fc = forecast.predict(rid, horizon=1)
+    if t.split()[:1] == ["mai"] or any(k in t for k in ("ngay mai", "du bao", "chuan bi", "lam bao nhieu", "nau bao nhieu")):
+        mai = "ngay mai" in t or t.split()[:1] == ["mai"]
+        fc = forecast.predict(rid, target=data.today() + timedelta(days=int(mai)))
         top = fc.sort_values("q50", ascending=False).head(6)
-        text = "Dự báo hôm nay (khoảng 80%):\n" + "\n".join(
+        text = f"Dự báo {'ngày mai' if mai else 'hôm nay'} (khoảng 80%):\n" + "\n".join(
             f"- {r['name']}: ~{r['q50']:.0f} phần ({r['q10']:.0f}-{r['q90']:.0f})" + (f", nên chuẩn bị {int(r['recommended_qty'])}" if r["recommended_qty"] == r["recommended_qty"] and r["recommended_qty"] is not None else "") for _, r in top.iterrows())
         return dict(answer=text, intent="forecast", data=top.to_dict("records"), sources=["forecast"])
     if any(k in t for k in ("giam gia", "khuyen mai", "co gian", "tang gia")):

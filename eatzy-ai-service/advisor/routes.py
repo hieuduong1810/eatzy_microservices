@@ -33,6 +33,8 @@ def get_briefing(refresh: bool = False, me=Depends(auth.current_restaurant)):
         b = briefing.build(me["restaurant_id"], me["restaurant_name"])
         _cache[key] = _clean(b)
         briefing.persist(b)
+    else:  # nháp phản hồi luôn đọc lại: đánh giá vừa được trả lời không hiện thành nháp nữa
+        _cache[key]["reviews"]["drafts"] = _clean(reviews.draft_replies(me["restaurant_id"], 5))
     return _cache[key]
 
 

@@ -6,6 +6,7 @@ Kết quả ghi ra eval/llm_eval.json. CH3 so với nhãn của MÔ HÌNH (annot
 CH4: câu hỏi sinh theo mẫu; đáp án là kết quả công cụ chạy trực tiếp (độc lập với vết của tác tử); xem docs/ai-advisor/20."""
 import argparse
 import json
+import os
 import statistics
 import sys
 import time
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from advisor import data, db, reviews
 from advisor.llm import Budget, agents, critic, extract, get_client
-from advisor.llm.client import LLMClient
+from advisor.llm.client import GeminiClient
 from advisor.llm.fake import FakeClient
 from advisor.llm.tools import TOOLS
 
@@ -23,8 +24,8 @@ from .labeling import labels as L
 OUT = Path(__file__).with_name("llm_eval.json")
 DISCLAIMER_CH3 = ("Nhãn gán bởi MÔ HÌNH (Claude), không phải người; văn bản đánh giá do mẫu câu sinh ra nên F1 là cận trên; "
                   "đây là độ đồng thuận với một bộ gán nhãn là mô hình, không phải độ chính xác trên đánh giá người thật.")
-DISCLAIMER_CH4 = ("Câu hỏi sinh theo mẫu trên dữ liệu mô phỏng; đáp án là kết quả công cụ chạy trực tiếp tại thời điểm đo; "
-                  "chỉ đo độ đúng SỐ LIỆU và độ phủ số liệu chính, chưa đo chất lượng diễn đạt (cần người chấm).")
+DISCLAIMER_CH4 = ("Câu hỏi sinh theo mẫu trên dữ liệu mô phỏng; đáp án là kết quả công cụ chạy trực tiếp tại thời điểm đo; chỉ đo SỐ LIỆU (có căn cứ, khớp tham chiếu, "
+                  "độ phủ số liệu chính), chưa đo chất lượng diễn đạt (cần người chấm). Tỉ lệ có căn cứ của bản có phản biện gần 1 do cách xây dựng, không phải kết quả độc lập.")
 
 
 # ---------------------------------------------------------------- CH3
@@ -70,159 +71,257 @@ def ch3(client_factory, limit=None, few_shot_too=True):
 
 
 # ---------------------------------------------------------------- CH4
-def key_facts(tool, r):
-    """Vài số liệu chính mà một câu trả lời đúng nên nhắc tới (lấy từ kết quả công cụ chạy trực tiếp)."""
-    if tool == "revenue_orders":
-        return [r["revenue_vnd"], r["delivered_orders"]]
-    if tool == "review_summary":
-        return [r["n"], r["avg_rating"]]
-    if tool == "review_alerts":
-        return [r[0]["n_mentions"]] if r else []
-    if tool == "demand_forecast":
-        return [r[0]["q50"]] if r else []
-    if tool == "inventory_plan":
-        return [r[0]["days_left"]] if r else []
-    if tool == "opening_hours":
-        return [r["missed"][0]["est_orders_per_week"]] if r.get("missed") else []
-    if tool == "promo_ideas":
-        return [r[0]["discount_pct"]] if r else []
-    if tool == "menu_matrix":
-        return [r[0]["qty"]] if r else []
-    if tool == "combo_rules":
-        return [r[0]["lift"]] if r else []
-    return []
+# Số liệu chính: tên -> hàm lấy từ kết quả công cụ. Trả về tập giá trị chấp nhận được (trúng một là đủ), hoặc None nếu kết quả không có.
+FACTS = {
+    "doanh_thu": lambda r: [r["revenue_vnd"]],
+    "so_don": lambda r: [r["delivered_orders"], r["total_orders"]],
+    "so_danh_gia": lambda r: [r["n"]],
+    "diem_sao": lambda r: [r["avg_rating"]],
+    "ti_le_tra_loi": lambda r: [r["reply_rate"]],
+    "van_de_nhieu_nhat": lambda r: [r["top_issues"][0][1]] if r["top_issues"] else None,
+    "van_de_dang_tang": lambda r: [r[0]["n_mentions"], r[0]["recent_rate"]] if r else None,
+    "mon_dau_so_phan": lambda r: [v for v in (r["dishes"][0]["forecast"], r["dishes"][0]["should_prepare"]) if v is not None] if r["dishes"] else None,
+    "nguyen_lieu_gap_nhat": lambda r: [r[0]["days_left"], r[0]["suggest_order_qty"]] if r else None,
+    "khung_gio_bo_lo": lambda r: [r["missed"][0]["est_orders_per_week"], r["missed"][0]["views_per_week"]] if r.get("missed") else None,
+    "muc_giam": lambda r: [r[0]["discount_pct"]] if r else None,
+    "mon_ban_chay": lambda r: [r["items"][0]["qty"]] if r["items"] else None,
+    "combo_dau": lambda r: [r[0]["lift"]] if r else None,
+}
+REV, SUM, ALERT = "revenue_orders", "review_summary", "review_alerts"
+FC, INV, HOUR, PROMO, MENU, COMBO = "demand_forecast", "inventory_plan", "opening_hours", "promo_ideas", "menu_matrix", "combo_rules"
+MAI, NAY = {"day_offset": 1}, {"day_offset": 0}
+D = "days"  # thay bằng khoảng ngày của cách hỏi
 
-
-TEMPLATES = [  # (nhóm, các cách hỏi, công cụ tham chiếu)
-    ("tra_cuu", ["Doanh thu {d} ngày qua của quán là bao nhiêu?", "{d} ngày gần đây bán được bao nhiêu đơn và doanh thu thế nào?", "Cho mình xem số đơn và doanh thu {d} ngày vừa rồi"], [("revenue_orders", "days")]),
-    ("tra_cuu", ["Điểm đánh giá trung bình và số đánh giá gần đây của quán?", "Tháng này khách đánh giá quán mấy sao, có bao nhiêu đánh giá?", "Tỉ lệ trả lời đánh giá của quán đang thế nào?"], [("review_summary", None)]),
-    ("chan_doan", ["Khách đang phàn nàn vấn đề gì tăng bất thường?", "Có vấn đề nào trong đánh giá đang tăng so với trước không?", "Khách chê gì nhiều nhất dạo này, nên sửa thế nào?"], [("review_alerts", None)]),
-    ("du_bao", ["Mai nên chuẩn bị bao nhiêu phần mỗi món?", "Dự báo món bán chạy hôm nay là gì, số phần bao nhiêu?", "Chuẩn bị bao nhiêu phần cho các món chính?"], [("demand_forecast", "horizon")]),
-    ("du_bao", ["Nguyên liệu nào sắp hết, cần nhập thêm gì?", "Còn tồn bao nhiêu nguyên liệu, đủ mấy ngày?", "Tuần này cần mua thêm nguyên liệu nào?"], [("inventory_plan", None)]),
-    ("chien_luoc", ["Có nên giảm giá món nào không, giảm bao nhiêu?", "Gợi ý khuyến mãi có lợi nhuận cho quán", "Món nào nên giảm giá để tăng lãi?"], [("promo_ideas", None)]),
-    ("chien_luoc", ["Món nào là ngôi sao, món nào nên bỏ trong thực đơn?", "Phân loại thực đơn của quán theo bán chạy và lợi nhuận", "Món nào bán chạy nhất 28 ngày qua?"], [("menu_matrix", None)]),
-    ("chien_luoc", ["Nên bán combo gồm những món nào?", "Gợi ý combo từ các món hay được mua cùng nhau", "Combo nào có độ kết hợp cao nhất?"], [("combo_rules", None)]),
-    ("chien_luoc", ["Có nên mở cửa thêm khung giờ nào không?", "Khung giờ nào đang đóng cửa mà khách vẫn muốn đặt?", "Nên đổi giờ mở cửa thế nào?"], [("opening_hours", None)]),
-    ("tong_hop", ["Tuần này quán thế nào: doanh thu, đánh giá của khách và vấn đề cần xử lý?", "Cho mình bản tóm tắt: doanh thu {d} ngày qua và khách đang phàn nàn gì", "Doanh thu {d} ngày và điểm đánh giá hiện tại ra sao?"], [("revenue_orders", "days"), ("review_summary", None), ("review_alerts", None)]),
-    ("tong_hop", ["Mai chuẩn bị gì và có nên khuyến mãi gì không?", "Kế hoạch ngày mai: số phần cần làm và món nên giảm giá", "Dự báo ngày mai và gợi ý khuyến mãi phù hợp"], [("demand_forecast", "horizon"), ("promo_ideas", None)]),
-    ("tong_hop", ["Tồn kho và dự báo ngày mai cho thấy cần nhập gì?", "Cần đặt hàng gì trước khi hết, dựa trên dự báo?", "Nguyên liệu nào cần nhập gấp theo dự báo tuần này?"], [("inventory_plan", None), ("demand_forecast", "horizon")]),
+# (nhóm, ba cách hỏi); mỗi cách hỏi: câu, [(công cụ cần có, tham số, số liệu chính câu trả lời nên nêu)]
+TEMPLATES = [
+    ("tra_cuu", [("Doanh thu {d} ngày qua của quán là bao nhiêu?", [(REV, D, ["doanh_thu"])]),
+                 ("{d} ngày gần đây bán được bao nhiêu đơn và doanh thu thế nào?", [(REV, D, ["doanh_thu", "so_don"])]),
+                 ("Cho mình xem số đơn và doanh thu {d} ngày vừa rồi", [(REV, D, ["doanh_thu", "so_don"])])]),
+    ("tra_cuu", [("Điểm đánh giá trung bình và số đánh giá gần đây của quán?", [(SUM, {}, ["so_danh_gia", "diem_sao"])]),
+                 ("Tháng này khách đánh giá quán mấy sao, có bao nhiêu đánh giá?", [(SUM, {}, ["so_danh_gia", "diem_sao"])]),
+                 ("Tỉ lệ trả lời đánh giá của quán đang thế nào?", [(SUM, {}, ["ti_le_tra_loi"])])]),
+    ("chan_doan", [("Khách đang phàn nàn vấn đề gì tăng bất thường?", [(ALERT, {}, ["van_de_dang_tang"])]),
+                   ("Có vấn đề nào trong đánh giá đang tăng so với trước không?", [(ALERT, {}, ["van_de_dang_tang"])]),
+                   ("Khách chê gì nhiều nhất dạo này, nên sửa thế nào?", [(SUM, {}, ["van_de_nhieu_nhat"])])]),
+    ("du_bao", [("Mai nên chuẩn bị bao nhiêu phần mỗi món?", [(FC, MAI, ["mon_dau_so_phan"])]),
+                ("Dự báo món bán chạy hôm nay là gì, số phần bao nhiêu?", [(FC, NAY, ["mon_dau_so_phan"])]),
+                ("Hôm nay chuẩn bị bao nhiêu phần cho các món chính?", [(FC, NAY, ["mon_dau_so_phan"])])]),
+    ("du_bao", [("Nguyên liệu nào sắp hết, cần nhập thêm gì?", [(INV, {}, ["nguyen_lieu_gap_nhat"])]),
+                ("Còn tồn bao nhiêu nguyên liệu, đủ mấy ngày?", [(INV, {}, ["nguyen_lieu_gap_nhat"])]),
+                ("Tuần này cần mua thêm nguyên liệu nào?", [(INV, {}, ["nguyen_lieu_gap_nhat"])])]),
+    ("chien_luoc", [("Có nên giảm giá món nào không, giảm bao nhiêu?", [(PROMO, {}, ["muc_giam"])]),
+                    ("Gợi ý khuyến mãi có lợi nhuận cho quán", [(PROMO, {}, ["muc_giam"])]),
+                    ("Món nào nên giảm giá để tăng lãi?", [(PROMO, {}, ["muc_giam"])])]),
+    ("chien_luoc", [("Món nào là ngôi sao, món nào nên bỏ trong thực đơn?", [(MENU, {}, [])]),
+                    ("Phân loại thực đơn của quán theo bán chạy và lợi nhuận", [(MENU, {}, ["mon_ban_chay"])]),
+                    ("Món nào bán chạy nhất 28 ngày qua?", [(MENU, {}, ["mon_ban_chay"])])]),
+    ("chien_luoc", [("Nên bán combo gồm những món nào?", [(COMBO, {}, [])]),
+                    ("Gợi ý combo từ các món hay được mua cùng nhau", [(COMBO, {}, [])]),
+                    ("Combo nào có độ kết hợp cao nhất?", [(COMBO, {}, ["combo_dau"])])]),
+    ("chien_luoc", [("Có nên mở cửa thêm khung giờ nào không?", [(HOUR, {}, ["khung_gio_bo_lo"])]),
+                    ("Khung giờ nào đang đóng cửa mà khách vẫn muốn đặt?", [(HOUR, {}, ["khung_gio_bo_lo"])]),
+                    ("Nên đổi giờ mở cửa thế nào?", [(HOUR, {}, ["khung_gio_bo_lo"])])]),
+    ("tong_hop", [("Tuần này quán thế nào: doanh thu, đánh giá của khách và vấn đề cần xử lý?", [(REV, D, ["doanh_thu"]), (SUM, {}, ["diem_sao"]), (ALERT, {}, ["van_de_dang_tang"])]),
+                  ("Cho mình bản tóm tắt: doanh thu {d} ngày qua và khách đang phàn nàn gì", [(REV, D, ["doanh_thu"]), (SUM, {}, ["van_de_nhieu_nhat"])]),
+                  ("Doanh thu {d} ngày và điểm đánh giá hiện tại ra sao?", [(REV, D, ["doanh_thu"]), (SUM, {}, ["diem_sao"])])]),
+    ("tong_hop", [("Mai chuẩn bị gì và có nên khuyến mãi gì không?", [(FC, MAI, ["mon_dau_so_phan"]), (PROMO, {}, ["muc_giam"])]),
+                  ("Kế hoạch ngày mai: số phần cần làm và món nên giảm giá", [(FC, MAI, ["mon_dau_so_phan"]), (PROMO, {}, ["muc_giam"])]),
+                  ("Dự báo ngày mai và gợi ý khuyến mãi phù hợp", [(FC, MAI, ["mon_dau_so_phan"]), (PROMO, {}, ["muc_giam"])])]),
+    ("tong_hop", [("Tồn kho và dự báo ngày mai cho thấy cần nhập gì?", [(INV, {}, ["nguyen_lieu_gap_nhat"]), (FC, MAI, [])]),
+                  ("Doanh thu {d} ngày qua thế nào và nguyên liệu nào cần đặt gấp?", [(REV, D, ["doanh_thu"]), (INV, {}, ["nguyen_lieu_gap_nhat"])]),
+                  ("Ngày mai món nào bán nhiều nhất và nguyên liệu nào sắp hết?", [(FC, MAI, ["mon_dau_so_phan"]), (INV, {}, ["nguyen_lieu_gap_nhat"])])]),
 ]
 
 
-def build_questions(rid, cache):
-    qs, n = [], 0
-    for ti, (group, variants, refs) in enumerate(TEMPLATES):
-        for vi, v in enumerate(variants):
-            days = (7, 30, 14)[vi]
-            args_for = {"days": {"days": days}, "horizon": {"horizon": 1}, None: {}}
+RUNS = Path(__file__).with_name("ch4_runs.jsonl")
+VARIANT_DAYS = (7, 30, 14)
+
+
+class PacedClient(GeminiClient):
+    """Giãn nhịp dùng chung cho cả lần đo (gói miễn phí cho 15 yêu cầu/phút). Thời gian chờ nhịp KHÔNG tính vào độ trễ."""
+    _last_call = 0.0
+    gap = float(os.getenv("LLM_EVAL_GAP_S", "4.4"))
+
+    def generate(self, *a, **k):
+        wait = PacedClient.gap - (time.monotonic() - PacedClient._last_call)
+        if wait > 0:
+            time.sleep(wait)
+        PacedClient._last_call = time.monotonic()
+        return super().generate(*a, **k)
+
+
+def build_questions(rids, cache):
+    """12 mẫu x 3 cách hỏi; cách hỏi thứ i dùng quán thứ i và khoảng ngày thứ i. Xếp theo cách hỏi để dừng giữa chừng vẫn đủ 12 mẫu."""
+    qs = []
+    for vi in range(3):
+        rid, days = rids[vi % len(rids)], VARIANT_DAYS[vi]
+        for ti, (group, variants) in enumerate(TEMPLATES):
+            text, refs = variants[vi]
             ref = []
-            for tool, a in refs:
-                args = args_for[a]
-                ref.append((tool, args, cache(tool, args)))
-            n += 1
-            qs.append(dict(id=f"q{n:02d}", group=group, text=v.format(d=days), ref=ref))
+            for tool, a, facts in refs:
+                args = {"days": days} if a == D else a
+                ref.append((tool, args, cache(rid, tool, args), facts))
+            qs.append(dict(id=f"t{ti + 1:02d}v{vi + 1}", rid=rid, group=group, text=text.format(d=days), ref=ref))
     return qs
 
 
-def number_scores(answer, question, ref_results):
-    v = critic.verify(answer, ref_results, question["text"], {k.split("#")[0] for k in ref_results})
-    nums = [t for t in critic.numbers_in(answer) if critic.candidates(t)]
-    return dict(n_numbers=len(nums), n_wrong=len(v["unsupported"]), wrong=v["unsupported"], bad_citations=v["bad_citations"])
+def score_answer(answer, q, own_results):
+    """Chấm một câu trả lời theo hai mốc:
+    - có căn cứ: mọi số phải có trong kết quả công cụ mà CHÍNH tác tử đã gọi (hoặc trong câu hỏi);
+    - khớp tham chiếu: mọi số phải có trong kết quả công cụ tham chiếu do script gọi với tham số cố định (chặt hơn, phạt cả khi tác tử chọn khoảng ngày khác)."""
+    ref = {f"{t}#{i}": res for i, (t, _a, res, _f) in enumerate(q["ref"])}
+    asked = f"{q['text']} {agents.today_text()}"  # hai nguồn số hợp lệ ngoài công cụ: câu hỏi và ngày hôm nay (có trong lời dẫn)
+    own = critic.verify(answer, own_results, asked, {k.split("#")[0] for k in own_results})
+    r = critic.verify(answer, ref, asked, {k.split("#")[0] for k in ref})
+    hit, tot = fact_recall(answer, q)
+    return dict(n_numbers=own["checked"], ungrounded=own["unsupported"], bad_citations=own["bad_citations"], off_reference=r["unsupported"], facts_hit=hit, facts_total=tot)
 
 
 def fact_recall(answer, question):
-    vals, hits = [], 0
+    total, hits = 0, 0
     toks = [c for t in critic.numbers_in(answer) for c in critic.candidates(t)]
-    for tool, args, res in question["ref"]:
-        for f in key_facts(tool, res):
-            vals.append(f)
-            hits += any(abs(a - f * s) <= 0.5 * 10 ** -d + 1e-9 for a, d in toks for s in (1.0, 100.0, 1e-3, 1e-6))
-    return hits, len(vals)
+    for _tool, _args, res, facts in question["ref"]:
+        for name in facts:
+            ok = FACTS[name](res)
+            if not ok:  # quán không có số liệu này (ví dụ không có khuyến mãi nào đáng làm): không tính
+                continue
+            total += 1
+            hits += any(abs(a - f * s) <= 0.5 * 10 ** -d + 1e-9 for a, d in toks for f in ok if f is not None for s in (1.0, 100.0, 1e-3, 1e-6))
+    return hits, total
 
 
-def ch4(client_factory, rid, limit=None):
+def run_one(client, q, mode, cache):
+    """Một câu hỏi, một kiến trúc: chạy MỘT lần có phản biện, chấm cả bản nháp trước phản biện lẫn bản cuối (so cặp trên cùng một câu trả lời)."""
+    fn = agents.run_multi if mode == "multi" else agents.run_single
+    r = fn(client, q["rid"], q["text"], True, "quán", executor=lambda tool, args: cache(q["rid"], tool, args))
+    if r["fallback"]:  # LLM hỏng giữa chừng: đây là lỗi hạ tầng, không phải chất lượng câu trả lời
+        return None
+    c, by = r["critic"], r["usage"]["by_step"]
+    tot, fix = r["usage"]["total"], by.get("fix", {})
+    cost = lambda k: (tot[k], tot[k] - fix.get(k, 0))  # (có phản biện, không phản biện)
+    called = {t["tool"] for t in r["tools"]}
+    own = r["tool_results"]
+    return dict(id=q["id"], rid=q["rid"], group=q["group"], mode=mode, question=q["text"], agents=r["agents"], tools=[[t["tool"], t["args"]] for t in r["tools"]],
+                ref_tools_called=all(ref[0] in called for ref in q["ref"]), violations=len(r["violations"]), rounds=c["rounds"], redacted=c["redacted"],
+                draft=score_answer(c["initial_answer"], q, own), final=score_answer(r["answer"], q, own),
+                draft_text=c["initial_answer"], final_text=r["answer"],
+                calls=cost("calls"), tokens=cost("total_tokens"), cost_usd=cost("cost_usd"), latency_s=cost("latency_s"))
+
+
+def ch4(client_factory, rids, limit=None, runs=RUNS):
     memo = {}
 
-    def cache(tool, args):
-        k = (tool, json.dumps(args, sort_keys=True))
+    def cache(rid, tool, args):
+        k = (rid, tool, json.dumps(args, sort_keys=True))
         if k not in memo:
             memo[k] = TOOLS[tool].run(rid, args)
         return memo[k]
 
-    questions = build_questions(rid, cache)[:limit] if limit else build_questions(rid, cache)
-    cfgs = {"A_single": ("single", False), "B_single_critic": ("single", True), "C_multi": ("multi", False), "D_multi_critic": ("multi", True)}
-    out = dict(restaurant_id=rid, n_questions=len(questions), disclaimer=DISCLAIMER_CH4, configs={}, questions=[q["text"] for q in questions])
-    per_cfg = {}
-    for name, (mode, use_critic) in cfgs.items():
-        rows, usage_tot = [], dict(calls=0, prompt_tokens=0, completion_tokens=0, cost_usd=0.0, latency_s=0.0)
-        for q in questions:
-            client = client_factory()
-            fn = agents.run_multi if mode == "multi" else agents.run_single
-            t0 = time.monotonic()
-            try:
-                r = fn(client, rid, q["text"], use_critic, "quán", executor=lambda tool, args: cache(tool, args))
-                err = None
-            except Exception as e:  # noqa - ghi lại thay vì dừng cả phép đo
-                r, err = None, type(e).__name__
-            wall = time.monotonic() - t0
-            if r is None:
-                rows.append(dict(id=q["id"], error=err))
+    questions = build_questions(rids, cache)[:limit]
+    print(f"[CH4] {len(questions)} câu hỏi trên {len(rids)} quán, đã tính xong đáp án tham chiếu", file=sys.stderr, flush=True)
+    rows = [json.loads(x) for x in runs.read_text(encoding="utf-8").splitlines()] if runs.exists() else []
+    done = {(r["id"], r["mode"]) for r in rows}
+    failures = 0
+    for q in questions:
+        for mode in ("single", "multi"):
+            if (q["id"], mode) in done:
                 continue
-            ref_results = {f"{t}#{i}": res for i, (t, a, res) in enumerate(q["ref"])}
-            ns = number_scores(r["answer"], q, ref_results)
-            hit, tot = fact_recall(r["answer"], q)
-            called = {t["tool"] for t in r["tools"]}
-            u = r["usage"]["total"]
-            for k in usage_tot:
-                usage_tot[k] += u["latency_s" if k == "latency_s" else k]
-            rows.append(dict(id=q["id"], group=q["group"], **ns, facts_hit=hit, facts_total=tot, ref_tools_called=all(t in called for t, _, _ in q["ref"]),
-                             rule_fallback=r["fallback"], critic_rounds=r["critic"].get("rounds", 0), critic_corrected=bool(r["critic"].get("corrected")),
-                             critic_redacted=r["critic"].get("redacted", 0), agent_initial_unsupported=len(r["critic"].get("initial_unsupported", [])),
-                             calls=u["calls"], tokens=u["total_tokens"], cost_usd=u["cost_usd"], wall_s=round(wall, 2), violations=len(r["violations"])))
-        ok = [x for x in rows if "error" not in x]
-        tn, tw = sum(x["n_numbers"] for x in ok), sum(x["n_wrong"] for x in ok)
-        fh, ft = sum(x["facts_hit"] for x in ok), sum(x["facts_total"] for x in ok)
-        lat = sorted(x["wall_s"] for x in ok)
+            row = run_one(client_factory(), q, mode, cache)
+            if row is None:
+                failures += 1
+                print(f"[CH4] {q['id']} {mode}: LLM lỗi, bỏ qua (chạy lại lệnh để đo nốt)", file=sys.stderr, flush=True)
+                if failures >= 6:
+                    print("[CH4] lỗi liên tiếp, dừng sớm; các câu đã đo vẫn được giữ", file=sys.stderr, flush=True)
+                    return summarize(rows, questions, rids)
+                continue
+            rows.append(row)
+            with runs.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            print(f"[CH4] {q['id']} {mode}: nháp {len(row['draft']['ungrounded'])}/{row['draft']['n_numbers']} số không căn cứ, vòng sửa {row['rounds']}, lược {row['redacted']}", file=sys.stderr, flush=True)
+    return summarize(rows, questions, rids)
+
+
+def rescore(client_factory, rids, runs=RUNS):
+    """Chấm lại các câu trả lời ĐÃ LƯU bằng bản phản biện hiện tại (khi critic.py đổi), không hỏi lại LLM từ đầu.
+    Bản nháp nào bị bản phản biện mới nêu lỗi thì chạy tiếp đúng vòng sửa của sản phẩm trên bản nháp đó, và cộng thêm chi phí của vòng sửa."""
+    memo = {}
+
+    def cache(rid, tool, args):
+        k = (rid, tool, json.dumps(args, sort_keys=True))
+        if k not in memo:
+            memo[k] = TOOLS[tool].run(rid, args)
+        return memo[k]
+
+    questions = build_questions(rids, cache)
+    by_id = {q["id"]: q for q in questions}
+    rows = [json.loads(x) for x in runs.read_text(encoding="utf-8").splitlines()]
+    for r in rows:
+        q, client = by_id[r["id"]], client_factory()
+        run = agents.Run(client, r["rid"], r["question"])
+        for tool, args in r["tools"]:
+            run.results[tool if tool not in run.results else f"{tool}#{json.dumps(args, sort_keys=True)}"] = cache(r["rid"], tool, args)
+        if r["rounds"] == 0:  # chưa từng qua vòng sửa: xét lại từ bản nháp
+            r["final_text"], info = run.review(r["draft_text"], True)
+            r["rounds"], r["redacted"] = info["rounds"], info["redacted"]
+            fix = client.report()["total"]
+            for k, field in (("calls", "calls"), ("tokens", "total_tokens"), ("cost_usd", "cost_usd"), ("latency_s", "latency_s")):
+                r[k][0] = r[k][1] + fix[field]
+        r["draft"], r["final"] = score_answer(r["draft_text"], q, run.results), score_answer(r["final_text"], q, run.results)
+        if r["rounds"]:
+            print(f"[CH4] {r['id']} {r['mode']}: nháp có {r['draft']['ungrounded']}, sửa {r['rounds']} vòng, lược {r['redacted']}", file=sys.stderr, flush=True)
+    runs.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return summarize(rows, questions, rids)
+
+
+def summarize(rows, questions, rids):
+    both = {r["id"] for r in rows if r["mode"] == "single"} & {r["id"] for r in rows if r["mode"] == "multi"}
+    rows = [r for r in rows if r["id"] in both]  # chỉ so trên các câu có đủ cả hai kiến trúc
+    out = dict(restaurant_ids=rids, n_questions_planned=len(questions), n_questions=len(both), disclaimer=DISCLAIMER_CH4, configs={})
+    cfgs = {"A_single": ("single", "draft"), "B_single_critic": ("single", "final"), "C_multi": ("multi", "draft"), "D_multi_critic": ("multi", "final")}
+    val = {}
+    for name, (mode, stage) in cfgs.items():
+        rs = sorted((r for r in rows if r["mode"] == mode), key=lambda r: r["id"])
+        if not rs:
+            continue
+        i = 0 if stage == "final" else 1
+        n, ung, off = (sum(f(r[stage]) for r in rs) for f in (lambda s: s["n_numbers"], lambda s: len(s["ungrounded"]), lambda s: len(s["off_reference"])))
+        fh, ft = sum(r[stage]["facts_hit"] for r in rs), sum(r[stage]["facts_total"] for r in rs)
+        lat = sorted(r["latency_s"][i] for r in rs)
         out["configs"][name] = dict(
-            mode=mode, critic=use_critic, answered=len(ok), errors=len(rows) - len(ok),
-            numbers_total=tn, numbers_wrong=tw, number_accuracy=round(1 - tw / tn, 4) if tn else None,
-            answers_all_numbers_correct=round(sum(x["n_wrong"] == 0 for x in ok) / len(ok), 3) if ok else None,
-            fact_recall=round(fh / ft, 3) if ft else None, tool_recall=round(sum(x["ref_tools_called"] for x in ok) / len(ok), 3) if ok else None,
-            rule_fallbacks=sum(x["rule_fallback"] for x in ok),
-            critic_corrected_answers=sum(x["critic_corrected"] for x in ok), critic_redacted_items=sum(x["critic_redacted"] for x in ok),
-            critic_fix_rounds=sum(x["critic_rounds"] for x in ok), initial_unsupported_numbers=sum(x["agent_initial_unsupported"] for x in ok),
-            tokens=dict(prompt=usage_tot["prompt_tokens"], completion=usage_tot["completion_tokens"], per_question=round((usage_tot["prompt_tokens"] + usage_tot["completion_tokens"]) / max(len(ok), 1))),
-            cost_usd=round(usage_tot["cost_usd"], 5), cost_usd_per_question=round(usage_tot["cost_usd"] / max(len(ok), 1), 6),
-            llm_calls_per_question=round(usage_tot["calls"] / max(len(ok), 1), 2),
-            latency_s=dict(p50=round(statistics.median(lat), 2) if lat else None, p95=lat[int(0.95 * (len(lat) - 1))] if lat else None))
-        per_cfg[name] = rows
-        c = out["configs"][name]
-        print(f"[CH4] {name}: số đúng {c['number_accuracy']}  phủ số liệu chính {c['fact_recall']}  token/câu {c['tokens']['per_question']}  USD/câu {c['cost_usd_per_question']}", file=sys.stderr)
-    out["per_question"] = per_cfg
-    out["paired_D_vs_A"] = paired(per_cfg["D_multi_critic"], per_cfg["A_single"])
-    out["paired_B_vs_A"] = paired(per_cfg["B_single_critic"], per_cfg["A_single"])
-    out["paired_D_vs_C"] = paired(per_cfg["D_multi_critic"], per_cfg["C_multi"])
+            mode=mode, critic=stage == "final", answers=len(rs), numbers_total=n, ungrounded_numbers=ung, grounded_rate=round(1 - ung / n, 4) if n else None,
+            answers_with_ungrounded=sum(bool(r[stage]["ungrounded"]) for r in rs), bad_citation_answers=sum(bool(r[stage]["bad_citations"]) for r in rs),
+            off_reference_numbers=off, reference_match_rate=round(1 - off / n, 4) if n else None, facts_hit=fh, facts_total=ft, fact_recall=round(fh / ft, 3) if ft else None,
+            tool_recall=round(sum(r["ref_tools_called"] for r in rs) / len(rs), 3), tokens_per_question=round(sum(r["tokens"][i] for r in rs) / len(rs)),
+            calls_per_question=round(sum(r["calls"][i] for r in rs) / len(rs), 2), cost_usd_per_question=round(sum(r["cost_usd"][i] for r in rs) / len(rs), 6),
+            llm_latency_s=dict(p50=round(statistics.median(lat), 2), p95=round(lat[int(0.95 * (len(lat) - 1))], 2)))
+        val[name] = {r["id"]: r[stage] for r in rs}
+    for mode in ("single", "multi"):
+        rs = [r for r in rows if r["mode"] == mode]
+        out[f"critic_effect_{mode}"] = dict(answers=len(rs), flagged=sum(bool(r["draft"]["ungrounded"] or r["draft"]["bad_citations"]) for r in rs), fix_rounds=sum(r["rounds"] for r in rs),
+                                            redacted_answers=sum(r["redacted"] > 0 for r in rs), violations=sum(r["violations"] for r in rs),
+                                            facts_lost=sum(max(0, r["draft"]["facts_hit"] - r["final"]["facts_hit"]) for r in rs))
+    if len(val) == 4:
+        out["paired"] = {f"{x}_vs_{y}": paired(val[x], val[y]) for x, y in (("D_multi_critic", "B_single_critic"), ("C_multi", "A_single"), ("B_single_critic", "A_single"), ("D_multi_critic", "C_multi"))}
+    by_group = {}
+    for r in rows:
+        g = by_group.setdefault(r["group"], {}).setdefault(r["mode"], dict(n=0, facts_hit=0, facts_total=0, tools_ok=0))
+        g["n"] += 1; g["facts_hit"] += r["final"]["facts_hit"]; g["facts_total"] += r["final"]["facts_total"]; g["tools_ok"] += int(r["ref_tools_called"])
+    out["by_group_final"] = by_group
     return out
 
 
-def paired(x_rows, y_rows):
-    """So cặp theo câu: tỉ lệ số sai mỗi câu (n_wrong/n_numbers), Wilcoxon signed-rank."""
-    y = {r["id"]: r for r in y_rows if "error" not in r}
-    d = []
-    for r in x_rows:
-        if "error" in r or r["id"] not in y or not r["n_numbers"] or not y[r["id"]]["n_numbers"]:
-            continue
-        d.append(r["n_wrong"] / r["n_numbers"] - y[r["id"]]["n_wrong"] / y[r["id"]]["n_numbers"])
-    res = dict(n_pairs=len(d), mean_diff_wrong_rate=round(sum(d) / len(d), 4) if d else None, note="âm = cấu hình đầu ít sai số hơn")
-    try:
-        from scipy.stats import wilcoxon
-        if d and any(v != 0 for v in d):
-            res["wilcoxon_p"] = round(float(wilcoxon(d).pvalue), 4)
-        else:
-            res["wilcoxon_p"] = None
-    except Exception:  # noqa
-        res["wilcoxon_p"] = None
-    return res
+def paired(x, y):
+    """So cặp theo câu bằng Wilcoxon: độ phủ số liệu chính và tỉ lệ số lệch tham chiếu."""
+    def test(f):
+        d = [f(x[i]) - f(y[i]) for i in sorted(x) if i in y and f(x[i]) is not None and f(y[i]) is not None]
+        res = dict(n_pairs=len(d), mean_diff=round(sum(d) / len(d), 4) if d else None, better=sum(v > 0 for v in d), worse=sum(v < 0 for v in d), p=None)
+        if any(d):
+            from scipy.stats import wilcoxon
+            res["p"] = round(float(wilcoxon(d).pvalue), 4)
+        return res
+    return dict(fact_recall=test(lambda s: s["facts_hit"] / s["facts_total"] if s["facts_total"] else None),
+                reference_match=test(lambda s: 1 - len(s["off_reference"]) / s["n_numbers"] if s["n_numbers"] else None),
+                grounded=test(lambda s: 1 - len(s["ungrounded"]) / s["n_numbers"] if s["n_numbers"] else None))
 
 
 # ---------------------------------------------------------------- chạy
@@ -238,6 +337,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ch3", action="store_true")
     ap.add_argument("--ch4", action="store_true")
+    ap.add_argument("--rescore", action="store_true", help="chấm lại CH4 từ các câu trả lời đã lưu, sau khi đổi critic.py")
     ap.add_argument("--restaurant-id", type=int)
     ap.add_argument("--limit", type=int, help="giới hạn số mẫu/câu hỏi (chạy thử rẻ)")
     ap.add_argument("--selftest", action="store_true")
@@ -247,18 +347,18 @@ def main():
         r = ch3(selftest_client, limit=a.limit or 40, few_shot_too=True)
         print(json.dumps(dict(selftest=True, note="client giả: số liệu KHÔNG phải kết quả đo", ch3_micro_dictionary=r["dictionary"]["issues"]["micro"]), ensure_ascii=False, indent=1))
         return
-    both = not (a.ch3 or a.ch4)
+    both = not (a.ch3 or a.ch4 or a.rescore)
     get_client()  # ném LLMUnavailable sớm, rõ ràng nếu thiếu khóa
-    factory = lambda: get_client(Budget(max_calls=40, max_total_tokens=150_000))  # noqa: E731
+    factory = lambda: PacedClient(budget=Budget(max_calls=40, max_total_tokens=150_000))  # noqa: E731
     probe = get_client()
     result = dict(generated_at=datetime.now(timezone.utc).isoformat(), model=probe.model, today=str(data.today()), command="python -m eval.run_llm_eval", note="Đo trên dữ liệu mô phỏng")
     prev = json.loads(Path(a.out).read_text(encoding="utf-8")) if Path(a.out).exists() else {}
     result = prev | result
     if both or a.ch3:
         result["ch3"] = ch3(lambda: get_client(Budget(max_calls=200, max_total_tokens=1_500_000)), a.limit)
-    if both or a.ch4:
-        rid = a.restaurant_id or int(db.q("select restaurant_id from eatzy_interaction_db.reviews group by 1 order by count(*) desc limit 1").iloc[0, 0])
-        result["ch4"] = ch4(factory, rid, a.limit)
+    if both or a.ch4 or a.rescore:
+        rids = [a.restaurant_id] if a.restaurant_id else [int(x) for x in db.q("select restaurant_id from eatzy_interaction_db.reviews group by 1 order by count(*) desc limit 3")["restaurant_id"]]
+        result["ch4"] = rescore(factory, rids) if a.rescore else ch4(factory, rids, a.limit)
     Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Đã ghi {a.out}", file=sys.stderr)
 

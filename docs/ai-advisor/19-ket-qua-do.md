@@ -30,7 +30,22 @@ Lệnh: `docker exec eatzy-ai-service python -m eval.run_eval` (khoảng 40 phú
 | Phát hiện sự cố qua đánh giá | S1 trễ 5 ngày, S3 6, S14 3; báo nhầm 3/150 quán-tuần | S1 trễ **9** ngày, S3 6, S14 4; báo nhầm 2/150 | S1 chậm hơn rõ do nhiễu của dữ liệu mới. Cỡ mẫu nhỏ (3 sự cố), không kết luận về xu hướng |
 | Độ co giãn giá | 8/96 món đủ tin cậy (MAE 0,33); 50 món ước lượng được MAE 1,68 | 4/96 đủ tin cậy (MAE 0,075; CI 90% phủ 100% của 4 món); 50 món ước lượng được MAE 1,27 | Rất ít món đủ tin cậy, 4 món là mẫu quá nhỏ để nói về độ chính xác |
 | Trích vấn đề từ đánh giá | 5.881 câu: P 1,00, R 0,91, F1 0,95 | 5.812 câu: P 1,00, R 0,89, F1 0,94 | Văn bản do mẫu sinh ra nên là cận trên |
-| Thời tiết có giúp dự báo? | không cải thiện đo được (bỏ 4 cột: tốt hơn 0,12%) | **chưa đo lại** trên dữ liệu mới | Số cũ chỉ đúng với dữ liệu cũ; chạy lại bằng `python -m eval.run_weather_ablation` |
+| Thời tiết có giúp dự báo? | không cải thiện đo được (tốt hơn 0,12%; 6/15 quán) | WAPE 0,3253 so với 0,3339: tốt hơn **2,59%** (CI 95% 0,48–4,9; 8/15 quán) | Cải thiện nhỏ, không đều; chi tiết ở mục 1b |
+
+## 1b. Thời tiết (CH1), đo lại ngày 24/12/2026
+
+Lệnh: `python -m eval.run_weather_ablation --workers 3` (khoảng 8 phút, chạy song song theo quán). Ba khoảng 14 ngày cuối, 15 quán, hai mô hình chỉ khác 4 cột thời tiết. Khoảng tin cậy bootstrap theo quán.
+
+| Nhóm | Dòng | Có thời tiết | Không có | Cải thiện |
+|---|---|---|---|---|
+| Tất cả | 4.032 | 0,3253 | 0,3339 | 2,59% (CI 95% 0,48–4,9) |
+| Ngày khô (< 1 mm) | 1.536 | 0,3241 | 0,3297 | 1,68% |
+| Ngày mưa (≥ 5 mm) | 672 | 0,3334 | 0,3406 | 2,10% |
+| 24/11–08/12 | | 0,2968 | 0,3138 | 5,41% |
+| 10/11–24/11 | | 0,3407 | 0,3412 | 0,17% |
+| 27/10–10/11 | | 0,3385 | 0,3469 | 2,44% |
+
+Đọc thế nào: có cải thiện nhưng nhỏ, chỉ 8/15 quán tốt lên và dao động mạnh giữa ba khoảng. Phép đo dùng thời tiết **đã xảy ra**, không phải dự báo thời tiết, nên là cận trên. Không có ngày nào từ 34°C trở lên. Kết luận khác với bộ dữ liệu cũ (0,12%), tức nhạy với bộ dữ liệu.
 
 ## 2. Hao hụt kho (S9): CUSUM so với luật hai kỳ
 
@@ -122,7 +137,7 @@ Ma trận thực đơn (Kasavana-Smith) của Gà rán A, cửa sổ 28 ngày:
 | 25/10 (trước xu hướng) | Star, tỷ trọng 19,0% | Star, 18,0% |
 | 06/12 (sau 6 tuần) | Star, 12,9% | Star, 20,9% |
 
-Ma trận **không đổi lớp** của hai món (cả hai vẫn là Star vì cùng lãi cao và bán chạy), nên chỉ riêng ma trận không phát hiện được xu hướng; cần phân tích tỷ trọng theo thời gian như trên. Nhãn chậm (4–6 tuần, vì xu hướng thật cũng chỉ tăng dần trong 6 tuần) và có nhãn nhầm ở các mốc đầu khi cửa sổ còn ít tuần ổn định. Phân tích này chưa được nối vào API và bản tin.
+Ma trận **không đổi lớp** của hai món (cả hai vẫn là Star vì cùng lãi cao và bán chạy), nên chỉ riêng ma trận không phát hiện được xu hướng; cần phân tích tỷ trọng theo thời gian như trên. Nhãn chậm (4–6 tuần, vì xu hướng thật cũng chỉ tăng dần trong 6 tuần) và có nhãn nhầm ở các mốc đầu khi cửa sổ còn ít tuần ổn định. Phân tích đã nối vào `GET /menu` (trường `area_trends`), chỉ trả loại món có từ 3 quán bán để không lộ doanh số của một quán; vì vậy hai loại gà của S11 (một quán bán) không hiện. Chưa đưa vào bản tin và giao diện.
 
 ## 6. Giờ mở cửa (S12, S13)
 
@@ -138,15 +153,22 @@ Quán khác không có đáp án về giờ lỗ nên không chấm đúng sai: 
 ## 7. Lưu ý chung
 
 - Văn bản đánh giá do mẫu sinh ra, nên F1 là cận trên; precision 1,00 chỉ có vì mẫu câu và từ điển cùng do nhóm viết.
-- Thời tiết: chưa đo lại trên dữ liệu mới (số cũ: không cải thiện dự báo đo được).
-- Hỏi đáp và nháp phản hồi chạy bằng quy tắc và mẫu câu (chưa có khóa LLM).
-- 63 kiểm thử tự động của AI service đạt (gồm 4 kiểm thử mới cho CUSUM).
+- Hỏi đáp có hai đường: quy tắc (luôn chạy) và LLM đa tác tử (cần khóa); kết quả đo LLM ở tài liệu 20. Nháp phản hồi vẫn dùng mẫu câu.
+- Kiểm thử tự động của AI service ngày 24/12/2026: 88 đạt, 2 bỏ qua (cần Redis cách ly). Java: thanh toán 121 (23/12), đơn hàng 743 và nhà hàng 210 (24/12, mỗi dịch vụ 2 bỏ qua), còn lại đạt hết.
 
 ## Chưa làm so với kế hoạch
-Multi-agent LangGraph và SSE, quán nền (25 quán) và hai quán nền bán gà sốt cay từ 02/11, phản thực (counterfactual) và đo hiệu quả gợi ý thay món, mô phỏng chạy hằng ngày và nạp qua Kafka, thông báo AI, lịch bóng đá thật, đo lại thời tiết trên dữ liệu mới, nối phân tích xu hướng vào API và bản tin, phát hiện ức gà trong S9.
+Trả lời dạng dòng chảy (SSE) cho hỏi đáp, quán nền (25 quán) và hai quán nền bán gà sốt cay từ 02/11, phản thực (counterfactual) và đo hiệu quả gợi ý thay món, mô phỏng chạy hằng ngày và nạp qua Kafka, thông báo AI, lịch bóng đá thật, đưa xu hướng món vào bản tin, phát hiện ức gà trong S9.
 
 ## Kiểm thử chức năng đã chạy (10/12/2026)
 - 10 kiểm thử tự động của AI service (trích đánh giá, combo, cách ly dữ liệu giữa quán) đều đạt.
 - Tự trừ kho đầu cuối: một đơn thử đi qua sẵn sàng → lấy hàng → đến nơi → đã giao; kho trừ đúng định mức ở cả 6 nguyên liệu. Đơn thử đã được xóa sau khi kiểm tra.
 - Trên trình duyệt: khai nguyên liệu (trang Kho và màn sửa món), ca làm, ngày nghỉ, hỏi đáp, bỏ qua đề xuất.
-- Chưa có kiểm thử tự động cho các service Java và giao diện.
+- Lúc đó chưa có kiểm thử tự động cho phần Advisor ở Java và giao diện.
+
+## Kiểm thử toàn tuyến sau khi gộp `main` (24/12/2026)
+CSDL trống do Flyway tạo, nạp dữ liệu mô phỏng, chạy các dịch vụ Java, AI và ứng dụng chủ quán.
+- Khách đặt đơn qua API, quán nhận, tài xế giao xong: đơn DELIVERED, PAID; 6 nguyên liệu giảm đúng định mức, một lần. Bước ghép tài xế đặt bằng SQL vì cần vị trí trong Redis.
+- **Lỗi tìm ra và đã sửa:** bước giao hàng đã chuyển sang Saga nên không còn phát `order_status_events_topic`; đơn hoàn tất mà kho không giảm, mốc `accepted_at/ready_at/picked_up_at` trống. Sửa ở `OrderStatusEvents` (gọi từ `OrderFulfillmentCommands` và `OrderSagaService`), có kiểm thử. Saga cũng ghi `cancelled_by`, `cancelled_at`, `rejected_at`.
+- Bộ nghe trừ kho không còn nuốt lỗi: thử lại 4 lần rồi sang `order_status_events_topic.DLT`. Thay đổi này có kiểm thử đơn vị, chưa chạy lại toàn tuyến.
+- Bộ nạp mô phỏng ghi thêm `reviews.target_id` và `version = 0`; thiếu hai cột này thì gửi phản hồi bị 403 rồi 500.
+- Giao diện vẫn chưa có kiểm thử tự động.

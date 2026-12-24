@@ -1,10 +1,14 @@
 """Ghép các bộ phân tích thành bản tin sáng cho một quán, kèm danh sách hành động có bằng chứng (docs/ai-advisor/09, 10)."""
 import json
+import logging
 from datetime import datetime
 
 import numpy as np
 
 from . import config, data, db, forecast, hours, inventory, menu, pricing, reviews
+from .llm import Budget, GeminiClient, LLMError, critic
+
+log = logging.getLogger("advisor.briefing")
 
 
 def _n(v):
@@ -83,18 +87,25 @@ def build(rid: int, name: str) -> dict:
     return out
 
 
-def narrate(b: dict) -> str:
-    facts = f"{b['headline']}."
-    if config.GEMINI_KEY:
-        try:
-            from google import genai
-            c = genai.Client(api_key=config.GEMINI_KEY)
-            prompt = ("Bạn là cố vấn vận hành quán ăn. Viết 4-6 câu tiếng Việt, giọng thân thiện, chỉ dùng số liệu trong JSON, không bịa. "
-                      "Nếu có hành động thì nêu 3 việc đầu.\n" + json.dumps(dict(headline=b["headline"], weather=b["weather"], actions=[dict(title=a["title"], detail=a["detail"]) for a in b["actions"][:5]]), ensure_ascii=False))
-            return c.models.generate_content(model=config.GEMINI_MODEL, contents=prompt).text.strip()
-        except Exception as e:  # noqa
-            facts += f" (không gọi được LLM: {type(e).__name__})"
-    return facts  # chi tiết từng việc nằm trong danh sách actions, không lặp lại ở đây
+def narrate(b: dict, client=None) -> str:
+    """Lời mở đầu bản tin. Có khóa LLM thì nhờ LLM diễn đạt, nhưng mọi con số phải khớp dữ kiện đưa vào (cùng bộ phản biện với hỏi đáp);
+    thiếu khóa, lỗi nhà cung cấp hoặc có số không căn cứ thì dùng câu tóm tắt dựng sẵn."""
+    template = f"{b['headline']}."
+    if client is None and not config.GEMINI_KEY:
+        return template
+    facts = dict(headline=b["headline"], weather=b["weather"], actions=[dict(title=a["title"], detail=a["detail"]) for a in b["actions"][:3]])
+    try:
+        client = client or GeminiClient(budget=Budget(max_calls=1, max_total_tokens=8_000), timeout=20, max_retries=1)  # không để bản tin chờ lâu
+        text = client.generate("Bạn là cố vấn vận hành quán ăn. Viết 3-5 câu tiếng Việt, giọng thân thiện, xưng 'mình', gọi chủ quán là 'bạn'. Chỉ dùng số liệu trong JSON, không bịa, không tự tính thêm. "
+                               "Nêu các việc đầu tiên nên làm. Viết văn xuôi, không gạch đầu dòng, không ký hiệu markdown.", json.dumps(facts, ensure_ascii=False), temperature=0.3, max_tokens=500, tag="briefing").text.strip()
+    except LLMError as e:
+        log.warning("Bản tin dùng câu dựng sẵn vì LLM lỗi: %s", type(e).__name__)
+        return template
+    v = critic.verify(text, {"briefing": facts})
+    if not text or not v["ok"]:
+        log.warning("Bản tin dùng câu dựng sẵn vì lời LLM có số không căn cứ: %s", v["unsupported"])
+        return template
+    return text
 
 
 def persist(b: dict):

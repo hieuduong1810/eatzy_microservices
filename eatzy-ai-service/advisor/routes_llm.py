@@ -27,16 +27,17 @@ def chat_llm(body: dict = Body(...), me=Depends(auth.current_restaurant), client
         raise HTTPException(400, "Thiếu câu hỏi")
     if len(msg) > 1000:
         raise HTTPException(400, "Câu hỏi quá dài (tối đa 1000 ký tự)")
-    mode = body.get("mode", "multi")
+    mode = body.get("mode", "single")  # CH4: một tác tử đúng ngang đa tác tử mà tốn nửa số token và nhanh gần ba lần (docs/ai-advisor/20, mục 6.4)
     if mode not in ("multi", "single"):
         raise HTTPException(400, "mode phải là multi hoặc single")
-    use_critic = bool(body.get("critic", mode == "multi"))
+    use_critic = bool(body.get("critic", True))
     fn = agents.run_multi if mode == "multi" else agents.run_single
     try:
         out = fn(client, me["restaurant_id"], msg, use_critic, me["restaurant_name"])
     except LLMError as e:
         log.warning("chat/llm lỗi: %s", type(e).__name__)
         raise HTTPException(502, "Nhà cung cấp LLM tạm thời lỗi, thử lại sau") from None
+    out["critic"].pop("initial_answer", None)  # bản nháp có thể chứa số sai: không gửi cho máy khách
     out.pop("tool_results", None)  # kết quả công cụ có thể dài; đã nằm trong trace/tools
     return clean(out)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Callable
 
 import numpy as np
@@ -50,11 +51,17 @@ def _revenue(rid, days):
     return dict(period=rng, revenue_vnd=row["v"], delivered_orders=row["n"], total_orders=row2["v"], rejected_orders=row2["rejected"] or 0)
 
 
-def _forecast(rid, horizon):
-    from .. import forecast
-    fc = forecast.predict(rid, horizon=horizon).sort_values("q50", ascending=False).head(8)
-    cols = [c for c in ("date", "name", "q10", "q50", "q90", "recommended_qty") if c in fc.columns]
-    return [{k: (round(v, 1) if isinstance(v, float) else v) for k, v in r.items()} for r in fc[cols].to_dict("records")]
+DAY_LABEL = {0: "hôm nay", 1: "ngày mai", 2: "ngày kia"}
+
+
+def _forecast(rid, day_offset):
+    """Dự báo cho đúng MỘT ngày. Kết quả tự nêu ngày nào, để người viết không gọi dự báo hôm nay là "ngày mai"."""
+    from .. import data, forecast
+    target = data.today() + timedelta(days=day_offset)
+    fc = forecast.predict(rid, target=target, horizon=day_offset + 1).sort_values("q50", ascending=False).head(8)
+    num = lambda v: None if v is None or v != v else round(float(v))
+    return dict(date=target, day=DAY_LABEL.get(day_offset, f"{day_offset} ngày nữa"),
+                dishes=[dict(name=r["name"], forecast=num(r["q50"]), low=num(r["q10"]), high=num(r["q90"]), should_prepare=num(r["recommended_qty"])) for r in fc.to_dict("records")])
 
 
 def _inventory(rid):
@@ -66,12 +73,12 @@ def _inventory(rid):
 
 def _review_summary(rid):
     from .. import reviews
-    return reviews.summary(rid)
+    return dict(period="28 ngày gần nhất", **reviews.summary(rid, 28))
 
 
 def _review_alerts(rid):
     from .. import reviews
-    return [dict(code=a["code"], label=a["label"], recent_rate=round(a["recent_rate"], 3), baseline_rate=round(a["baseline_rate"], 3), n_mentions=a["n_mentions"],
+    return [dict(period="14 ngày gần nhất so với 56 ngày trước đó", code=a["code"], label=a["label"], recent_rate=round(a["recent_rate"], 3), baseline_rate=round(a["baseline_rate"], 3), n_mentions=a["n_mentions"],
                  first_seen=a["first_seen"], action=a["actions"][0]) for a in reviews.alerts(rid)]
 
 
@@ -82,7 +89,7 @@ def _pricing(rid):
 
 def _menu(rid):
     from .. import menu
-    return [dict(name=i["name"], cls=i["cls"], qty=i["qty"]) for i in menu.matrix(rid)["items"][:8]]
+    return dict(period="28 ngày gần nhất", items=[dict(name=i["name"], cls=i["cls"], qty=i["qty"]) for i in menu.matrix(rid, 28)["items"][:8]])
 
 
 def _combos(rid):
@@ -99,7 +106,7 @@ def _hours(rid):
 TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("review_summary", "review", "Tổng quan 28 ngày: số đánh giá n, điểm sao trung bình avg_rating, tỉ lệ trả lời reply_rate, top_issues (mã vấn đề, số lượt)", _review_summary, {}),
     Tool("review_alerts", "review", "Các vấn đề đánh giá đang tăng bất thường (recent_rate so với baseline_rate, first_seen) kèm hành động gợi ý", _review_alerts, {}),
-    Tool("demand_forecast", "demand_ops", "Dự báo số phần bán theo món (q10/q50/q90, số phần nên chuẩn bị) cho 1-7 ngày tới; tham số horizon", _forecast, {"horizon": (1, 7, 1)}),
+    Tool("demand_forecast", "demand_ops", "Dự báo số phần bán theo món (forecast, khoảng low-high, should_prepare) cho MỘT ngày; day_offset 0 = hôm nay, 1 = ngày mai", _forecast, {"day_offset": (0, 6, 0)}),
     Tool("inventory_plan", "demand_ops", "Tồn nguyên liệu (on_hand), số ngày còn đủ (days_left), số lượng nên đặt (suggest_order_qty)", _inventory, {}),
     Tool("opening_hours", "demand_ops", "Khung giờ đóng cửa nhưng có nhu cầu bị bỏ lỡ (dow 0=Thứ Hai, hour, est_orders_per_week)", _hours, {}),
     Tool("revenue_orders", "demand_ops", "Doanh thu (VND), số đơn đã giao, tổng đơn, đơn bị từ chối trong N ngày gần nhất; tham số days", _revenue, {"days": (1, 90, 7)}),

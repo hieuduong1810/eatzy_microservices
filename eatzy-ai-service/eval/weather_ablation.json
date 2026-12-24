@@ -1,98 +1,131 @@
 {
  "all": {
   "rows": 4032,
-  "wape_with_weather": 0.3323,
-  "wape_without_weather": 0.3327,
-  "relative_gain_pct": 0.12
+  "wape_with_weather": 0.3253,
+  "wape_without_weather": 0.3339,
+  "relative_gain_pct": 2.59
  },
  "rain": {
   "rows": 672,
-  "wape_with_weather": 0.3559,
-  "wape_without_weather": 0.3491,
-  "relative_gain_pct": -1.93
+  "wape_with_weather": 0.3334,
+  "wape_without_weather": 0.3406,
+  "relative_gain_pct": 2.1
  },
  "dry": {
   "rows": 1536,
-  "wape_with_weather": 0.3271,
-  "wape_without_weather": 0.3301,
-  "relative_gain_pct": 0.88
+  "wape_with_weather": 0.3241,
+  "wape_without_weather": 0.3297,
+  "relative_gain_pct": 1.68
  },
- "restaurants_better_with_weather": "6/15",
+ "restaurants_better_with_weather": "8/15",
+ "gain_ci95_pct": [
+  0.48,
+  4.9
+ ],
+ "by_fold": [
+  {
+   "from_day": "2026-11-24",
+   "to_day": "2026-12-08",
+   "wape_with_weather": 0.2968,
+   "wape_without_weather": 0.3138,
+   "relative_gain_pct": 5.41
+  },
+  {
+   "from_day": "2026-11-10",
+   "to_day": "2026-11-24",
+   "wape_with_weather": 0.3407,
+   "wape_without_weather": 0.3412,
+   "relative_gain_pct": 0.17
+  },
+  {
+   "from_day": "2026-10-27",
+   "to_day": "2026-11-10",
+   "wape_with_weather": 0.3385,
+   "wape_without_weather": 0.3469,
+   "relative_gain_pct": 2.44
+  }
+ ],
+ "match_imp_feature": {
+  "wape_with": 0.3253,
+  "wape_without": 0.3258,
+  "relative_gain_pct": 0.15,
+  "rows_note": "cùng 3 khoảng 14 ngày, 15 quán"
+ },
  "per_restaurant": [
   {
    "restaurant_id": 1,
-   "wape_with_weather": 0.392,
-   "wape_without_weather": 0.3834
+   "wape_with_weather": 0.3808,
+   "wape_without_weather": 0.3953
   },
   {
    "restaurant_id": 2,
-   "wape_with_weather": 0.4016,
-   "wape_without_weather": 0.4008
+   "wape_with_weather": 0.3699,
+   "wape_without_weather": 0.3696
   },
   {
    "restaurant_id": 3,
-   "wape_with_weather": 0.3766,
-   "wape_without_weather": 0.3644
+   "wape_with_weather": 0.4063,
+   "wape_without_weather": 0.3981
   },
   {
    "restaurant_id": 4,
-   "wape_with_weather": 0.3839,
-   "wape_without_weather": 0.3683
+   "wape_with_weather": 0.3877,
+   "wape_without_weather": 0.3845
   },
   {
    "restaurant_id": 5,
-   "wape_with_weather": 0.2971,
-   "wape_without_weather": 0.2907
+   "wape_with_weather": 0.4129,
+   "wape_without_weather": 0.4216
   },
   {
    "restaurant_id": 6,
-   "wape_with_weather": 0.3573,
-   "wape_without_weather": 0.3612
+   "wape_with_weather": 0.3277,
+   "wape_without_weather": 0.3387
   },
   {
    "restaurant_id": 7,
-   "wape_with_weather": 0.3752,
-   "wape_without_weather": 0.3654
+   "wape_with_weather": 0.3552,
+   "wape_without_weather": 0.3597
   },
   {
    "restaurant_id": 8,
-   "wape_with_weather": 0.2644,
-   "wape_without_weather": 0.2813
+   "wape_with_weather": 0.2316,
+   "wape_without_weather": 0.2476
   },
   {
    "restaurant_id": 9,
-   "wape_with_weather": 0.2468,
-   "wape_without_weather": 0.2463
+   "wape_with_weather": 0.2339,
+   "wape_without_weather": 0.2483
   },
   {
    "restaurant_id": 10,
-   "wape_with_weather": 0.2873,
-   "wape_without_weather": 0.2953
+   "wape_with_weather": 0.2476,
+   "wape_without_weather": 0.2849
   },
   {
    "restaurant_id": 11,
-   "wape_with_weather": 0.3513,
-   "wape_without_weather": 0.3561
+   "wape_with_weather": 0.3564,
+   "wape_without_weather": 0.3519
   },
   {
    "restaurant_id": 12,
-   "wape_with_weather": 0.3383,
-   "wape_without_weather": 0.3487
+   "wape_with_weather": 0.3696,
+   "wape_without_weather": 0.3687
   },
   {
    "restaurant_id": 13,
-   "wape_with_weather": 0.3727,
-   "wape_without_weather": 0.3818
+   "wape_with_weather": 0.3481,
+   "wape_without_weather": 0.3729
   },
   {
    "restaurant_id": 14,
-   "wape_with_weather": 0.4298,
-   "wape_without_weather": 0.4277
+   "wape_with_weather": 0.3809,
+   "wape_without_weather": 0.3754
   },
   {
    "restaurant_id": 15,
-   "wape_with_weather": 0.3237,
-   "wape_without_weather": 0.3103
+   "wape_with_weather": 0.3412,
+   "wape_without_weather": 0.3368
   }
  ],
  "features_removed": [
@@ -100,5 +133,6 @@
   "rain_hours",
   "tmax",
   "app_max"
- ]
+ ],
+ "folds": 3
 }

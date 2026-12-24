@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T02:09:54.116538+00:00",
+  "generated_at": "2026-12-24T05:13:25.690472+00:00",
   "model": "gemini-3.5-flash-lite",
   "today": "2026-12-09",
   "command": "python -m eval.run_llm_eval",
@@ -947,6 +947,292 @@
       "wall_seconds": 161.7,
       "model": "gemini-3.5-flash-lite",
       "llm_only": null
+    }
+  },
+  "ch4": {
+    "restaurant_ids": [
+      8,
+      9,
+      6
+    ],
+    "n_questions_planned": 36,
+    "n_questions": 36,
+    "disclaimer": "Câu hỏi sinh theo mẫu trên dữ liệu mô phỏng; đáp án là kết quả công cụ chạy trực tiếp tại thời điểm đo; chỉ đo SỐ LIỆU (có căn cứ, khớp tham chiếu, độ phủ số liệu chính), chưa đo chất lượng diễn đạt (cần người chấm). Tỉ lệ có căn cứ của bản có phản biện gần 1 do cách xây dựng, không phải kết quả độc lập.",
+    "configs": {
+      "A_single": {
+        "mode": "single",
+        "critic": false,
+        "answers": 36,
+        "numbers_total": 282,
+        "ungrounded_numbers": 0,
+        "grounded_rate": 1.0,
+        "answers_with_ungrounded": 0,
+        "bad_citation_answers": 0,
+        "off_reference_numbers": 5,
+        "reference_match_rate": 0.9823,
+        "facts_hit": 32,
+        "facts_total": 33,
+        "fact_recall": 0.97,
+        "tool_recall": 1.0,
+        "tokens_per_question": 1204,
+        "calls_per_question": 2.0,
+        "cost_usd_per_question": 0.000829,
+        "llm_latency_s": {
+          "p50": 2.67,
+          "p95": 7.09
+        }
+      },
+      "B_single_critic": {
+        "mode": "single",
+        "critic": true,
+        "answers": 36,
+        "numbers_total": 282,
+        "ungrounded_numbers": 0,
+        "grounded_rate": 1.0,
+        "answers_with_ungrounded": 0,
+        "bad_citation_answers": 0,
+        "off_reference_numbers": 5,
+        "reference_match_rate": 0.9823,
+        "facts_hit": 32,
+        "facts_total": 33,
+        "fact_recall": 0.97,
+        "tool_recall": 1.0,
+        "tokens_per_question": 1204,
+        "calls_per_question": 2.0,
+        "cost_usd_per_question": 0.000829,
+        "llm_latency_s": {
+          "p50": 2.67,
+          "p95": 7.09
+        }
+      },
+      "C_multi": {
+        "mode": "multi",
+        "critic": false,
+        "answers": 36,
+        "numbers_total": 380,
+        "ungrounded_numbers": 1,
+        "grounded_rate": 0.9974,
+        "answers_with_ungrounded": 1,
+        "bad_citation_answers": 0,
+        "off_reference_numbers": 41,
+        "reference_match_rate": 0.8921,
+        "facts_hit": 32,
+        "facts_total": 33,
+        "fact_recall": 0.97,
+        "tool_recall": 1.0,
+        "tokens_per_question": 2512,
+        "calls_per_question": 4.78,
+        "cost_usd_per_question": 0.00193,
+        "llm_latency_s": {
+          "p50": 7.5,
+          "p95": 18.06
+        }
+      },
+      "D_multi_critic": {
+        "mode": "multi",
+        "critic": true,
+        "answers": 36,
+        "numbers_total": 380,
+        "ungrounded_numbers": 0,
+        "grounded_rate": 1.0,
+        "answers_with_ungrounded": 0,
+        "bad_citation_answers": 0,
+        "off_reference_numbers": 41,
+        "reference_match_rate": 0.8921,
+        "facts_hit": 32,
+        "facts_total": 33,
+        "fact_recall": 0.97,
+        "tool_recall": 1.0,
+        "tokens_per_question": 2556,
+        "calls_per_question": 4.81,
+        "cost_usd_per_question": 0.001955,
+        "llm_latency_s": {
+          "p50": 7.5,
+          "p95": 19.85
+        }
+      }
+    },
+    "critic_effect_single": {
+      "answers": 36,
+      "flagged": 0,
+      "fix_rounds": 0,
+      "redacted_answers": 0,
+      "violations": 0,
+      "facts_lost": 0
+    },
+    "critic_effect_multi": {
+      "answers": 36,
+      "flagged": 1,
+      "fix_rounds": 1,
+      "redacted_answers": 0,
+      "violations": 0,
+      "facts_lost": 0
+    },
+    "paired": {
+      "D_multi_critic_vs_B_single_critic": {
+        "fact_recall": {
+          "n_pairs": 24,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        },
+        "reference_match": {
+          "n_pairs": 25,
+          "mean_diff": -0.0159,
+          "better": 0,
+          "worse": 2,
+          "p": 0.1797
+        },
+        "grounded": {
+          "n_pairs": 25,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        }
+      },
+      "C_multi_vs_A_single": {
+        "fact_recall": {
+          "n_pairs": 24,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        },
+        "reference_match": {
+          "n_pairs": 25,
+          "mean_diff": -0.0159,
+          "better": 0,
+          "worse": 2,
+          "p": 0.1797
+        },
+        "grounded": {
+          "n_pairs": 25,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        }
+      },
+      "B_single_critic_vs_A_single": {
+        "fact_recall": {
+          "n_pairs": 24,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        },
+        "reference_match": {
+          "n_pairs": 26,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        },
+        "grounded": {
+          "n_pairs": 26,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        }
+      },
+      "D_multi_critic_vs_C_multi": {
+        "fact_recall": {
+          "n_pairs": 24,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        },
+        "reference_match": {
+          "n_pairs": 31,
+          "mean_diff": 0.0,
+          "better": 0,
+          "worse": 0,
+          "p": null
+        },
+        "grounded": {
+          "n_pairs": 31,
+          "mean_diff": 0.0036,
+          "better": 1,
+          "worse": 0,
+          "p": 0.3173
+        }
+      }
+    },
+    "by_group_final": {
+      "tra_cuu": {
+        "single": {
+          "n": 6,
+          "facts_hit": 10,
+          "facts_total": 10,
+          "tools_ok": 6
+        },
+        "multi": {
+          "n": 6,
+          "facts_hit": 10,
+          "facts_total": 10,
+          "tools_ok": 6
+        }
+      },
+      "chan_doan": {
+        "single": {
+          "n": 3,
+          "facts_hit": 1,
+          "facts_total": 1,
+          "tools_ok": 3
+        },
+        "multi": {
+          "n": 3,
+          "facts_hit": 1,
+          "facts_total": 1,
+          "tools_ok": 3
+        }
+      },
+      "du_bao": {
+        "single": {
+          "n": 6,
+          "facts_hit": 5,
+          "facts_total": 6,
+          "tools_ok": 6
+        },
+        "multi": {
+          "n": 6,
+          "facts_hit": 5,
+          "facts_total": 6,
+          "tools_ok": 6
+        }
+      },
+      "chien_luoc": {
+        "single": {
+          "n": 12,
+          "facts_hit": 2,
+          "facts_total": 2,
+          "tools_ok": 12
+        },
+        "multi": {
+          "n": 12,
+          "facts_hit": 2,
+          "facts_total": 2,
+          "tools_ok": 12
+        }
+      },
+      "tong_hop": {
+        "single": {
+          "n": 9,
+          "facts_hit": 14,
+          "facts_total": 14,
+          "tools_ok": 9
+        },
+        "multi": {
+          "n": 9,
+          "facts_hit": 14,
+          "facts_total": 14,
+          "tools_ok": 9
+        }
+      }
     }
   }
 }

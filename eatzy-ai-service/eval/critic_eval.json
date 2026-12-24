@@ -1,0 +1,100 @@
+{
+ "answers": 72,
+ "clean_answers_flagged": 1,
+ "per_number": 5,
+ "seed": 20261224,
+ "overall": {
+  "detected": 8026,
+  "n": 8669,
+  "rate": 0.9258
+ },
+ "by_error": {
+  "lech_5_15": {
+   "detected": 2608,
+   "n": 2774,
+   "rate": 0.9402
+  },
+  "lech_15_50": {
+   "detected": 2580,
+   "n": 2920,
+   "rate": 0.8836
+  },
+  "lech_50_200": {
+   "detected": 2838,
+   "n": 2975,
+   "rate": 0.9539
+  }
+ },
+ "by_magnitude": {
+  "duoi_100": {
+   "detected": 4716,
+   "n": 5354,
+   "rate": 0.8808
+  },
+  "tu_10000": {
+   "detected": 1079,
+   "n": 1080,
+   "rate": 0.9991
+  },
+  "100_den_9999": {
+   "detected": 2231,
+   "n": 2235,
+   "rate": 0.9982
+  }
+ },
+ "swapped_with_other_true_number": {
+  "detected": 360,
+  "n": 595,
+  "rate": 0.605
+ },
+ "first_version": {
+  "answers": 72,
+  "clean_answers_flagged": 0,
+  "per_number": 5,
+  "seed": 20261224,
+  "overall": {
+   "detected": 6403,
+   "n": 8799,
+   "rate": 0.7277
+  },
+  "by_error": {
+   "lech_5_15": {
+    "detected": 1971,
+    "n": 2800,
+    "rate": 0.7039
+   },
+   "lech_15_50": {
+    "detected": 1994,
+    "n": 2969,
+    "rate": 0.6716
+   },
+   "lech_50_200": {
+    "detected": 2438,
+    "n": 3030,
+    "rate": 0.8046
+   }
+  },
+  "by_magnitude": {
+   "duoi_100": {
+    "detected": 3073,
+    "n": 5454,
+    "rate": 0.5634
+   },
+   "tu_10000": {
+    "detected": 1094,
+    "n": 1095,
+    "rate": 0.9991
+   },
+   "100_den_9999": {
+    "detected": 2236,
+    "n": 2250,
+    "rate": 0.9938
+   }
+  },
+  "swapped_with_other_true_number": {
+   "detected": 1,
+   "n": 606,
+   "rate": 0.0017
+  }
+ }
+}

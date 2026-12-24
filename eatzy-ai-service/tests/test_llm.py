@@ -185,6 +185,17 @@ class CriticTests(unittest.TestCase):
         self.assertEqual(1, n)
 
 
+class CriticLabelTests(unittest.TestCase):
+    """Hai lỗi thật tìm thấy khi đọc câu trả lời của mô hình thật (24/12/2026)."""
+
+    def test_nhan_phan_vi_khong_phai_so_lieu(self):
+        r = {"demand_forecast": {"dishes": [{"name": "Trà đào", "forecast": 32, "should_prepare": 40}]}}
+        self.assertTrue(critic.verify("Trà đào nên chuẩn bị 40 ly (trung vị q50 là 32) [demand_forecast]", r)["ok"])
+
+    def test_so_dinh_lien_chu_van_bi_kiem(self):
+        self.assertFalse(critic.verify("Doanh thu đ45000", {"a": {"v": 1}})["ok"])
+
+
 def scripted(route=("demand_ops",), calls=({"tool": "revenue_orders", "days": 7},), answers=("Doanh thu 12.345.678đ từ 210 đơn đã giao [revenue_orders].",)):
     """Client giả đóng vai LLM: phân biệt bước theo nội dung system prompt."""
     n = {"w": 0}
@@ -249,6 +260,35 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(["review:revenue_orders"], out["violations"])
         self.assertTrue(out["critic"]["final_ok"])
 
+    def test_loi_dan_co_ngay_hom_nay_va_nguon_hop_le(self):
+        c = scripted()
+        seen = []
+        inner = c.responder
+        c.responder = lambda s, u, sc: (seen.append(u), inner(s, u, sc))[1]
+        agents.run_multi(c, 1, "Doanh thu 7 ngày qua?", True, "Quán", exec_fake)
+        self.assertIn("Hôm nay là", seen[-1])
+        self.assertIn("Tên nguồn hợp lệ để trích: [revenue_orders]", seen[-1])
+        self.assertNotIn("[demand_ops]", seen[-1])  # mã chuyên gia không được trông giống tên nguồn
+
+    def test_du_bao_dung_mot_ngay_va_tu_neu_ngay(self):
+        import pandas as pd
+        from datetime import date
+        got = {}
+
+        def predict(rid, target=None, horizon=3):
+            got["target"] = target
+            return pd.DataFrame([dict(name="Trà đào", q10=20.0, q50=32.4, q90=41.0, recommended_qty=40), dict(name="Kem", q10=1.0, q50=2.0, q90=4.0, recommended_qty=None)])
+        with mock.patch("advisor.forecast.predict", predict), mock.patch("advisor.data.today", lambda: date(2026, 12, 9)):
+            r = agents.tools.TOOLS["demand_forecast"].run(1, {"day_offset": 1})
+        self.assertEqual(date(2026, 12, 10), got["target"])
+        self.assertEqual("ngày mai", r["day"])
+        self.assertEqual(dict(name="Trà đào", forecast=32, low=20, high=41, should_prepare=40), r["dishes"][0])
+        self.assertIsNone(r["dishes"][1]["should_prepare"])
+
+    def test_tu_khoa_ngay_mai(self):
+        self.assertEqual([dict(tool="demand_forecast", day_offset=1)], agents.keyword_tools("Mai nên chuẩn bị bao nhiêu phần?"))
+        self.assertEqual([dict(tool="demand_forecast", day_offset=0)], agents.keyword_tools("Hôm nay chuẩn bị bao nhiêu phần?"))
+
     def test_lua_chon_hong_roi_ve_tu_khoa(self):
         def respond(system, user, schema):
             if system.startswith("Bạn chọn công cụ"):
@@ -285,6 +325,39 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(set(agents.tools.AGENTS), {t.agent for t in agents.tools.TOOLS.values()})
 
 
+class CriticStrictTests(unittest.TestCase):
+    """Các trường hợp mà bản phản biện đầu bỏ lọt (eval/run_critic_eval.py)."""
+    TOOLS = {"demand_forecast": {"date": "2026-12-09", "dishes": [{"name": "Trà", "forecast": 11}, {"name": "Trà đào", "forecast": 32, "should_prepare": 40},
+                                                                {"name": "Combo gà 3 miếng", "forecast": 14, "should_prepare": 19}]},
+             "revenue_orders": {"period": "2026-12-02 đến 2026-12-08", "revenue_vnd": 45231000, "delivered_orders": 605}, "review_summary": {"reply_rate": 0.24}}
+
+    def bad(self, text):
+        return critic.verify(text, self.TOOLS)["unsupported"]
+
+    def test_so_dung_cua_mon_khac_bi_bat(self):
+        self.assertEqual([], self.bad("Trà đào: chuẩn bị 40 phần, dự báo 32"))
+        self.assertEqual(["19"], self.bad("Trà đào: chuẩn bị 19 phần"))
+        self.assertEqual(["32"], self.bad("Trà: dự báo 32 phần"))  # "Trà" không lấy số của "Trà đào"
+
+    def test_doi_thang_chi_khi_co_don_vi(self):
+        self.assertEqual([], self.bad("Doanh thu khoảng 45,2 triệu đồng, trả lời 24% đánh giá"))
+        self.assertEqual(["45"], self.bad("Quán có 45 đơn"))
+        self.assertEqual(["24"], self.bad("Có 24 đánh giá"))
+
+    def test_ngay_thang(self):
+        self.assertEqual([], self.bad("Từ 02/12/2026 đến 08/12 có 605 đơn; ngày 9 tháng 12 dự báo như sau"))
+        self.assertEqual(["07/12/2026"], self.bad("Từ 02/12/2026 đến 07/12/2026 có 605 đơn"))
+        self.assertEqual(["12"], self.bad("Có 12 đơn"))  # số tháng không phải là số liệu
+
+    def test_so_trong_ten_mon_khong_phai_so_lieu(self):
+        self.assertEqual([], self.bad("Combo gà 3 miếng: chuẩn bị 19 phần"))
+
+    def test_luoc_ca_cau_co_ngay_sai(self):
+        text, n = critic.redact("Doanh thu tốt.\nTính đến 07/12/2026 có 605 đơn.", ["07/12/2026"], [])
+        self.assertEqual(1, n)
+        self.assertNotIn("07/12", text)
+
+
 class RouteTests(unittest.TestCase):
     def setUp(self):
         main.app.dependency_overrides[auth.current_restaurant] = lambda: dict(restaurant_id=7, restaurant_name="Quán A", user_id=3)
@@ -311,9 +384,11 @@ class RouteTests(unittest.TestCase):
             r = self.http.post("/api/v1/ai/advisor/chat/llm", json={"message": "Doanh thu 7 ngày qua?"})
         self.assertEqual(200, r.status_code, r.text)
         j = r.json()
-        self.assertEqual("multi", j["mode"])
+        self.assertEqual("single", j["mode"])  # mặc định theo kết quả CH4
+        self.assertTrue(j["critic"]["enabled"])
         self.assertTrue(j["critic"]["final_ok"])
         self.assertNotIn("tool_results", j)
+        self.assertNotIn("initial_answer", j["critic"])  # bản nháp trước phản biện có thể sai số: không lộ ra ngoài
         self.assertIn("usage", j)
 
     def test_chat_llm_kiem_tra_dau_vao(self):
@@ -333,7 +408,7 @@ class RouteTests(unittest.TestCase):
 
     def test_loi_nha_cung_cap_thanh_502(self):
         main.app.dependency_overrides[routes_llm.llm_client] = lambda: scripted()
-        with mock.patch.object(routes_llm.agents, "run_multi", side_effect=LLMError("x")):
+        with mock.patch.object(routes_llm.agents, "run_single", side_effect=LLMError("x")):
             self.assertEqual(502, self.http.post("/api/v1/ai/advisor/chat/llm", json={"message": "x"}).status_code)
 
 
