@@ -268,11 +268,56 @@
     "restaurants": 15
   },
   "stock_policy": {
-    "profit_newsvendor": 356320190,
+    "profit_newsvendor": 363785770,
     "profit_baseline": 360556480,
-    "gain_pct": -1.17,
-    "units_served_newsvendor": 15376,
+    "gain_pct": 0.9,
+    "units_served_newsvendor": 14971,
     "units_served_baseline": 15036,
+    "all_folds": {
+      "days": 42,
+      "gain_pct_by_fold": [
+        0.9,
+        1.97,
+        1.37
+      ],
+      "gain_pct": 1.41,
+      "gain_ci95_pct": [
+        -0.07,
+        3.14
+      ],
+      "restaurants_better": "8/15",
+      "totals": {
+        "baseline": {
+          "profit": 1047560630,
+          "served": 43904,
+          "wasted": 13111,
+          "waste_cost": 177399870
+        },
+        "interpolated": {
+          "profit": 1038633950,
+          "served": 45208,
+          "wasted": 16979,
+          "waste_cost": 228564450
+        },
+        "newsvendor": {
+          "profit": 1062296490,
+          "served": 43944,
+          "wasted": 12676,
+          "waste_cost": 170473710
+        }
+      },
+      "wasted_units_change_pct": -3.3,
+      "waste_cost_change_pct": -3.9
+    },
+    "interpolated": {
+      "gain_pct_by_fold": [
+        -1.17,
+        -0.14,
+        -1.24
+      ],
+      "gain_pct": -0.85,
+      "waste_cost_change_pct": 28.8
+    },
     "caveat": "Nhu cầu thật xấp xỉ bằng bán + nhu cầu bị mất; baseline = trung bình 7 ngày × 1,1 (xấp xỉ chính sách chủ quán)."
   },
   "elasticity": {

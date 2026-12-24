@@ -91,44 +91,10 @@ for rid in rests["restaurant_id"]:
 if rows:
     w = np.array([r["n"] for r in rows], float)
     out["forecast"] = {k: round(float(np.average([r[k] for r in rows], weights=w)), 4) for k in rows[0] if k != "n"} | dict(restaurants=len(rows))
-# chính sách newsvendor so với baseline của chủ quán trên 14 ngày cuối, đo bằng nhu cầu thật (bán + bị mất)
-gain = []
-lost = db.q("select day, dish_id, lost_qty from eatzy_sim_db.sim_lost_demand")
-lost["day"] = pd.to_datetime(lost["day"]).dt.date
-lmap = lost.groupby(["day", "dish_id"])["lost_qty"].sum().to_dict()
-tot_new = tot_base = 0.0
-sold_new = sold_base = 0.0
-for rid in rests["restaurant_id"]:
-    rid = int(rid)
-    f, aux = forecast._frame(rid, date(2026, 12, 8))
-    if f is None:
-        continue
-    cut = f["day"].max() - timedelta(days=14)
-    tr, te = f[f["day"] <= cut], f[f["day"] > cut]
-    mdl = forecast._fit(tr)
-    p = forecast._pred(mdl, te)
-    t, _ = aux
-    info = t.drop_duplicates("dish_id").set_index("dish_id")
-    for i, (_, r) in enumerate(te.iterrows()):
-        inf = info.loc[r["dish_id"]]
-        if inf["perishability"] == "LOW":
-            continue
-        price, cost, salv = float(inf["price_now"]), float(inf["cost_price"] or inf["price_now"] * .35), float(inf["salvage_rate"] or 0)
-        rec, cu, co, _ = forecast.newsvendor(p[0][i], p[1][i], p[2][i], price, cost, salv)
-        base = r["roll7"] * 1.1
-        sold = t[(t["day"] == r["day"]) & (t["dish_id"] == r["dish_id"])]["qty"].iloc[0]
-        D = sold + lmap.get((r["day"], r["dish_id"]), 0)
-        for q, acc in ((np.ceil(rec), "new"), (np.ceil(base), "base")):
-            pr = cu * min(D, q) - co * max(q - D, 0)
-            if acc == "new":
-                tot_new += pr
-                sold_new += min(D, q)
-            else:
-                tot_base += pr
-                sold_base += min(D, q)
-out["stock_policy"] = dict(profit_newsvendor=round(tot_new), profit_baseline=round(tot_base), gain_pct=round((tot_new - tot_base) / abs(tot_base) * 100, 2) if tot_base else None,
-                           units_served_newsvendor=round(sold_new), units_served_baseline=round(sold_base),
-                           caveat="Nhu cầu thật xấp xỉ bằng bán + nhu cầu bị mất; baseline = trung bình 7 ngày × 1,1 (xấp xỉ chính sách chủ quán).")
+# chính sách newsvendor so với baseline của chủ quán, đo bằng nhu cầu thật (bán + bị mất); chi tiết ở eval/run_stock_policy.py
+from eval import run_stock_policy  # noqa: E402
+
+out["stock_policy"] = run_stock_policy.measure()
 
 # 5. Độ co giãn giá so với đáp án
 truth_e = db.q("select dish_id, epsilon from eatzy_sim_db.sim_elasticity").set_index("dish_id")["epsilon"].astype(float)

@@ -6,28 +6,51 @@ from unittest import mock
 
 import pandas as pd
 
-from advisor import briefing, config, forecast, inventory, pricing
+from advisor import briefing, config, forecast, hours, inventory, pricing
 from advisor.llm import LLMError
 from advisor.llm.fake import FakeClient
 
 
 class Newsvendor(unittest.TestCase):
     def test_ti_le_toi_han(self):
-        _, cu, co, cr = forecast.newsvendor(10, 20, 30, price=50_000, cost=20_000, salvage=0.5)
+        _, cu, co, cr = forecast.newsvendor(20, 0.1, price=50_000, cost=20_000, salvage=0.5)
         self.assertEqual((30_000, 10_000), (cu, co))
         self.assertAlmostEqual(0.75, cr)
 
     def test_lai_cao_thi_chuan_bi_nhieu_hon_trung_vi(self):
-        cao, *_ = forecast.newsvendor(10, 20, 30, price=50_000, cost=15_000, salvage=0)
-        thap, *_ = forecast.newsvendor(10, 20, 30, price=50_000, cost=40_000, salvage=0)
+        cao, *_ = forecast.newsvendor(20, 0.1, price=50_000, cost=15_000, salvage=0)
+        thap, *_ = forecast.newsvendor(20, 0.1, price=50_000, cost=40_000, salvage=0)
         self.assertGreater(cao, 20)
         self.assertLess(thap, 20)
 
     def test_ban_lo_khong_chia_cho_khong(self):
-        q, cu, _co, cr = forecast.newsvendor(10, 20, 30, price=10_000, cost=30_000, salvage=1)
+        q, cu, _co, cr = forecast.newsvendor(20, 0.1, price=10_000, cost=30_000, salvage=1)
         self.assertEqual(1.0, cu)
         self.assertTrue(0 < cr < 1)
         self.assertGreaterEqual(q, 0)
+
+    def test_dung_phan_vi_cua_phan_phoi_da_du_bao(self):
+        """Gà sốt cay: P10/P50/P90 = 14/24/37, tỷ lệ tới hạn 0,69. Nội suy thẳng giữa ba mức cho 31 phần; phân vị đúng thấp hơn."""
+        q, _cu, _co, cr = forecast.newsvendor(25, 0.1, price=65_000, cost=20_200, salvage=0)
+        self.assertEqual([14, 24, 37], [forecast._nb_ppf(a, 25, 0.1) for a in forecast.QS])
+        self.assertAlmostEqual(0.69, cr, places=2)
+        self.assertEqual(29, q)
+
+
+class ShiftCost(unittest.TestCase):
+    def test_chi_tinh_ca_dang_truc(self):
+        ca = pd.DataFrame([dict(start_time="10:30", end_time="14:00", headcount=2, hourly_wage=28_000)] * 7
+                          + [dict(start_time="17:00", end_time="22:00", headcount=1, hourly_wage=24_000)] * 7)
+        c = hours.shift_cost_by_hour(ca)
+        self.assertAlmostEqual(28_000, c[10])   # trực nửa giờ
+        self.assertAlmostEqual(56_000, c[12])
+        self.assertAlmostEqual(24_000, c[18])
+        self.assertNotIn(15, c)                 # giữa hai ca: không có ai trực
+
+    def test_ca_qua_dem(self):
+        c = hours.shift_cost_by_hour(pd.DataFrame([dict(start_time="22:00", end_time="00:30", headcount=1, hourly_wage=20_000)] * 7))
+        self.assertAlmostEqual(20_000, c[23])
+        self.assertAlmostEqual(10_000, c[0])
 
 
 class PromoIdeas(unittest.TestCase):

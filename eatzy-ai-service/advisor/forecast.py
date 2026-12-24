@@ -57,11 +57,18 @@ def _fit(train: pd.DataFrame):
     return mk().fit(train[FEATS], train["demand"], categorical_feature=["dish_code"]), alpha
 
 
-def _pred(models, x):
-    m, alpha = models
-    mu = np.maximum(m.predict(x[FEATS]), 0.05)
+def _nb_ppf(u, mu, alpha):
     r = 1.0 / alpha
-    return np.vstack([stats.nbinom.ppf(a, r, r / (r + mu)) for a in QS]).astype(float)
+    return stats.nbinom.ppf(u, r, r / (r + mu)).astype(float)
+
+
+def _mean(models, x):
+    return np.maximum(models[0].predict(x[FEATS]), 0.05)
+
+
+def _pred(models, x):
+    mu = _mean(models, x)
+    return np.vstack([_nb_ppf(a, mu, models[1]) for a in QS])
 
 
 def evaluate(rid: int, holdout_days: int = 14) -> dict:
@@ -86,24 +93,17 @@ def evaluate(rid: int, holdout_days: int = 14) -> dict:
     return res
 
 
-def _quantile_fn(q10, q50, q90):
-    """Hàm phân vị gần đúng nội suy từ ba phân vị; đuôi ngoại suy tuyến tính, chặn ở 0."""
-    xs = np.array([0.02, 0.1, 0.5, 0.9, 0.98])
-    lo_slope, hi_slope = (q50 - q10) / 0.4, (q90 - q50) / 0.4
-    ys = np.array([max(q10 - lo_slope * 0.08, 0), q10, q50, q90, q90 + hi_slope * 0.08])
-    return lambda u: np.interp(u, xs, ys)
-
-
-def newsvendor(q10, q50, q90, price, cost, salvage):
+def newsvendor(mu, alpha, price, cost, salvage):
+    """Số phần nên chuẩn bị: phân vị cu/(cu+co) của đúng phân phối nhị thức âm đã dự báo.
+    Không nội suy thẳng giữa P10, P50, P90: phân phối lệch phải nên cách đó cho số cao hơn thật (đo trong eval/run_stock_policy.py)."""
     cu = max(price - cost, 1.0)
     co = max(cost * (1 - (salvage or 0)), 1.0)
     cr = cu / (cu + co)
-    return float(_quantile_fn(q10, q50, q90)(cr)), cu, co, cr
+    return float(_nb_ppf(cr, mu, alpha)), cu, co, cr
 
 
-def expected_profit(q, q10, q50, q90, cu, co, n=400):
-    u = (np.arange(n) + .5) / n
-    d = _quantile_fn(q10, q50, q90)(u)
+def expected_profit(q, mu, alpha, cu, co, n=400):
+    d = _nb_ppf((np.arange(n) + .5) / n, mu, alpha)
     return float(np.mean(cu * np.minimum(d, q) - co * np.maximum(q - d, 0)))
 
 
@@ -132,13 +132,13 @@ def predict(rid: int, target: date | None = None, horizon: int = 3) -> pd.DataFr
                      roll_dow=float(same.mean()) if len(same) else float(dem.tail(7).mean()), **cal.features(d),
                      rain_mm=float(w["rain_mm"].iloc[0]) if len(w) else 0.0, rain_hours=float(w["rain_hours"].iloc[0]) if len(w) else 0.0,
                      tmax=float(w["tmax"].iloc[0]) if len(w) else 32.0, app_max=float(w["app_max"].iloc[0]) if len(w) else 35.0)
-            p = _pred(models, pd.DataFrame([x]))[:, 0]
-            q10, q50, q90 = (float(v) for v in p)
+            mu, alpha = float(_mean(models, pd.DataFrame([x]))[0]), models[1]
+            q10, q50, q90 = (float(_nb_ppf(a, mu, alpha)) for a in QS)
             price, cost = float(info["price_now"]), float(info["cost_price"] or info["price_now"] * .35)
-            rec, cu, co, cr = newsvendor(q10, q50, q90, price, cost, float(info["salvage_rate"] or 0))
+            rec, cu, co, cr = newsvendor(mu, alpha, price, cost, float(info["salvage_rate"] or 0))
             base_qty = float(g["qty"].tail(7).mean() * 1.1) if info["perishability"] != "LOW" else None
             rows.append(dict(date=d, dish_id=int(dish_id), name=info["name"], perishability=info["perishability"], price=price, cost=cost, q10=q10, q50=q50, q90=q90,
-                             recommended_qty=int(np.ceil(rec)) if info["perishability"] != "LOW" else None, baseline_qty=round(base_qty, 1) if base_qty else None,
-                             critical_ratio=cr, exp_profit_gain=(expected_profit(np.ceil(rec), q10, q50, q90, cu, co) - expected_profit(base_qty, q10, q50, q90, cu, co))
+                             recommended_qty=int(rec) if info["perishability"] != "LOW" else None, baseline_qty=round(base_qty, 1) if base_qty else None,
+                             critical_ratio=cr, exp_profit_gain=(expected_profit(rec, mu, alpha, cu, co) - expected_profit(base_qty, mu, alpha, cu, co))
                              if base_qty else None, rain_mm=x["rain_mm"], tmax=x["tmax"]))
     return pd.DataFrame(rows)
