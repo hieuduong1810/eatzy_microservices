@@ -151,6 +151,11 @@ public class OrderSagaService {
                                 .contains(order.getOrderStatus()))
                             conflict("Order cannot be cancelled in this state");
                         order.setCancellationReason(reason);
+                        OrderStatusEvents.cancelled(
+                                order,
+                                "CANCEL_CUSTOMER".equals(action)
+                                        ? "CUSTOMER"
+                                        : expected != null ? "SYSTEM" : "RESTAURANT");
                         order.setOrderStatus("REJECTED");
                     } else {
                         requireActive(order);
@@ -405,6 +410,7 @@ public class OrderSagaService {
                         if ("INITIATE".equals(op.getAction())) {
                             order.setOrderStatus("REJECTED");
                             order.setCancellationReason("Payment could not be completed");
+                            OrderStatusEvents.cancelled(order, "SYSTEM");
                             enqueue(order, "CANCEL", null, null);
                         } else if ("RESERVE_DRIVER".equals(op.getAction())) {
                             order.setDriverId(null);
@@ -432,6 +438,7 @@ public class OrderSagaService {
                             if (!Set.of("PAID", "UNPAID").contains(paymentStatus)) {
                                 order.setOrderStatus("REJECTED");
                                 order.setCancellationReason("Payment was cancelled");
+                                OrderStatusEvents.cancelled(order, "SYSTEM");
                                 op.setState("COMPLETED");
                                 enqueue(order, "CANCEL", null, null);
                                 return;
@@ -494,6 +501,12 @@ public class OrderSagaService {
                     order.setActiveOperation(null);
                     op.setState("COMPLETED");
                     op.setLastError(null);
+                    // CANCEL đổi trạng thái ngay khi nhận lệnh; các bước khác chỉ phát khi trạng thái đổi.
+                    if ("CANCEL".equals(op.getAction())
+                            || !Objects.equals(previous, order.getOrderStatus()))
+                        events.publishOrderStatusEvent(
+                                OrderStatusEvents.record(
+                                        order, "CANCEL".equals(op.getAction()) ? null : previous));
                     if (!"INITIATE".equals(op.getAction()))
                         events.publishOrderStatusChanged(
                                 new OrderStatusChangedEvent(

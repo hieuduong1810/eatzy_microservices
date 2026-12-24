@@ -78,6 +78,13 @@ class OrderFulfillmentIntegrationTest {
                         .build());
     }
 
+    /** Mỗi bước ghi đúng một thông báo và đúng một sự kiện cho kho nguyên liệu và Advisor. */
+    void assertSteps(int steps) {
+        for (String topic : List.of("order-events", "order_status_events_topic"))
+            assertThat(outbox.findAll()).filteredOn(e -> topic.equals(e.getTopic())).hasSize(steps);
+        assertThat(outbox.count()).isEqualTo(2L * steps);
+    }
+
     ResOrderDTO call(String action, Long id) throws Exception {
         return switch (action) {
             case "ACCEPT" -> service.acceptOrderByRestaurant(id);
@@ -129,7 +136,7 @@ class OrderFulfillmentIntegrationTest {
         var order = fixture(status);
         if (allowed) {
             assertThat(call(action, order.getId()).getOrderStatus()).isEqualTo(target(action));
-            assertThat(outbox.count()).isEqualTo(status.equals(target(action)) ? 0 : 1);
+            assertSteps(status.equals(target(action)) ? 0 : 1);
         } else {
             assertThatThrownBy(() -> call(action, order.getId()))
                     .isInstanceOf(IdInvalidException.class);
@@ -207,11 +214,11 @@ class OrderFulfillmentIntegrationTest {
                 .isInstanceOf(IllegalStateException.class);
         assertThat(orders.findById(order.getId()).orElseThrow().getOrderStatus())
                 .isEqualTo("PREPARING");
-        assertThat(outbox.count()).isOne();
+        assertSteps(1);
         reset(mapper);
         when(mapper.toResOrderDTO(any())).thenReturn(new ResOrderDTO());
         service.acceptOrderByRestaurant(order.getId());
-        assertThat(outbox.count()).isOne();
+        assertSteps(1);
     }
 
     @Test
@@ -264,7 +271,7 @@ class OrderFulfillmentIntegrationTest {
             start.countDown();
             assertThat(a.get(15, TimeUnit.SECONDS).getOrderStatus()).isEqualTo("PREPARING");
             assertThat(b.get(15, TimeUnit.SECONDS).getOrderStatus()).isEqualTo("PREPARING");
-            assertThat(outbox.count()).isOne();
+            assertSteps(1);
         } finally {
             pool.shutdownNow();
         }
@@ -301,10 +308,20 @@ class OrderFulfillmentIntegrationTest {
             accepting.get(10, TimeUnit.SECONDS);
             assertThat(orders.findById(order.getId()).orElseThrow().getOrderStatus())
                     .isEqualTo("READY");
-            assertThat(outbox.count()).isEqualTo(2);
+            assertSteps(2);
         } finally {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void eachStepStampsItsMilestoneForAdvisor() throws Exception {
+        var id = fixture("PENDING").getId();
+        for (String action : List.of("ACCEPT", "READY", "PICKUP")) call(action, id);
+        var saved = orders.findById(id).orElseThrow();
+        assertThat(saved.getAcceptedAt()).isNotNull();
+        assertThat(saved.getReadyAt()).isAfterOrEqualTo(saved.getAcceptedAt());
+        assertThat(saved.getPickedUpAt()).isAfterOrEqualTo(saved.getReadyAt());
     }
 }

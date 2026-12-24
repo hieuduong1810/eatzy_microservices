@@ -391,6 +391,61 @@ class OrderTransactionIntegrationTest {
         assertThat(orders.findById(o.getId()).orElseThrow().getDriverId()).isEqualTo(7L);
     }
 
+    private List<Map<String, Object>> statusEvents() throws Exception {
+        List<Map<String, Object>> found = new ArrayList<>();
+        for (var row : outbox.findAll())
+            if ("order_status_events_topic".equals(row.getTopic()))
+                found.add(
+                        json.readValue(
+                                row.getPayload(),
+                                new com.fasterxml.jackson.core.type.TypeReference<>() {}));
+        return found;
+    }
+
+    @Test
+    void completedDeliveryEmitsOneStatusEventWithDishesForIngredientStock() throws Exception {
+        var o = assigned("ARRIVED");
+        var line = new OrderItem();
+        line.setOrder(o);
+        line.setDishId(35L);
+        line.setQuantity(2);
+        line.setPriceAtPurchase(new BigDecimal("50"));
+        items.saveAndFlush(line);
+        when(participant.execute(anyString(), anyMap())).thenReturn(Map.of("success", true));
+        assertThat(service.markOrderAsDelivered(o.getId(), 7L).getOrderStatus())
+                .isEqualTo("DELIVERED");
+        service.markOrderAsDelivered(o.getId(), 7L);
+        assertThat(statusEvents()).hasSize(1);
+        var event = statusEvents().get(0);
+        assertThat(event)
+                .containsEntry("status", "DELIVERED")
+                .containsEntry("prevStatus", "ARRIVED")
+                .containsEntry("restaurantId", o.getRestaurantId().intValue());
+        assertThat((List<Map<String, Object>>) event.get("items"))
+                .singleElement()
+                .satisfies(i -> assertThat(i).containsEntry("dishId", 35).containsEntry("qty", 2));
+    }
+
+    @Test
+    void cancellationRecordsWhoCancelled() throws Exception {
+        when(participant.execute(anyString(), anyMap()))
+                .thenReturn(Map.of("success", true, "status", "CANCELLED"));
+        var byCustomer = assigned("PREPARING");
+        service.cancelOrder(byCustomer.getId(), "customer request");
+        var a = orders.findById(byCustomer.getId()).orElseThrow();
+        assertThat(a.getCancelledBy()).isEqualTo("CUSTOMER");
+        assertThat(a.getCancelledAt()).isNotNull();
+        assertThat(a.getRejectedAt()).isNull();
+        var byRestaurant = assigned("PREPARING");
+        service.rejectOrderByRestaurant(byRestaurant.getId(), "out of stock");
+        var b = orders.findById(byRestaurant.getId()).orElseThrow();
+        assertThat(b.getCancelledBy()).isEqualTo("RESTAURANT");
+        assertThat(b.getRejectedAt()).isNotNull();
+        assertThat(statusEvents())
+                .extracting(e -> e.get("cancelledBy"))
+                .containsExactlyInAnyOrder("CUSTOMER", "RESTAURANT");
+    }
+
     @Test
     void refundFailureNeverReportsRefundedAndRemainsRetryable() throws Exception {
         var o = assigned("PREPARING");

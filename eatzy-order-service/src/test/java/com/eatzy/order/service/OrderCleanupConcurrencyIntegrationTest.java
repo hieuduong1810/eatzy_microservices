@@ -119,7 +119,7 @@ class OrderCleanupConcurrencyIntegrationTest {
             finally { repository.removeAdvice(barrier); }
         }
         assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
-        assertThat(operations.count()).isOne(); assertThat(outbox.count()).isOne();
+        assertThat(operations.count()).isOne(); assertThat(outbox.findAll()).extracting(e -> e.getTopic()).containsExactlyInAnyOrder("order-events", "order_status_events_topic");
         verify(payment, times(1)).execute(anyString(), anyMap()); verify(stock, times(1)).release(o.getId());
     }
     @Test void paymentConfirmedAfterSelectionMustNotBeCancelledAsUnpaid() {
@@ -215,7 +215,7 @@ class OrderCleanupConcurrencyIntegrationTest {
             assertThat(operations.findById(key).orElseThrow().getState()).isEqualTo("COMPLETED");
             assertThat(operations.findById(key).orElseThrow().getAttempts()).isEqualTo(phase.equals("after-commit") ? 2 : 1);
             assertThat(orders.findById(o.getId()).orElseThrow().getWorkflowStatus()).isEqualTo("CANCELLED");
-            assertThat(outbox.count()).isOne(); verify(payment, times(1)).execute(anyString(), anyMap());
+            assertThat(outbox.findAll()).extracting(e -> e.getTopic()).containsExactlyInAnyOrder("order-events", "order_status_events_topic"); verify(payment, times(1)).execute(anyString(), anyMap());
             verify(stock, times(1)).release(o.getId());
         } finally {
             if (child.isAlive()) { child.destroyForcibly(); child.waitFor(10, TimeUnit.SECONDS); }
