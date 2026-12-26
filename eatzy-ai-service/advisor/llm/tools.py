@@ -98,9 +98,10 @@ def _combos(rid):
 
 
 def _hours(rid):
-    from .. import hours
+    """Ghi thẳng tên thứ thay vì mã 0-6: người viết từng đọc mã 4 thành "Thứ Tư", mà phản biện chỉ dò số nên không bắt được."""
+    from .. import chat, hours
     h = hours.analyze(rid)
-    return dict(missed=h.get("missed", [])[:3])
+    return dict(missed=[dict(day=chat.DOW[m["dow"]], **{k: v for k, v in m.items() if k != "dow"}) for m in h.get("missed", [])[:3]])
 
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
@@ -108,7 +109,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("review_alerts", "review", "Các vấn đề đánh giá đang tăng bất thường (recent_rate so với baseline_rate, first_seen) kèm hành động gợi ý", _review_alerts, {}),
     Tool("demand_forecast", "demand_ops", "Dự báo số phần bán theo món (forecast, khoảng low-high, should_prepare) cho MỘT ngày; day_offset 0 = hôm nay, 1 = ngày mai", _forecast, {"day_offset": (0, 6, 0)}),
     Tool("inventory_plan", "demand_ops", "Tồn nguyên liệu (on_hand), số ngày còn đủ (days_left), số lượng nên đặt (suggest_order_qty)", _inventory, {}),
-    Tool("opening_hours", "demand_ops", "Khung giờ đóng cửa nhưng có nhu cầu bị bỏ lỡ (dow 0=Thứ Hai, hour, est_orders_per_week)", _hours, {}),
+    Tool("opening_hours", "demand_ops", "Khung giờ đóng cửa nhưng có nhu cầu bị bỏ lỡ (day = thứ trong tuần, hour, est_orders_per_week)", _hours, {}),
     Tool("revenue_orders", "demand_ops", "Doanh thu (VND), số đơn đã giao, tổng đơn, đơn bị từ chối trong N ngày gần nhất; tham số days", _revenue, {"days": (1, 90, 7)}),
     Tool("promo_ideas", "pricing_menu", "Đề xuất khuyến mãi có lợi nhuận kỳ vọng dương: discount_pct, delta_profit_per_day, epsilon", _pricing, {}),
     Tool("menu_matrix", "pricing_menu", "Phân loại món theo ma trận Kasavana-Smith (cls) và số phần bán qty trong 28 ngày", _menu, {}),

@@ -324,6 +324,21 @@ class AgentTests(unittest.TestCase):
                          set(agents.tools.TOOLS))
         self.assertEqual(set(agents.tools.AGENTS), {t.agent for t in agents.tools.TOOLS.values()})
 
+    def test_gio_mo_cua_ghi_ten_thu(self):
+        from advisor import hours
+        found = dict(missed=[dict(dow=4, hour=21, views_per_week=38.2, est_orders_per_week=2.2, est_profit_per_week=101825)], low_hours=[])
+        with mock.patch.object(hours, "analyze", return_value=found):
+            out = agents.tools.TOOLS["opening_hours"].run(2)
+        self.assertEqual([dict(day="Thứ Sáu", hour=21, views_per_week=38.2, est_orders_per_week=2.2, est_profit_per_week=101825)], out["missed"])
+
+    def test_cau_hoi_rong_goi_du_moi_cong_cu(self):
+        names = list(agents.tools.TOOLS)
+
+        def respond(system, user, schema):
+            return {"calls": [dict(tool=n) for n in names]} if schema else "Đã xem hết."
+        out = agents.run_single(FakeClient(respond), 1, "Đánh giá tổng thể quán", True, "Quán", lambda name, args: {})
+        self.assertEqual(names, [t["tool"] for t in out["tools"]])
+
 
 class CriticStrictTests(unittest.TestCase):
     """Các trường hợp mà bản phản biện đầu bỏ lọt (eval/run_critic_eval.py)."""

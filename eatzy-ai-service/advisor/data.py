@@ -1,5 +1,5 @@
 """Đọc dữ liệu nguồn của một quán và dựng bảng nhu cầu theo ngày (đã hiệu chỉnh phần bị che do hết hàng)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -7,12 +7,15 @@ import pandas as pd
 from . import config, db
 
 LOCAL = "date(date_add(o.created_at, interval 7 hour))"
+# order-service lưu price_at_purchase = (giá món + tuỳ chọn) x số lượng; ở đây cần giá của một phần, không gồm tuỳ chọn.
+UNIT_PRICE = """coalesce(oi.unit_price_snapshot, oi.price_at_purchase / nullif(oi.quantity, 0)
+                 - coalesce((select sum(x.price_at_purchase) from eatzy_order_db.order_item_options x where x.order_item_id=oi.id), 0))"""
 
 
 def today() -> date:
     if config.TODAY:
         return date.fromisoformat(config.TODAY)
-    return date.today()
+    return (datetime.now(timezone.utc) + timedelta(hours=config.TZ_OFFSET)).date()  # container chạy giờ UTC
 
 
 def dishes(rid: int) -> pd.DataFrame:
@@ -21,7 +24,7 @@ def dishes(rid: int) -> pd.DataFrame:
 
 
 def daily_sales(rid: int) -> pd.DataFrame:
-    df = db.q(f"""select {LOCAL} as day, oi.dish_id, sum(oi.quantity) as qty, avg(oi.price_at_purchase) as price, count(distinct o.id) as orders
+    df = db.q(f"""select {LOCAL} as day, oi.dish_id, sum(oi.quantity) as qty, avg({UNIT_PRICE}) as price, count(distinct o.id) as orders
                   from eatzy_order_db.orders o join eatzy_order_db.order_items oi on oi.order_id=o.id
                   where o.restaurant_id=:r and o.order_status='DELIVERED' group by 1, 2""", r=rid)
     df["day"] = pd.to_datetime(df["day"]).dt.date
@@ -39,7 +42,7 @@ def order_headers(rid: int, since: date | None = None) -> pd.DataFrame:
 
 
 def order_items(rid: int, since: date | None = None) -> pd.DataFrame:
-    df = db.q(f"""select o.id as order_id, {LOCAL} as day, oi.dish_id, oi.quantity, oi.price_at_purchase
+    df = db.q(f"""select o.id as order_id, {LOCAL} as day, oi.dish_id, oi.quantity, {UNIT_PRICE} as price_at_purchase
                   from eatzy_order_db.orders o join eatzy_order_db.order_items oi on oi.order_id=o.id
                   where o.restaurant_id=:r and o.order_status='DELIVERED'""", r=rid)
     df["day"] = pd.to_datetime(df["day"]).dt.date
@@ -75,9 +78,10 @@ def hour_profile(headers: pd.DataFrame) -> np.ndarray:
 def demand_table(rid: int, compensate: bool = True) -> pd.DataFrame:
     """Nhu cầu ước lượng theo (ngày, món), có cộng bù phần bị che khi hết hàng (dựa trên giờ hết và đường cong giờ của quán)."""
     sales, snaps, hdr = daily_sales(rid), snapshots(rid), order_headers(rid)
-    prof = hour_profile(hdr)
+    # chỉ tính những ngày đã kết thúc: đơn của hôm nay mới là một phần ngày, tính vào sẽ làm lệch dự báo
+    prof = hour_profile(hdr[hdr["day"] < today()])
     ds = dishes(rid)
-    days = sorted(set(sales["day"]) | set(snaps["day"]))
+    days = sorted(d for d in set(sales["day"]) | set(snaps["day"]) if d < today())
     if not days:
         return pd.DataFrame()
     full = pd.MultiIndex.from_product([days, ds["dish_id"]], names=["day", "dish_id"]).to_frame(index=False)

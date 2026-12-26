@@ -6,7 +6,7 @@ from unittest import mock
 
 import pandas as pd
 
-from advisor import briefing, config, forecast, hours, inventory, pricing
+from advisor import briefing, config, data, forecast, hours, inventory, pricing
 from advisor.llm import LLMError
 from advisor.llm.fake import FakeClient
 
@@ -35,6 +35,23 @@ class Newsvendor(unittest.TestCase):
         self.assertEqual([14, 24, 37], [forecast._nb_ppf(a, 25, 0.1) for a in forecast.QS])
         self.assertAlmostEqual(0.69, cr, places=2)
         self.assertEqual(29, q)
+
+
+class DemandTable(unittest.TestCase):
+    def test_don_cua_hom_nay_khong_lam_lech_du_bao(self):
+        """Bán 20 phần hôm qua, mới 1 phần sáng nay: bảng nhu cầu chỉ có hôm qua."""
+        d1, d2 = date(2026, 12, 8), date(2026, 12, 9)
+        sales = pd.DataFrame(dict(day=[d1, d2], dish_id=[1, 1], qty=[20, 1], price=[50_000, 50_000], orders=[18, 1]))
+        snaps = pd.DataFrame(dict(day=[d1], dish_id=[1], open_qty=[20], sold_qty=[20], soldout_hour=[18], close_qty=[0]))
+        hdr = pd.DataFrame(dict(day=[d1, d1, d2], order_status=["DELIVERED"] * 3, hour=[11, 18, 23]))
+        ds = pd.DataFrame(dict(dish_id=[1], name=["Gà"], price=[50_000], cost_price=[20_000], perishability=["HIGH"], salvage_rate=[0], dish_type=["ga"]))
+        with mock.patch.object(config, "TODAY", "2026-12-09"), mock.patch.object(data, "daily_sales", return_value=sales), \
+                mock.patch.object(data, "snapshots", return_value=snaps), mock.patch.object(data, "order_headers", return_value=hdr), \
+                mock.patch.object(data, "dishes", return_value=ds):
+            t = data.demand_table(1)
+        self.assertEqual([d1], list(t["day"]))
+        # hết hàng lúc 18h: hôm qua đã qua 3/4 lượng đơn trong ngày; đơn 23h của hôm nay không được đổi tỷ lệ này
+        self.assertAlmostEqual(20 / 0.75, float(t["demand"].iloc[0]))
 
 
 class ShiftCost(unittest.TestCase):

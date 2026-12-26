@@ -55,7 +55,7 @@ Không thêm dependency: dùng `httpx` đã có trong `requirements.txt`. `main.
 câu hỏi -> Điều phối (chọn 1-3 chuyên gia)
         -> Chuyên gia review | demand_ops | pricing_menu:
              mỗi chuyên gia chỉ được gọi công cụ của mình (vi phạm bị ghi vào `violations`),
-             tối đa 4 lần gọi công cụ, rồi viết "phát hiện"
+             tối đa 9 lần gọi công cụ (đủ mỗi công cụ một lần; lúc đo mục 6.4 giới hạn là 4), rồi viết "phát hiện"
         -> Người viết gộp thành câu trả lời có trích nguồn [tên_công_cụ]
         -> Phản biện (code): mọi số phải có trong kết quả công cụ
              sai -> yêu cầu viết lại (tối đa 2 vòng) -> còn sai -> lược bỏ câu chứa số sai

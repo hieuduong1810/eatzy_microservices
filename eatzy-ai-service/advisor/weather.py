@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pandas as pd
 import requests
 
-from . import config
+from . import config, data
 
 H = "temperature_2m,apparent_temperature,precipitation"
 
@@ -39,7 +39,7 @@ def history(a: date, b: date) -> pd.DataFrame:
 
 def forecast(days: int = 7) -> pd.DataFrame:
     """Dự báo từ hôm nay. Không cache qua ngày: key theo ngày."""
-    today = date.fromisoformat(config.TODAY) if config.TODAY else date.today()
+    today = data.today()
     end = today + timedelta(days=days)
     try:
         def go():

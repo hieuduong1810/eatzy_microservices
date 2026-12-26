@@ -13,7 +13,7 @@ from . import critic, tools
 from .client import LLMClient, LLMError
 
 log = logging.getLogger("advisor.llm")
-MAX_CALLS_PER_AGENT = 4
+MAX_CALLS_PER_AGENT = len(tools.TOOLS)  # đủ gọi mỗi công cụ một lần: với giới hạn cũ (4), một tác tử bỏ sót ý ở câu hỏi rộng
 MAX_FIX_ROUNDS = 2
 EVIDENCE_CHARS = 7000
 
