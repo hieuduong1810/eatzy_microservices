@@ -62,9 +62,6 @@ app:
     base-distance: 3
     per-km-fee: 5000
     min-fee: 10000
-  commission:
-    restaurant-rate: 0.20
-    driver-rate: 0.15
   cleanup:
     vnpay-expiry-minutes: 15
     restaurant-timeout-minutes: 15

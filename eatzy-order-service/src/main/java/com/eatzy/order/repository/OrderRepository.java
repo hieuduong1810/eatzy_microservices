@@ -156,6 +156,13 @@ public interface OrderRepository
             Instant endDate,
             org.springframework.data.domain.Pageable pageable);
 
+    List<Order> findByRestaurantIdAndCreatedAtBetweenAndIdLessThanOrderByIdDesc(
+            Long restaurantId,
+            Instant startDate,
+            Instant endDate,
+            Long beforeId,
+            org.springframework.data.domain.Pageable pageable);
+
     Long countByRestaurantIdAndOrderStatusAndCreatedAtBetween(
             Long restaurantId, String status, Instant startDate, Instant endDate);
 

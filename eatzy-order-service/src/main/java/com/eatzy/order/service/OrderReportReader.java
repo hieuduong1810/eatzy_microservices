@@ -16,6 +16,8 @@ import java.util.stream.Collectors;
 /** Bounded database snapshot. Never enriches a historical report through per-order HTTP calls. */
 @Service
 public class OrderReportReader {
+    static final int PAGE_SIZE = 500;
+
     private final OrderRepository orders;
     private final OrderEarningsSummaryRepository earnings;
 
@@ -26,6 +28,35 @@ public class OrderReportReader {
 
     @Transactional(readOnly = true)
     public List<ResOrderDTO> read(Long restaurant, Instant start, Instant end) {
+        requireBoundedRange(start, end);
+        var rows =
+                orders.findByRestaurantIdAndCreatedAtBetweenOrderByCreatedAtDesc(
+                        restaurant, start, end, PageRequest.of(0, PAGE_SIZE + 1));
+        if (rows.size() > PAGE_SIZE)
+            throw new ResponseStatusException(
+                    HttpStatus.PAYLOAD_TOO_LARGE,
+                    "Report exceeds 500 orders; select a smaller date range");
+        return toReport(rows);
+    }
+
+    /**
+     * One page of the same report, highest order id first. Pass the last id of a page as {@code
+     * beforeId} to read the next one; a page shorter than {@link #PAGE_SIZE} is the last. Paging by id
+     * keeps pages stable while new orders arrive.
+     */
+    @Transactional(readOnly = true)
+    public List<ResOrderDTO> readPage(Long restaurant, Instant start, Instant end, Long beforeId) {
+        requireBoundedRange(start, end);
+        return toReport(
+                orders.findByRestaurantIdAndCreatedAtBetweenAndIdLessThanOrderByIdDesc(
+                        restaurant,
+                        start,
+                        end,
+                        beforeId == null ? Long.MAX_VALUE : beforeId,
+                        PageRequest.of(0, PAGE_SIZE)));
+    }
+
+    private static void requireBoundedRange(Instant start, Instant end) {
         if (start == null
                 || end == null
                 || start.isAfter(end)
@@ -33,13 +64,9 @@ public class OrderReportReader {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Report requires an ordered date range of at most 31 days");
-        var rows =
-                orders.findByRestaurantIdAndCreatedAtBetweenOrderByCreatedAtDesc(
-                        restaurant, start, end, PageRequest.of(0, 501));
-        if (rows.size() > 500)
-            throw new ResponseStatusException(
-                    HttpStatus.PAYLOAD_TOO_LARGE,
-                    "Report exceeds 500 orders; select a smaller date range");
+    }
+
+    private List<ResOrderDTO> toReport(List<com.eatzy.order.domain.Order> rows) {
         if (rows.isEmpty()) return List.of();
         var summaries =
                 earnings

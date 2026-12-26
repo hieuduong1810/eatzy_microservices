@@ -168,6 +168,11 @@ public class OrderService {
         return reportReader.read(id, start, end);
     }
 
+    public List<ResOrderDTO> getRestaurantReportPage(
+            Long id, Instant start, Instant end, Long beforeId) {
+        return reportReader.readPage(id, start, end, beforeId);
+    }
+
     public ResOrderDTO getActiveOrderDTOByDriverId(Long id) {
         return orderMapper.toBatchDTOs(readBatches.active(id)).stream().findFirst().orElse(null);
     }

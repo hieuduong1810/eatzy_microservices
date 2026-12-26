@@ -10,7 +10,6 @@ import com.eatzy.order.repository.OrderRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,12 +30,6 @@ public class OrderEarningsSummaryService {
     private final OrderEarningsSummaryRepository earningsSummaryRepository;
     private final OrderRepository orderRepository;
     private final OrderEventProducer orderEventProducer;
-
-    @Value("${app.commission.restaurant-rate:0.20}")
-    private BigDecimal defaultRestaurantCommissionRate;
-
-    @Value("${app.commission.driver-rate:0.15}")
-    private BigDecimal defaultDriverCommissionRate;
 
     public OrderEarningsSummaryService(
             OrderEarningsSummaryRepository earningsSummaryRepository,

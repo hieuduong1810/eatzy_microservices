@@ -15,11 +15,13 @@ public interface OrderServiceClient {
         @GetMapping("/api/v1/internal/orders/restaurant/{restaurantId}/dish-sales")
         List<DishSales> dishSales(@PathVariable("restaurantId") Long restaurantId);
 
-        @GetMapping("/api/v1/orders/restaurant/{restaurantId}/date-range")
-        List<OrderClientDTO> getOrdersByRestaurantAndDateRange(
+        /** Up to 500 orders, highest id first; pass the last id as beforeId for the next page. */
+        @GetMapping("/api/v1/orders/restaurant/{restaurantId}/report-page")
+        List<OrderClientDTO> getReportPage(
                         @PathVariable("restaurantId") Long restaurantId,
-                        @RequestParam(value = "startDate", required = false) Instant startDate,
-                        @RequestParam(value = "endDate", required = false) Instant endDate);
+                        @RequestParam("startDate") Instant startDate,
+                        @RequestParam("endDate") Instant endDate,
+                        @RequestParam(value = "beforeId", required = false) Long beforeId);
 
         @GetMapping("/api/v1/orders/restaurant/{restaurantId}")
         com.eatzy.common.dto.ResultPaginationDTO getOrdersByRestaurant(

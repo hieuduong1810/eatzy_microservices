@@ -26,6 +26,13 @@ public class RestaurantReportService {
 
     private static final Logger log = LoggerFactory.getLogger(RestaurantReportService.class);
 
+    /** Report days are Vietnam days; the containers run in UTC. */
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    /** Page size of OrderServiceClient.getReportPage. */
+    static final int REPORT_PAGE_SIZE = 500;
+    static final int MAX_REPORT_PAGES = 20;
+
     private final RestaurantRepository restaurantRepository;
     private final DishRepository dishRepository;
     private final OrderServiceClient orderServiceClient;
@@ -45,8 +52,7 @@ public class RestaurantReportService {
             throws IdInvalidException {
         validateRestaurant(restaurantId);
 
-        List<OrderClientDTO> orders = orderServiceClient.getOrdersByRestaurantAndDateRange(restaurantId, startDate,
-                endDate);
+        List<OrderClientDTO> orders = loadOrders(restaurantId, startDate, endDate);
         var reviewStats=interactionServiceClient.statistics(restaurantId,startDate,endDate);
         if(reviewStats==null)throw dependencyFailure();
 
@@ -71,16 +77,14 @@ public class RestaurantReportService {
     public List<RevenueReportItemDTO> getRevenueReport(Long restaurantId, Instant startDate, Instant endDate)
             throws IdInvalidException {
         validateRestaurant(restaurantId);
-        List<OrderClientDTO> orders = orderServiceClient.getOrdersByRestaurantAndDateRange(restaurantId, startDate,
-                endDate);
+        List<OrderClientDTO> orders = loadOrders(restaurantId, startDate, endDate);
         return generateRevenueChart(orders, startDate, endDate);
     }
 
     public List<OrderReportItemDTO> getOrdersReport(Long restaurantId, Instant startDate, Instant endDate)
             throws IdInvalidException {
         validateRestaurant(restaurantId);
-        List<OrderClientDTO> orders = orderServiceClient.getOrdersByRestaurantAndDateRange(restaurantId, startDate,
-                endDate);
+        List<OrderClientDTO> orders = loadOrders(restaurantId, startDate, endDate);
 
         return orders.stream().map(order -> {
             OrderReportItemDTO item = new OrderReportItemDTO();
@@ -227,6 +231,25 @@ public class RestaurantReportService {
         return summary;
     }
 
+    /** Reads every order of the period in pages, newest first. Never returns a partial report. */
+    private List<OrderClientDTO> loadOrders(Long restaurantId, Instant startDate, Instant endDate) {
+        List<OrderClientDTO> all = new ArrayList<>();
+        Long beforeId = null;
+        for (int page = 0; page < MAX_REPORT_PAGES; page++) {
+            List<OrderClientDTO> rows = orderServiceClient.getReportPage(restaurantId, startDate, endDate, beforeId);
+            if (rows == null) throw dependencyFailure();
+            all.addAll(rows);
+            if (rows.size() < REPORT_PAGE_SIZE) {
+                all.sort(Comparator.comparing(OrderClientDTO::getCreatedAt).reversed());
+                return all;
+            }
+            beforeId = rows.get(rows.size() - 1).getId();
+        }
+        throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE,
+                "Report exceeds " + MAX_REPORT_PAGES * REPORT_PAGE_SIZE + " orders; select a smaller date range");
+    }
+
     private void calculateRevenueAndOrders(List<OrderClientDTO> orders, FullReportDTO report) {
         BigDecimal totalRev = BigDecimal.ZERO;
         BigDecimal netRev = BigDecimal.ZERO;
@@ -280,8 +303,8 @@ public class RestaurantReportService {
         if (startDate == null || endDate == null)
             return Collections.emptyList();
 
-        LocalDate start = startDate.atZone(ZoneId.systemDefault()).toLocalDate();
-        LocalDate end = endDate.atZone(ZoneId.systemDefault()).toLocalDate();
+        LocalDate start = startDate.atZone(ZONE).toLocalDate();
+        LocalDate end = endDate.atZone(ZONE).toLocalDate();
 
         Map<LocalDate, RevenueReportItemDTO> map = new TreeMap<>();
         for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
@@ -299,7 +322,7 @@ public class RestaurantReportService {
         for (OrderClientDTO order : orders) {
             if ("DELIVERED".equals(order.getOrderStatus())) {
                 if(order.getSubtotal()==null || order.getRestaurantNetEarning()==null)throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Historical report earnings require reconciliation");
-                LocalDate orderDate = order.getCreatedAt().atZone(ZoneId.systemDefault()).toLocalDate();
+                LocalDate orderDate = order.getCreatedAt().atZone(ZONE).toLocalDate();
                 RevenueReportItemDTO item = map.get(orderDate);
                 if (item != null) {
                     item.setFoodRevenue(item.getFoodRevenue()
