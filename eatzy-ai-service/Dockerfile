@@ -7,7 +7,10 @@ WORKDIR /app
 # Copy file requirements.txt vào container
 COPY eatzy-ai-service/requirements.txt .
 
-# Cài đặt các thư viện cần thiết
+# libgomp1: thư viện OpenMP mà LightGBM (Eatzy Advisor) cần khi chạy
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+
+# Cài đặt các thư viện cần thiết (khóa bằng mã băm)
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
     && useradd --create-home --uid 10001 eatzy
 

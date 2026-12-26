@@ -33,4 +33,33 @@ class PaymentServiceTest {
         assertThat(discount).isEqualByComparingTo("20.00");
         verify(vouchers, times(1)).findVoucherEntityById(1L);
     }
+
+    private PaymentService withConfig(SystemConfigServiceClient config) {
+        return new PaymentService(mock(WalletService.class), mock(WalletTransactionService.class),
+                mock(VoucherService.class), mock(AuthServiceClient.class), mock(OrderServiceClient.class),
+                mock(PaymentStrategyFactory.class), config);
+    }
+
+    @Test
+    void commissionComesFromSystemConfiguration() {
+        var config = mock(SystemConfigServiceClient.class);
+        when(config.getSystemConfigurationByKey("RESTAURANT_COMMISSION_RATE")).thenReturn(java.util.Map.of("configValue", "15"));
+        when(config.getSystemConfigurationByKey("DRIVER_COMMISSION_RATE")).thenReturn(java.util.Map.of("configValue", "20"));
+        var result = withConfig(config).calculateCommissions(new BigDecimal("20000"), new BigDecimal("100000"));
+        assertThat(result.get("restaurantEarnings")).isEqualByComparingTo("85000");
+        assertThat(result.get("driverEarnings")).isEqualByComparingTo("16000");
+    }
+
+    @Test
+    void missingOrOutOfRangeCommissionIsAnErrorNotAHiddenDefault() {
+        var config = mock(SystemConfigServiceClient.class);
+        var payments = withConfig(config);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> payments.calculateCommissions(new BigDecimal("20000"), new BigDecimal("100000")))
+                .hasMessageContaining("Commission configuration is unavailable");
+        when(config.getSystemConfigurationByKey(anyString())).thenReturn(java.util.Map.of("configValue", "150"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> payments.calculateCommissions(new BigDecimal("20000"), new BigDecimal("100000")))
+                .hasMessageContaining("Commission configuration is unavailable");
+    }
 }

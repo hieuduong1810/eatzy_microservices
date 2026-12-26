@@ -36,6 +36,21 @@ class OrderReportReaderTest {
     }
 
     @Test
+    void pagesContinueBelowTheLastOrderIdAndKeepTheRangeLimit() {
+        when(orders.findByRestaurantIdAndCreatedAtBetweenAndIdLessThanOrderByIdDesc(
+                        eq(1L), eq(start), eq(end), eq(40L), any()))
+                .thenReturn(List.of(Order.builder().id(39L).customerId(2L).orderItems(List.of()).build()));
+        when(earnings.findByOrderIdIn(List.of(39L))).thenReturn(List.of());
+        assertThat(reader.readPage(1L, start, end, 40L)).extracting("id").containsExactly(39L);
+        assertThat(reader.readPage(1L, start, end, null)).isEmpty();
+        verify(orders)
+                .findByRestaurantIdAndCreatedAtBetweenAndIdLessThanOrderByIdDesc(
+                        eq(1L), eq(start), eq(end), eq(Long.MAX_VALUE), any());
+        assertThatThrownBy(() -> reader.readPage(1L, start, start.plusSeconds(86400L * 32), null))
+                .hasMessageContaining("31 days");
+    }
+
+    @Test
     void reportUsesHistoricalSnapshotsAndOneBatchOfEarnings() {
         var o =
                 Order.builder()

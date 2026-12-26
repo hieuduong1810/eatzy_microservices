@@ -59,6 +59,7 @@ public class OrderFulfillmentCommands {
         OrderStateMachine.transition(previous, target);
         order.setOrderStatus(target);
         if (target.equals("PREPARING")) order.setPreparingAt(Instant.now());
+        events.publishOrderStatusEvent(OrderStatusEvents.record(order, previous));
         events.publishOrderStatusChanged(
                 new OrderStatusChangedEvent(
                         order.getId(),

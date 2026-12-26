@@ -1,0 +1,49 @@
+{
+  "rows": 9408,
+  "dishes": 96,
+  "demand_per_dish_day": {
+    "median": 12.4,
+    "p10": 5.0,
+    "p90": 26.0
+  },
+  "by_weekday_pct": {
+    "0": -5.5,
+    "1": -4.3,
+    "2": -1.7,
+    "3": -0.2,
+    "4": 5.8,
+    "5": 5.9,
+    "6": -0.1
+  },
+  "promo_day_vs_normal_pct": 28.4,
+  "rain_vs_dry_pct": {
+    "all": 1.8,
+    "by_restaurant": {
+      "Lẩu Thái Phần Ấm Bụng": 18.2,
+      "Quán Chay An Lạc": 16.7,
+      "Cơm Tấm Cô Ba Sài Gòn": 16.3,
+      "Phở Bò Gia Truyền Hai Lúa": 15.6,
+      "Gà Rán Giòn Tan": 15.0,
+      "Pizza Lò Củi Nhà Ý": 12.1,
+      "Bún Bò Huế Mệ Sáu": 10.1,
+      "Cơm Tấm Sườn Bà Tư": 2.3,
+      "Ăn Vặt Cổng Trường": -1.7,
+      "Cơm Văn Phòng Hương Quê": -2.0,
+      "Bánh Mì & Xôi Sáng Sớm": -4.6,
+      "Bánh Tráng Xiên Que Út Mập": -6.0,
+      "Trà Trái Cây Nắng Mai": -9.4,
+      "Trà Sữa Mây Xanh": -10.2,
+      "Hồng Trà Phố Đêm": -17.5
+    }
+  },
+  "spearman": {
+    "promo": 0.23,
+    "roll_dow": 0.13,
+    "roll7": 0.12,
+    "price_ratio": -0.08,
+    "tmax": -0.05,
+    "rain_mm": 0.03,
+    "is_exam": 0.01,
+    "match_imp": 0.03
+  }
+}

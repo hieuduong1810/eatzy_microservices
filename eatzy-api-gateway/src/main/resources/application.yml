@@ -55,6 +55,9 @@ spring:
               uri: lb://EATZY-AI-SERVICE
               predicates:
                 - Path=/api/v1/ai/**
+              metadata:
+                response-timeout: -1
+                connect-timeout: 5000
             - id: eatzy-auth-service-docs
               uri: lb://EATZY-AUTH-SERVICE
               predicates:

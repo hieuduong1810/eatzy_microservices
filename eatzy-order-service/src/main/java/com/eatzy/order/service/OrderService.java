@@ -1,7 +1,6 @@
 package com.eatzy.order.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
-import com.eatzy.common.event.OrderStatusChangedEvent;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.common.service.MapboxService;
 import com.eatzy.common.service.RedisGeoService;
@@ -167,6 +166,11 @@ public class OrderService {
     public List<ResOrderDTO> getOrdersDTOByRestaurantIdAndDateRange(
             Long id, Instant start, Instant end) {
         return reportReader.read(id, start, end);
+    }
+
+    public List<ResOrderDTO> getRestaurantReportPage(
+            Long id, Instant start, Instant end, Long beforeId) {
+        return reportReader.readPage(id, start, end, beforeId);
     }
 
     public ResOrderDTO getActiveOrderDTOByDriverId(Long id) {
@@ -488,18 +492,6 @@ public class OrderService {
             } catch (Exception e) {
                 log.debug("Driver assignment pending for order {}", order.getId());
             }
-    }
-
-    private void publishStatusChanged(Order order, String previousStatus, String message) {
-        orderEventProducer.publishOrderStatusChanged(
-                new OrderStatusChangedEvent(
-                        order.getId(),
-                        previousStatus,
-                        order.getOrderStatus(),
-                        order.getCustomerId(),
-                        order.getRestaurantId(),
-                        order.getDriverId(),
-                        message));
     }
 
     private BigDecimal getBigDecimalValue(Map<String, Object> map, String key) {

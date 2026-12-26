@@ -1,0 +1,43 @@
+# Hạ tầng chạy local cho phát triển Eatzy Advisor.
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d zookeeper kafka redis mariadb ai-service
+# Các service Java chạy trên máy bằng scripts/local/start-java.ps1 (tiết kiệm RAM).
+services:
+  mariadb:
+    image: mariadb:10.11
+    container_name: eatzy-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: "123456"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--max-connections=300", "--innodb-buffer-pool-size=256M"]
+    ports:
+      - "3307:3306"
+    volumes:
+      - eatzy-mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  redis:
+    ports:
+      - "6379:6379"
+  ai-service:
+    build:
+      context: .
+      dockerfile: eatzy-ai-service/Dockerfile
+    container_name: eatzy-ai-service
+    restart: unless-stopped
+    ports: ["8089:8089"]
+    volumes:
+      - ./eatzy-ai-service:/app   # local: sửa mã chỉ cần restart, không phải build lại
+    environment:
+      ADVISOR_DB_URL: "mysql+pymysql://root:123456@host.docker.internal:3307/?charset=utf8mb4"
+      AUTH_JWKS_URI: "http://host.docker.internal:8081/.well-known/jwks.json"
+      EUREKA_SERVER_URL: "http://host.docker.internal:8761/eureka"
+      INSTANCE_HOST: "localhost"
+      ADVISOR_TODAY: "2026-12-09"   # ngày "hôm nay" cố định cho demo; bỏ dòng này để dùng ngày thật
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+      REDIS_HOST: "host.docker.internal"   # hạn mức gọi AI của main dùng Redis trên máy
+
+volumes:
+  eatzy-mariadb-data:

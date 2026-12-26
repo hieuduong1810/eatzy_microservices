@@ -37,6 +37,19 @@ public class Dish {
     private String imageUrl;
     private int availabilityQuantity;
 
+    // ---- Thuộc tính vận hành cho Eatzy Advisor (nullable, xem docs/ai-advisor/14, R1) ----
+    @Column(precision = 10, scale = 2)
+    private BigDecimal costPrice;
+    private String perishability; // HIGH | MEDIUM | LOW
+    @Column(precision = 3, scale = 2)
+    private BigDecimal salvageRate;
+    private Integer batchSize;
+    private Integer maxDailyQty;
+    private Integer prepTimeMinutes;
+    private String dishType;
+    private Boolean active;
+    private java.time.Instant stockUpdatedAt;
+
     // TODO: orderItems, cartItems thuoc domain Order/Cart -> se giao tiep qua REST API
 
     @OneToMany(mappedBy = "dish", cascade = CascadeType.REMOVE)

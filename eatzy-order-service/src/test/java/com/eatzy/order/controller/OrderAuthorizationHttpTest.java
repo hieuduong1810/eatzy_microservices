@@ -133,6 +133,7 @@ class OrderAuthorizationHttpTest {
                         "/orders/restaurant/20",
                         "/orders/restaurant/20/status/READY",
                         "/orders/restaurant/20/date-range",
+                        "/orders/restaurant/20/report-page?startDate=2026-12-01T00:00:00Z&endDate=2026-12-02T00:00:00Z",
                         "/earnings/restaurant/20/total")) r.add(new Route("GET", path, "OWNER"));
         r.add(new Route("GET", "/orders/customer/1", "SELF_CUSTOMER"));
         for (String path :

@@ -47,6 +47,8 @@ public class SecurityConfiguration {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(
                         authz -> authz
+                                // API của chủ quán phải đăng nhập (trả 401 để app tự làm mới phiên); đặt trước phần đọc công khai
+                                .requestMatchers("/api/v1/restaurants/my/**").authenticated()
                                 .requestMatchers(HttpMethod.GET, publicReads).permitAll()
                                 .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                                 .requestMatchers("/actuator/**").permitAll().anyRequest().authenticated())

@@ -1,0 +1,93 @@
+# Advisor demo: same stack, but on its own MariaDB and Redis volumes. The database in .env is not touched.
+# Used by tools/eatzy-sim/demo.sh
+services:
+  demo-db:
+    image: mariadb:10.11
+    container_name: eatzy-demo-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:?}
+      MARIADB_USER: ${DB_USERNAME:?}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?}
+    ports:
+      - "127.0.0.1:13337:3306"
+    volumes:
+      - eatzy-demo-db-data:/var/lib/mysql
+      - ./tools/eatzy-sim/demo-db/init.sh:/docker-entrypoint-initdb.d/01-demo.sh:ro
+      - ./database/eatzy-dev-seed.sql:/seed/eatzy-dev-seed.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  redis:
+    volumes:
+      - eatzy-demo-redis-data:/data
+  eatzy-ai-service:
+    environment:
+      ADVISOR_DB_URL: "mysql+pymysql://${DB_USERNAME}:${DB_PASSWORD}@demo-db:3306/?charset=utf8mb4"
+      ADVISOR_TODAY: "${ADVISOR_TODAY:-}"   # empty = the real date; tools/eatzy-sim/demo.sh sets it for the report data
+      AUTH_JWKS_URI: "http://eatzy-auth-service:8081/.well-known/jwks.json"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-auth-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-restaurant-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-order-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-cart-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-payment-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+      EATZY_PAYMENT_TREASURY_USER_ID: "1"   # TREASURY_ID in eatzy_sim/config.py
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-communication-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-interaction-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+  eatzy-system-config-service:
+    environment:
+      DB_HOST: demo-db
+      DB_PORT: "3306"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+volumes:
+  eatzy-demo-db-data:
+  eatzy-demo-redis-data:

@@ -30,8 +30,10 @@ public class DishService {
     private final DishCategoryService dishCategoryService;
     private final MenuOptionGroupRepository menuOptionGroupRepository;
     private final MenuOptionRepository menuOptionRepository;
+    private final org.springframework.beans.factory.ObjectProvider<com.eatzy.restaurant.kafka.RestaurantEventProducer> eventProducer;
 
     public DishService(
+            org.springframework.beans.factory.ObjectProvider<com.eatzy.restaurant.kafka.RestaurantEventProducer> eventProducer,
             DishRepository dishRepository,
             RestaurantService restaurantService,
             DishCategoryService dishCategoryService,
@@ -42,6 +44,7 @@ public class DishService {
         this.dishCategoryService = dishCategoryService;
         this.menuOptionGroupRepository = menuOptionGroupRepository;
         this.menuOptionRepository = menuOptionRepository;
+        this.eventProducer = eventProducer;
     }
 
     public boolean existsByNameAndRestaurantId(String name, Long restaurantId) {
@@ -133,7 +136,10 @@ public class DishService {
             currentDish.setImageUrl(dish.getImageUrl());
         }
         if (dish.getAvailabilityQuantity() >= 0) {
+            int before = currentDish.getAvailabilityQuantity();
             currentDish.setAvailabilityQuantity(dish.getAvailabilityQuantity());
+            currentDish.setStockUpdatedAt(java.time.Instant.now());
+            publishStock(currentDish, before);
         }
         if (dish.getCategory() != null) {
             DishCategory category =
@@ -303,7 +309,10 @@ public class DishService {
             currentDish.setImageUrl(dto.getImageUrl());
         }
         if (dto.getAvailabilityQuantity() != null) {
+            int before = currentDish.getAvailabilityQuantity();
             currentDish.setAvailabilityQuantity(dto.getAvailabilityQuantity());
+            currentDish.setStockUpdatedAt(java.time.Instant.now());
+            publishStock(currentDish, before);
         }
 
         // Handle category if provided
@@ -486,6 +495,14 @@ public class DishService {
                     throw new IdInvalidException("New menu options require a name and price");
                 }
             }
+        }
+    }
+
+    private void publishStock(Dish d, int before) {
+        if (d.getRestaurant() != null && d.getAvailabilityQuantity() != before) {
+            var producer = eventProducer.getIfAvailable();
+            if (producer != null) producer.publishDishStock(d.getId(), d.getRestaurant().getId(), d.getAvailabilityQuantity(),
+                    d.getAvailabilityQuantity() - before, "OWNER_SET");
         }
     }
 }

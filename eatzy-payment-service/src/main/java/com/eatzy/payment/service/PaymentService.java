@@ -181,9 +181,8 @@ public class PaymentService {
     public Map<String, BigDecimal> calculateCommissions(BigDecimal deliveryFee, BigDecimal subtotal) {
         Map<String, BigDecimal> commissions = new HashMap<>();
 
-        BigDecimal driverCommissionPercent = getSystemConfigValue("DRIVER_COMMISSION_PERCENT", new BigDecimal("15"));
-        BigDecimal restaurantCommissionPercent = getSystemConfigValue("RESTAURANT_COMMISSION_PERCENT",
-                new BigDecimal("20"));
+        BigDecimal driverCommissionPercent = requiredPercent("DRIVER_COMMISSION_RATE");
+        BigDecimal restaurantCommissionPercent = requiredPercent("RESTAURANT_COMMISSION_RATE");
 
         BigDecimal driverCommission = BigDecimal.ZERO;
         if (deliveryFee != null) {
@@ -226,15 +225,18 @@ public class PaymentService {
         return VoucherDiscountPolicy.discount(eligible, subtotal, shipping);
     }
 
-    private BigDecimal getSystemConfigValue(String key, BigDecimal defaultValue) {
+    /** Commission is owned by system_configuration (15 = 15%). Never substitute a hard-coded rate. */
+    private BigDecimal requiredPercent(String key) {
         try {
-            Map<String, Object> configData = systemConfigServiceClient.getSystemConfigurationByKey(key);
-            if (configData != null && configData.get("configValue") != null) {
-                return new BigDecimal(configData.get("configValue").toString());
-            }
-        } catch (Exception e) {
-            // fallback to default
+            Map<String, Object> config = systemConfigServiceClient.getSystemConfigurationByKey(key);
+            BigDecimal value = new BigDecimal(config.get("configValue").toString().trim());
+            if (value.signum() < 0 || value.compareTo(new BigDecimal("100")) > 0)
+                throw new IllegalArgumentException("Percentage out of range");
+            return value;
+        } catch (RuntimeException unavailable) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "Commission configuration is unavailable: " + key, unavailable);
         }
-        return defaultValue;
     }
 }

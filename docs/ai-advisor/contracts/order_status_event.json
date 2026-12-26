@@ -1,0 +1,7 @@
+{
+  "orderId": 8812, "restaurantId": 3, "customerId": 120,
+  "status": "DELIVERED", "prevStatus": "PICKED_UP", "ts": "2026-10-05T11:42:10Z",
+  "items": [{ "dishId": 301, "qty": 2, "priceAtPurchase": 45000, "options": [12] }],
+  "subtotal": 90000, "discountAmount": 9000, "voucherIds": [55],
+  "cancellationReason": null, "cancelledBy": null
+}

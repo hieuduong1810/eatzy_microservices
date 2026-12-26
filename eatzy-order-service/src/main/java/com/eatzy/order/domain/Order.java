@@ -117,6 +117,14 @@ public class Order {
     private Instant preparingAt;
     private Instant deliveredAt;
     private Instant assignedAt;
+    // Mốc bổ sung cho Eatzy Advisor (docs/ai-advisor/14, O2)
+    private Instant acceptedAt;
+    private Instant readyAt;
+    private Instant pickedUpAt;
+    private Instant rejectedAt;
+    private Instant cancelledAt;
+    private String cancelledBy; // CUSTOMER | RESTAURANT | SYSTEM
+    private String rejectionCode; // OUT_OF_STOCK | OVERLOADED | CLOSED | OTHER
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     @org.hibernate.annotations.BatchSize(size = 100)

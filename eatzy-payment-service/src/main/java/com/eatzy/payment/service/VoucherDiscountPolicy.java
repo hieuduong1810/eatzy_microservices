@@ -33,8 +33,22 @@ public final class VoucherDiscountPolicy {
             return false;
         if (v.getRestaurantIds() != null && !v.getRestaurantIds().isEmpty()
                 && !v.getRestaurantIds().contains(restaurant)) return false;
+        if (!inTimeWindow(v, now)) return false;
         return v.getUsageLimitPerUser() == null || v.getUsageLimitPerUser() > 0
                 && customer != null && customer > 0 && usage >= 0 && usage < v.getUsageLimitPerUser();
+    }
+    /** Khung giờ và thứ áp dụng (giờ Việt Nam); không khai thì áp dụng cả ngày. */
+    static boolean inTimeWindow(Voucher v, Instant now) {
+        if (v.getStartHour() == null || v.getEndHour() == null) return true;
+        java.time.ZonedDateTime vn = now.atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        int h = vn.getHour();
+        boolean inside = v.getStartHour() <= v.getEndHour()
+                ? h >= v.getStartHour() && h < v.getEndHour()
+                : h >= v.getStartHour() || h < v.getEndHour();
+        if (!inside) return false;
+        String days = v.getDaysOfWeek();
+        return days == null || days.isBlank()
+                || java.util.Arrays.asList(days.split(",")).contains(String.valueOf(vn.getDayOfWeek().getValue()));
     }
     public static BigDecimal discount(List<Voucher> vouchers, BigDecimal subtotal, BigDecimal delivery) {
         validateOrderAmounts(subtotal, delivery);

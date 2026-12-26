@@ -401,6 +401,7 @@ public class ReviewService {
         review.setOrderId(orderId);
         review.setReviewTarget(reviewTarget);
         review.setTargetName(targetNameObj);
+        review.setRestaurantId(restaurantId);
         Map<?, ?> targetData =
                 (Map<?, ?>)
                         orderRes.get(reviewTarget.equals("restaurant") ? "restaurant" : "driver");
@@ -465,7 +466,13 @@ public class ReviewService {
             currentReview.setComment(inputReview.getComment());
         }
         if (inputReview.getReply() != null) {
+            String source = inputReview.getReplySource() == null ? "MANUAL" : inputReview.getReplySource();
+            if (!source.equals("MANUAL") && !source.equals("AI_ASSISTED"))
+                throw new IdInvalidException("replySource must be MANUAL or AI_ASSISTED");
             currentReview.setReply(inputReview.getReply());
+            currentReview.setRepliedAt(Instant.now());
+            currentReview.setReplySource(source);
+            if (inputReview.getAiDraftId() != null) currentReview.setAiDraftId(inputReview.getAiDraftId());
         }
 
         Review updatedReview = reviewRepository.save(currentReview);

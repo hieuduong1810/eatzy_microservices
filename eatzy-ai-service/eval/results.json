@@ -1,0 +1,951 @@
+{
+  "extraction": {
+    "n_reviews_with_text": 5812,
+    "micro": {
+      "precision": 1.0,
+      "recall": 0.889,
+      "f1": 0.941
+    },
+    "per_code": {
+      "BLAND": {
+        "precision": 1.0,
+        "recall": 0.922,
+        "f1": 0.96,
+        "support": 103
+      },
+      "BOX_DAMAGED": {
+        "precision": 1.0,
+        "recall": 0.902,
+        "f1": 0.949,
+        "support": 41
+      },
+      "COLD_FOOD": {
+        "precision": 1.0,
+        "recall": 0.954,
+        "f1": 0.976,
+        "support": 87
+      },
+      "DIRTY": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 16
+      },
+      "EXPENSIVE": {
+        "precision": 1.0,
+        "recall": 0.862,
+        "f1": 0.926,
+        "support": 65
+      },
+      "LATE": {
+        "precision": 1.0,
+        "recall": 0.857,
+        "f1": 0.923,
+        "support": 7
+      },
+      "MISSING_ITEM": {
+        "precision": 1.0,
+        "recall": 0.934,
+        "f1": 0.966,
+        "support": 61
+      },
+      "NOT_FRESH": {
+        "precision": 1.0,
+        "recall": 0.903,
+        "f1": 0.949,
+        "support": 31
+      },
+      "RUDE": {
+        "precision": 1.0,
+        "recall": 0.889,
+        "f1": 0.941,
+        "support": 54
+      },
+      "SAUCE_SPILL": {
+        "precision": 1.0,
+        "recall": 0.882,
+        "f1": 0.938,
+        "support": 85
+      },
+      "SMALL": {
+        "precision": 1.0,
+        "recall": 0.826,
+        "f1": 0.905,
+        "support": 92
+      },
+      "TOO_SALTY": {
+        "precision": 1.0,
+        "recall": 0.929,
+        "f1": 0.963,
+        "support": 14
+      },
+      "TOO_SPICY": {
+        "precision": 1.0,
+        "recall": 0.55,
+        "f1": 0.71,
+        "support": 20
+      }
+    },
+    "caveat": "Văn bản do mẫu sinh ra: kết quả này là cận trên, chưa phải độ chính xác trên văn bản người thật."
+  },
+  "incident_detection": {
+    "scenarios": {
+      "S1": {
+        "restaurant": "ga_a",
+        "issue": "SAUCE_SPILL",
+        "start": "2026-10-05",
+        "first_alert": "2026-10-14",
+        "delay_days": 9
+      },
+      "S3": {
+        "restaurant": "bun_c",
+        "issue": "BLAND",
+        "start": "2026-11-02",
+        "first_alert": "2026-11-08",
+        "delay_days": 6
+      },
+      "S14": {
+        "restaurant": "com_b",
+        "issue": "TOO_SALTY",
+        "start": "2026-11-09",
+        "first_alert": "2026-11-13",
+        "delay_days": 4
+      }
+    },
+    "restaurant_week_scans": 150,
+    "false_alarms": 2,
+    "false_alarm_rate": 0.013
+  },
+  "shrinkage": {
+    "ga_a_flagged_by_cutoff": {
+      "2026-11-22": {
+        "two_period": [],
+        "cusum": []
+      },
+      "2026-11-29": {
+        "two_period": [],
+        "cusum": [
+          "Đùi gà"
+        ]
+      },
+      "2026-12-06": {
+        "two_period": [
+          "Đùi gà"
+        ],
+        "cusum": [
+          "Đùi gà"
+        ]
+      },
+      "2026-12-08": {
+        "two_period": [
+          "Đùi gà"
+        ],
+        "cusum": [
+          "Đùi gà"
+        ]
+      }
+    },
+    "s9": {
+      "two_period": {
+        "Đùi gà": {
+          "first_alert": "2026-12-06",
+          "delay_days": 13
+        },
+        "Ức gà": {
+          "first_alert": null,
+          "delay_days": null
+        }
+      },
+      "cusum": {
+        "Đùi gà": {
+          "first_alert": "2026-11-29",
+          "delay_days": 6
+        },
+        "Ức gà": {
+          "first_alert": null,
+          "delay_days": null
+        }
+      }
+    },
+    "false_alarms_weekly_scan": {
+      "two_period": {
+        "series_weeks": 708,
+        "false_flags": 3,
+        "distinct_series": [
+          "com_g/Trứng",
+          "pizza_e/Hộp giấy",
+          "pizza_e/Phô mai"
+        ]
+      },
+      "cusum": {
+        "series_weeks": 708,
+        "false_flags": 1,
+        "distinct_series": [
+          "com_a/Nước mắm"
+        ]
+      }
+    },
+    "flags_final_state_other_restaurants": {
+      "two_period": 0,
+      "cusum": 0
+    },
+    "injection_power": {
+      "0.04": {
+        "two_period": {
+          "detected": 46,
+          "total": 81,
+          "rate": 0.568,
+          "mean_delay_periods": 1.33
+        },
+        "cusum": {
+          "detected": 69,
+          "total": 81,
+          "rate": 0.852,
+          "mean_delay_periods": 1.43
+        }
+      },
+      "0.06": {
+        "two_period": {
+          "detected": 81,
+          "total": 81,
+          "rate": 1.0,
+          "mean_delay_periods": 0.98
+        },
+        "cusum": {
+          "detected": 76,
+          "total": 81,
+          "rate": 0.938,
+          "mean_delay_periods": 0.59
+        }
+      },
+      "0.08": {
+        "two_period": {
+          "detected": 81,
+          "total": 81,
+          "rate": 1.0,
+          "mean_delay_periods": 0.95
+        },
+        "cusum": {
+          "detected": 77,
+          "total": 81,
+          "rate": 0.951,
+          "mean_delay_periods": 0.3
+        }
+      },
+      "0.12": {
+        "two_period": {
+          "detected": 81,
+          "total": 81,
+          "rate": 1.0,
+          "mean_delay_periods": 0.94
+        },
+        "cusum": {
+          "detected": 79,
+          "total": 81,
+          "rate": 0.975,
+          "mean_delay_periods": 0.11
+        }
+      }
+    },
+    "config": {
+      "cusum": {
+        "warmup": 6,
+        "k": 0.5,
+        "h": 5.0,
+        "sd_floor": 0.01,
+        "min_excess": 0.03
+      },
+      "note": "Chu kỳ kiểm kê là mỗi Chủ nhật nên độ trễ tối thiểu của S9 (bắt đầu thứ Hai 23/11) là 6 ngày. Tham số CUSUM chọn trên dữ liệu lần sinh trước (seed 2026, chưa có S10), đo lại trên dữ liệu sinh lại."
+    }
+  },
+  "forecast": {
+    "wape_model": 0.3109,
+    "wape_roll7": 0.326,
+    "wape_roll_dow": 0.3339,
+    "pinball50_model": 2.1001,
+    "pinball50_roll7": 2.2019,
+    "coverage_80": 0.8705,
+    "restaurants": 15
+  },
+  "stock_policy": {
+    "profit_newsvendor": 363785770,
+    "profit_baseline": 360556480,
+    "gain_pct": 0.9,
+    "units_served_newsvendor": 14971,
+    "units_served_baseline": 15036,
+    "all_folds": {
+      "days": 42,
+      "gain_pct_by_fold": [
+        0.9,
+        1.97,
+        1.37
+      ],
+      "gain_pct": 1.41,
+      "gain_ci95_pct": [
+        -0.07,
+        3.14
+      ],
+      "restaurants_better": "8/15",
+      "totals": {
+        "baseline": {
+          "profit": 1047560630,
+          "served": 43904,
+          "wasted": 13111,
+          "waste_cost": 177399870
+        },
+        "interpolated": {
+          "profit": 1038633950,
+          "served": 45208,
+          "wasted": 16979,
+          "waste_cost": 228564450
+        },
+        "newsvendor": {
+          "profit": 1062296490,
+          "served": 43944,
+          "wasted": 12676,
+          "waste_cost": 170473710
+        }
+      },
+      "wasted_units_change_pct": -3.3,
+      "waste_cost_change_pct": -3.9
+    },
+    "interpolated": {
+      "gain_pct_by_fold": [
+        -1.17,
+        -0.14,
+        -1.24
+      ],
+      "gain_pct": -0.85,
+      "waste_cost_change_pct": 28.8
+    },
+    "caveat": "Nhu cầu thật xấp xỉ bằng bán + nhu cầu bị mất; baseline = trung bình 7 ngày × 1,1 (xấp xỉ chính sách chủ quán)."
+  },
+  "elasticity": {
+    "dishes": 96,
+    "with_estimate": 50,
+    "reliable": 4,
+    "mae_all": 1.268,
+    "mae_reliable": 0.075,
+    "ci90_coverage_reliable": 1.0
+  },
+  "football_s10": {
+    "forecast_ablation": {
+      "football_restaurants": {
+        "all": {
+          "rows": 1008,
+          "wape_with_event": 0.3499,
+          "wape_without_event": 0.3526,
+          "relative_gain_pct": 0.76
+        },
+        "match": {
+          "rows": 264,
+          "wape_with_event": 0.3394,
+          "wape_without_event": 0.341,
+          "relative_gain_pct": 0.46
+        },
+        "nomatch": {
+          "rows": 744,
+          "wape_with_event": 0.3546,
+          "wape_without_event": 0.3578,
+          "relative_gain_pct": 0.89
+        }
+      },
+      "other_restaurants": {
+        "all": {
+          "rows": 3024,
+          "wape_with_event": 0.3163,
+          "wape_without_event": 0.316,
+          "relative_gain_pct": -0.09
+        },
+        "match": {
+          "rows": 792,
+          "wape_with_event": 0.2951,
+          "wape_without_event": 0.296,
+          "relative_gain_pct": 0.32
+        },
+        "nomatch": {
+          "rows": 2232,
+          "wape_with_event": 0.3239,
+          "wape_without_event": 0.3232,
+          "relative_gain_pct": -0.23
+        }
+      }
+    },
+    "observed_window_ratio": {
+      "football_restaurants": {
+        "1": {
+          "matches": 20,
+          "ratio": 0.963
+        },
+        "2": {
+          "matches": 32,
+          "ratio": 1.154
+        },
+        "3": {
+          "matches": 16,
+          "ratio": 1.236
+        }
+      },
+      "control_com_g_com_b": {
+        "1": {
+          "matches": 10,
+          "ratio": 0.896
+        },
+        "2": {
+          "matches": 16,
+          "ratio": 0.714
+        },
+        "3": {
+          "matches": 8,
+          "ratio": 1.124
+        }
+      }
+    },
+    "hidden_truth": {
+      "uplift_by_importance": {
+        "1": 0.2,
+        "2": 0.27,
+        "3": 0.35
+      },
+      "note": "Hệ số ẩn theo giờ trung bình trên khung đo [giờ đá-1h, giờ đá+2h] xấp xỉ 1,14 (độ lớn 1), 1,20 (2), 1,25 (3), vì giờ cuối khung (sau +120 phút) và 15 phút trước giờ đá không tăng"
+    },
+    "schedule_note": "Lịch bóng đá TỰ ĐẶT (source=SIMULATED), không phải lịch thật; 23 trận gồm 4 trận ngày thường."
+  },
+  "masked_demand_s4": {
+    "estimation_on_stockout_cells": {
+      "all": {
+        "censored_cells": 5055,
+        "true_demand": 83809,
+        "mae_per_cell_raw": 3.98,
+        "mae_per_cell_compensated": 2.57,
+        "bias_pct_raw": -24.0,
+        "bias_pct_compensated": 6.3
+      },
+      "s4": {
+        "censored_cells": 75,
+        "true_demand": 2012,
+        "mae_per_cell_raw": 5.59,
+        "mae_per_cell_compensated": 2.42,
+        "bias_pct_raw": -20.8,
+        "bias_pct_compensated": -1.7
+      }
+    },
+    "forecast_wape_vs_true_demand": {
+      "all_rows": {
+        "wape_no_compensation": 0.3279,
+        "wape_compensated": 0.3041,
+        "relative_gain_pct": 7.24
+      },
+      "censored_rows": {
+        "wape_no_compensation": 0.3622,
+        "wape_compensated": 0.2543,
+        "relative_gain_pct": 29.79
+      },
+      "tra_d_s4_fold": {
+        "wape_no_compensation": 0.1823,
+        "wape_compensated": 0.2278,
+        "relative_gain_pct": -25.0
+      }
+    },
+    "note": "Nhu cầu thật = bán + nhu cầu bị mất (sim_lost_demand). Khách thấy hết món có thể đổi sang món khác nên nhu cầu thật của từng món là cận trên nhẹ."
+  },
+  "trend_s11": {
+    "first_label_cutoff": {
+      "ga_ran_truyen_thong": "2026-11-22",
+      "ga_sot_cay": "2026-12-06"
+    },
+    "per_cutoff": [
+      {
+        "cutoff": "2026-10-04",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": 1.87,
+          "rel_change": 0.21
+        },
+        "ga_ran_truyen_thong": {
+          "label": "STABLE",
+          "z": 2.81,
+          "rel_change": 0.39
+        }
+      },
+      {
+        "cutoff": "2026-10-11",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": -0.16,
+          "rel_change": -0.015
+        },
+        "ga_ran_truyen_thong": {
+          "label": "RISING",
+          "z": 3.5,
+          "rel_change": 0.449
+        }
+      },
+      {
+        "cutoff": "2026-10-18",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": -1.37,
+          "rel_change": -0.121
+        },
+        "ga_ran_truyen_thong": {
+          "label": "RISING",
+          "z": 3.81,
+          "rel_change": 0.458
+        }
+      },
+      {
+        "cutoff": "2026-10-25",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": -1.53,
+          "rel_change": -0.137
+        },
+        "ga_ran_truyen_thong": {
+          "label": "STABLE",
+          "z": 1.67,
+          "rel_change": 0.172
+        }
+      },
+      {
+        "cutoff": "2026-11-01",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": -0.94,
+          "rel_change": -0.09
+        },
+        "ga_ran_truyen_thong": {
+          "label": "STABLE",
+          "z": -1.05,
+          "rel_change": -0.098
+        }
+      },
+      {
+        "cutoff": "2026-11-08",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": -0.82,
+          "rel_change": -0.078
+        },
+        "ga_ran_truyen_thong": {
+          "label": "STABLE",
+          "z": -2.84,
+          "rel_change": -0.244
+        }
+      },
+      {
+        "cutoff": "2026-11-15",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": 1.13,
+          "rel_change": 0.118
+        },
+        "ga_ran_truyen_thong": {
+          "label": "STABLE",
+          "z": -2.69,
+          "rel_change": -0.24
+        }
+      },
+      {
+        "cutoff": "2026-11-22",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": 0.99,
+          "rel_change": 0.107
+        },
+        "ga_ran_truyen_thong": {
+          "label": "DECLINING",
+          "z": -3.08,
+          "rel_change": -0.287
+        }
+      },
+      {
+        "cutoff": "2026-11-29",
+        "ga_sot_cay": {
+          "label": "STABLE",
+          "z": 2.28,
+          "rel_change": 0.266
+        },
+        "ga_ran_truyen_thong": {
+          "label": "STABLE",
+          "z": -2.68,
+          "rel_change": -0.268
+        }
+      },
+      {
+        "cutoff": "2026-12-06",
+        "ga_sot_cay": {
+          "label": "RISING",
+          "z": 3.68,
+          "rel_change": 0.425
+        },
+        "ga_ran_truyen_thong": {
+          "label": "DECLINING",
+          "z": -3.19,
+          "rel_change": -0.313
+        }
+      }
+    ],
+    "false_labels": [
+      {
+        "cutoff": "2026-10-04",
+        "labels": [
+          {
+            "dish_type": "drink",
+            "label": "DECLINING",
+            "z": -4.18,
+            "rel_change": -0.181
+          }
+        ]
+      },
+      {
+        "cutoff": "2026-10-11",
+        "labels": [
+          {
+            "dish_type": "them",
+            "label": "DECLINING",
+            "z": -3.37,
+            "rel_change": -0.156
+          }
+        ]
+      },
+      {
+        "cutoff": "2026-10-18",
+        "labels": [
+          {
+            "dish_type": "pho",
+            "label": "RISING",
+            "z": 4.21,
+            "rel_change": 0.16
+          }
+        ]
+      },
+      {
+        "cutoff": "2026-10-25",
+        "labels": [
+          {
+            "dish_type": "drink",
+            "label": "RISING",
+            "z": 3.56,
+            "rel_change": 0.161
+          }
+        ]
+      },
+      {
+        "cutoff": "2026-11-01",
+        "labels": [
+          {
+            "dish_type": "drink",
+            "label": "RISING",
+            "z": 8.03,
+            "rel_change": 0.387
+          },
+          {
+            "dish_type": "tra_trai_cay",
+            "label": "RISING",
+            "z": 5.44,
+            "rel_change": 0.205
+          },
+          {
+            "dish_type": "combo",
+            "label": "DECLINING",
+            "z": -3.9,
+            "rel_change": -0.385
+          },
+          {
+            "dish_type": "xien",
+            "label": "DECLINING",
+            "z": -3.85,
+            "rel_change": -0.152
+          }
+        ]
+      },
+      {
+        "cutoff": "2026-11-08",
+        "labels": [
+          {
+            "dish_type": "tra_trai_cay",
+            "label": "RISING",
+            "z": 5.6,
+            "rel_change": 0.204
+          },
+          {
+            "dish_type": "combo",
+            "label": "DECLINING",
+            "z": -3.36,
+            "rel_change": -0.352
+          }
+        ]
+      },
+      {
+        "cutoff": "2026-11-15",
+        "labels": []
+      },
+      {
+        "cutoff": "2026-11-22",
+        "labels": []
+      },
+      {
+        "cutoff": "2026-11-29",
+        "labels": []
+      },
+      {
+        "cutoff": "2026-12-06",
+        "labels": []
+      }
+    ],
+    "dish_types_tested": 26,
+    "menu_matrix_ga_a": {
+      "2026-10-25": [
+        {
+          "name": "Gà rán truyền thống",
+          "cls": "Star",
+          "mix": 0.19,
+          "qty": 516
+        },
+        {
+          "name": "Gà sốt cay",
+          "cls": "Star",
+          "mix": 0.1804,
+          "qty": 490
+        }
+      ],
+      "2026-12-06": [
+        {
+          "name": "Gà sốt cay",
+          "cls": "Star",
+          "mix": 0.209,
+          "qty": 558
+        },
+        {
+          "name": "Gà rán truyền thống",
+          "cls": "Star",
+          "mix": 0.1285,
+          "qty": 343
+        }
+      ]
+    },
+    "hidden_truth": "từ 26/10, độ hấp dẫn (logit) ga_sot_cay +0,5 và ga_ran_truyen_thong −0,4 tăng dần tuyến tính trong 6 tuần; chỉ Gà rán A bán hai loại này nên 'toàn khu' thực ra là 1 quán",
+    "caveat": "Tỷ trọng trong 1 quán, không phải 12 quán như thiết kế; chưa có hai quán nền bắt đầu bán gà sốt cay ngày 02/11."
+  },
+  "hours_s12_s13": {
+    "S12_com_b": {
+      "missed": [
+        {
+          "dow": 4,
+          "hour": 21,
+          "views_per_week": 37.5,
+          "est_orders_per_week": 2.2,
+          "est_profit_per_week": 99483
+        },
+        {
+          "dow": 5,
+          "hour": 21,
+          "views_per_week": 30.8,
+          "est_orders_per_week": 1.8,
+          "est_profit_per_week": 81576
+        }
+      ],
+      "expected": "khung 21-23 giờ, thứ Sáu (dow=4) và thứ Bảy (dow=5) nổi nhất",
+      "top_in_expected": 2,
+      "n_listed": 2
+    },
+    "S13_com_g": {
+      "low_hours": [
+        {
+          "hour": 15,
+          "avg_gross_profit": 0,
+          "staff_cost_per_hour": 80000,
+          "orders_per_hour": 0.0
+        },
+        {
+          "hour": 14,
+          "avg_gross_profit": 95,
+          "staff_cost_per_hour": 80000,
+          "orders_per_hour": 0.02
+        },
+        {
+          "hour": 16,
+          "avg_gross_profit": 3072,
+          "staff_cost_per_hour": 80000,
+          "orders_per_hour": 0.07
+        },
+        {
+          "hour": 20,
+          "avg_gross_profit": 35238,
+          "staff_cost_per_hour": 80000,
+          "orders_per_hour": 0.91
+        },
+        {
+          "hour": 10,
+          "avg_gross_profit": 50581,
+          "staff_cost_per_hour": 80000,
+          "orders_per_hour": 1.09
+        }
+      ],
+      "expected": "giờ 14 và 15",
+      "flagged_hours": [
+        15,
+        14,
+        16,
+        20,
+        10
+      ],
+      "hit_14_15": [
+        14,
+        15
+      ]
+    },
+    "other_restaurants_no_ground_truth": {
+      "com_a": {
+        "missed": 0,
+        "low_hours": [
+          16,
+          15,
+          14,
+          20,
+          10
+        ],
+        "top_missed": []
+      },
+      "bun_c": {
+        "missed": 0,
+        "low_hours": [
+          15,
+          16,
+          9,
+          10,
+          14,
+          21
+        ],
+        "top_missed": []
+      },
+      "pho_d": {
+        "missed": 0,
+        "low_hours": [
+          9,
+          14,
+          10,
+          15,
+          16,
+          21
+        ],
+        "top_missed": []
+      },
+      "ga_a": {
+        "missed": 0,
+        "low_hours": [
+          10,
+          15,
+          14,
+          22,
+          11
+        ],
+        "top_missed": []
+      },
+      "pizza_e": {
+        "missed": 0,
+        "low_hours": [
+          10,
+          15,
+          14,
+          22,
+          13,
+          11
+        ],
+        "top_missed": []
+      },
+      "tra_d": {
+        "missed": 0,
+        "low_hours": [
+          13,
+          11,
+          9,
+          22
+        ],
+        "top_missed": []
+      },
+      "tra_e": {
+        "missed": 0,
+        "low_hours": [
+          11,
+          13,
+          9,
+          22,
+          21
+        ],
+        "top_missed": []
+      },
+      "tra_f": {
+        "missed": 0,
+        "low_hours": [
+          9,
+          13,
+          11,
+          22,
+          21
+        ],
+        "top_missed": []
+      },
+      "an_e": {
+        "missed": 0,
+        "low_hours": [
+          13,
+          15,
+          11,
+          12,
+          0,
+          10
+        ],
+        "top_missed": []
+      },
+      "an_h": {
+        "missed": 0,
+        "low_hours": [
+          15,
+          12,
+          11,
+          13,
+          0,
+          10
+        ],
+        "top_missed": []
+      },
+      "lau_f": {
+        "missed": 0,
+        "low_hours": [
+          10,
+          14,
+          13,
+          16,
+          15,
+          22
+        ],
+        "top_missed": []
+      },
+      "chay_h": {
+        "missed": 0,
+        "low_hours": [
+          16,
+          15,
+          14,
+          19,
+          10
+        ],
+        "top_missed": []
+      },
+      "bm_k": {
+        "missed": 0,
+        "low_hours": [
+          10,
+          14,
+          15,
+          13,
+          16
+        ],
+        "top_missed": []
+      }
+    },
+    "note": "Quán khác không có đáp án về giờ lỗ hay nhu cầu bỏ lỡ nên không chấm đúng/sai; số cảnh báo chỉ để xem mức ồn."
+  }
+}

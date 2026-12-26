@@ -53,7 +53,7 @@ spring:
 # JWT
 app:
   jwks:
-    uri: http://eatzy-auth-service:8081/.well-known/jwks.json
+    uri: ${AUTH_JWKS_URI:http://eatzy-auth-service:8081/.well-known/jwks.json}
   services:
     auth-service-url: http://eatzy-auth-service
     restaurant-service-url: http://eatzy-restaurant-service
@@ -62,9 +62,6 @@ app:
     base-distance: 3
     per-km-fee: 5000
     min-fee: 10000
-  commission:
-    restaurant-rate: 0.20
-    driver-rate: 0.15
   cleanup:
     vnpay-expiry-minutes: 15
     restaurant-timeout-minutes: 15

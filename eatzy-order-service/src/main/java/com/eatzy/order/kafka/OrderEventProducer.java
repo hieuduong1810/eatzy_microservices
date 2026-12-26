@@ -32,6 +32,12 @@ public class OrderEventProducer {
         append("order-events", "order-status-changed", event);
     }
 
+    /** Sự kiện giàu thông tin cho Advisor (docs/ai-advisor/contracts/order_status_event.json). */
+    @Transactional
+    public void publishOrderStatusEvent(Map<String, Object> event) {
+        append("order_status_events_topic", String.valueOf(event.get("orderId")), event);
+    }
+
     @Transactional
     public void publishOrderDelivered(OrderDeliveredEvent event) {
         append("order-events", "order-delivered", event);

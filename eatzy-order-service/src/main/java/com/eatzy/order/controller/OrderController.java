@@ -178,6 +178,18 @@ public class OrderController {
                         restaurantId, startDate, endDate));
     }
 
+    @GetMapping("/orders/restaurant/{restaurantId}/report-page")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "@orderAccess.restaurant(#restaurantId)")
+    public ResponseEntity<List<ResOrderDTO>> getRestaurantReportPage(
+            @PathVariable("restaurantId") Long restaurantId,
+            @RequestParam("startDate") java.time.Instant startDate,
+            @RequestParam("endDate") java.time.Instant endDate,
+            @RequestParam(value = "beforeId", required = false) Long beforeId) {
+        return ResponseEntity.ok(
+                orderService.getRestaurantReportPage(restaurantId, startDate, endDate, beforeId));
+    }
+
     @GetMapping("/orders/my-restaurant")
     @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('RESTAURANT','ADMIN')")
     public ResponseEntity<ResultPaginationDTO> getOrdersByCurrentOwnerRestaurant(

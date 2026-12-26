@@ -53,6 +53,8 @@ async def lifespan(app):
                             socket_connect_timeout=1, socket_timeout=2, max_connections=8, protocol=2)
     disabled = os.getenv("EUREKA_DISABLED", "false").lower() == "true"
     app.state.discovery_ready = disabled
+    from advisor.routes import init_advisor  # Eatzy Advisor: tạo bảng AI khi khởi động
+    await asyncio.to_thread(init_advisor)
     registration = None if disabled else asyncio.create_task(register_discovery(app))
     try:
         yield
@@ -64,6 +66,9 @@ async def lifespan(app):
         await app.state.redis.aclose()
 
 app = FastAPI(title="Eatzy AI Service", lifespan=lifespan)
+from advisor.routes import router as advisor_router  # Eatzy Advisor (docs/ai-advisor)
+app.include_router(advisor_router)
+from advisor.routes_llm import router as _llm_router; app.include_router(_llm_router)  # CH3, CH4: LLM (docs/ai-advisor/20)
 from prometheus_fastapi_instrumentator import Instrumentator
 Instrumentator().instrument(app).expose(app, endpoint="/actuator/prometheus")
 app.add_middleware(CORSMiddleware,

@@ -57,6 +57,8 @@ public interface ReviewRepository
             String targetName,
             org.springframework.data.domain.Pageable pageable);
 
+    List<Review> findByRestaurantIdOrderByCreatedAtDesc(Long restaurantId);
+
     // Report queries
     List<Review> findByReviewTargetAndTargetNameOrderByCreatedAtDesc(
             String reviewTarget, String targetName);

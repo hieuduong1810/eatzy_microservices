@@ -57,4 +57,17 @@ public class Review {
 
     @Column(name = "created_at")
     private Instant createdAt;
+
+    // Eatzy Advisor (docs/ai-advisor/14, I1-I2)
+    @Column(name = "restaurant_id")
+    private Long restaurantId;
+
+    @Column(name = "replied_at")
+    private Instant repliedAt;
+
+    @Column(name = "reply_source")
+    private String replySource; // MANUAL | AI_ASSISTED
+
+    @Column(name = "ai_draft_id")
+    private Long aiDraftId;
 }
