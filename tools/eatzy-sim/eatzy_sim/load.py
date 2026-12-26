@@ -1,21 +1,23 @@
 """Ghi thế giới mô phỏng vào các CSDL của Eatzy (tên cột đọc từ information_schema)."""
-import re, unicodedata
+import hashlib, re, unicodedata, uuid
 from datetime import date, datetime, timedelta
 
 import bcrypt
 import numpy as np
 
-from . import config, db, scenarios, world
+from . import business, config, db, money, scenarios, world
 
-AUTH, REST, ORD, INT, PAY, SIM, AI, CONF = ("eatzy_auth_db", "eatzy_restaurant_db", "eatzy_order_db", "eatzy_interaction_db", "eatzy_payment_db",
-                                      "eatzy_sim_db", "eatzy_ai_db", "eatzy_system_config_db")
+AUTH, REST, ORD, INT, PAY, SIM, AI, CONF, CART, CHAT = (
+    "eatzy_auth_db", "eatzy_restaurant_db", "eatzy_order_db", "eatzy_interaction_db", "eatzy_payment_db", "eatzy_sim_db", "eatzy_ai_db",
+    "eatzy_system_config_db", "eatzy_cart_db", "eatzy_communication_db")
+MARKER = "eatzy_demo_marker"  # CSDL rỗng đánh dấu máy chủ demo; CSDL thật không bao giờ có
+KEEP = {"flyway_schema_history", "roles", "permissions", "permission_role"}
 
-# Cấu hình phí và số dư ví giả lập: thiếu chúng thì ứng dụng từ chối đặt đơn khi demo.
+# Chỉ thêm khóa còn thiếu, không ghi đè giá trị đang có: thiếu các khóa này thì ứng dụng từ chối đặt đơn.
 SYSTEM_CONFIG = [("DELIVERY_BASE_FEE", "15000", "Phí giao cơ bản (VND)"), ("DELIVERY_BASE_DISTANCE", "3", "Quãng đường tính phí cơ bản (km)"),
                  ("DELIVERY_PER_KM_FEE", "5000", "Phí mỗi km tiếp theo (VND)"), ("DELIVERY_MIN_FEE", "10000", "Phí giao tối thiểu (VND)"),
-                 ("DRIVER_SEARCH_RADIUS_KM", "5", "Bán kính tìm tài xế (km)"), ("RESTAURANT_COMMISSION_PERCENT", "15", "Hoa hồng thu của quán (%)"),
-                 ("DRIVER_COMMISSION_PERCENT", "20", "Hoa hồng thu trên phí giao của tài xế (%)"),
-                 # giao diện tài xế và trang quản trị đọc hai khóa _RATE này
+                 ("DRIVER_SEARCH_RADIUS_KM", "5", "Bán kính tìm tài xế (km)"),
+                 # payment-service, giao diện tài xế và trang quản trị cùng đọc hai khóa _RATE này
                  ("RESTAURANT_COMMISSION_RATE", "15", "Hoa hồng thu của quán (%)"), ("DRIVER_COMMISSION_RATE", "20", "Hoa hồng thu trên phí giao của tài xế (%)")]
 
 
@@ -30,20 +32,27 @@ def u(dt):
     return None if dt is None else dt - timedelta(hours=config.TZ_OFFSET_H)
 
 
+def require_demo(conn):
+    """Chặn việc xóa nhầm CSDL thật: chỉ chạy trên máy chủ đã được đánh dấu là CSDL demo."""
+    if not db.run(conn, "select 1 from information_schema.schemata where schema_name=%s", (MARKER,)):
+        raise SystemExit(f"DỪNG: {config.DB['host']}:{config.DB['port']} chưa được đánh dấu là CSDL demo. Không xóa gì cả.\n"
+                         f"Nếu chắc chắn toàn bộ dữ liệu Eatzy ở đó được phép xóa, hãy tự chạy: CREATE DATABASE {MARKER};")
+
+
+def rules(conn):
+    return business.Rules(dict(db.run(conn, f"select config_key, config_value from {CONF}.system_configuration")))
+
+
 def reset(conn):
-    db.truncate(conn, AUTH, ["addresses", "customer_profiles", "driver_profiles", "email_verifications", "permission_role", "users", "roles", "permissions"])
-    db.truncate(conn, REST, ["menu_options", "menu_option_groups", "dishes", "dish_categories", "restaurant_restaurant_type", "restaurant_types", "restaurants",
-                             "dish_ingredients", "ingredient_stock", "stock_transactions", "ingredients", "suppliers", "opening_hours",
-                             "restaurant_closures", "staff_shifts"])
-    db.truncate(conn, ORD, ["order_item_options", "order_items", "voucher_order", "order_earnings_summary", "orders"])
-    db.truncate(conn, INT, ["reviews", "favorites", "user_restaurant_scores", "user_type_scores"])
-    db.truncate(conn, PAY, ["voucher_restaurant", "vouchers", "wallet_transactions", "wallets"])
-    db.truncate(conn, CONF, ["system_configuration"])
+    require_demo(conn)
+    for schema in (AUTH, REST, ORD, INT, PAY, CART, CHAT):  # giữ vai trò, quyền và system_configuration
+        names = [r[0] for r in db.run(conn, "select table_name from information_schema.tables where table_schema=%s and table_type='BASE TABLE'", (schema,))]
+        db.truncate(conn, schema, [n for n in names if n not in KEEP])
     with conn.cursor() as c:
         c.execute(f"drop database if exists {SIM}")
         c.execute(f"create database {SIM} character set utf8mb4")
         c.execute(f"create database if not exists {AI} character set utf8mb4")
-        for t in ("browse_hourly", "dish_stock_snapshot", "dish_stock_event", "event"):
+        for t in ("browse_hourly", "dish_stock_snapshot", "dish_stock_event", "event", "advisor_report", "action_audit", "model_metric"):
             c.execute(f"drop table if exists {AI}.{t}")
     conn.commit()
     db._cols_cache.clear()
@@ -69,14 +78,32 @@ def ddl_aux(conn):
     conn.commit()
 
 
-def seed_world(conn, sim):
+def driver_documents(d):
+    """Hồ sơ đủ mục để tài xế bật nhận đơn được (DriverKycEligibility). Mọi số giấy tờ đều là số giả theo thứ tự tài xế."""
+    n, lat, lon = d["idx"] + 1, *list(world.CLUSTERS.values())[d["idx"] % len(world.CLUSTERS)]
+    img = "https://placehold.co/600x400?text="
+    return dict(national_id_number=f"000000{n:06d}", national_id_front=img + "CCCD+mat+truoc", national_id_back=img + "CCCD+mat+sau", profile_photo=img + "Tai+xe",
+                driver_license_number=f"DEMO{n:06d}", driver_license_class="A1", driver_license_image=img + "Bang+lai", driver_license_expiry=date(2030, 12, 31),
+                bank_name="Ngân hàng Demo", bank_branch="TP. Thủ Đức", bank_account_holder=d["name"], bank_account_number=f"0000{n:06d}", tax_code=f"0000{n:06d}",
+                vehicle_year=2022, vehicle_registration_image=img + "Dang+ky+xe", vehicle_insurance_image=img + "Bao+hiem+xe", vehicle_insurance_expiry=date(2028, 12, 31),
+                vehicle_photo=img + "Xe+may", criminal_record_number=f"LLTP{n:06d}", criminal_record_image=img + "Ly+lich+tu+phap", criminal_record_issue_date=date(2026, 6, 1),
+                current_latitude=round(lat, 6), current_longitude=round(lon, 6))
+
+
+def seed_world(conn, sim, end):
     """users/restaurants/dishes/kho/giờ mở cửa/voucher. Trả về map id."""
     rng = np.random.default_rng(config.SEED + 1)
     pw = bcrypt.hashpw(config.DEMO_PASSWORD.encode(), bcrypt.gensalt(10)).decode()
     now = datetime(2026, 8, 25)
-    db.insert(conn, AUTH, "roles", [dict(id=i + 1, name=n, description=n, active=True, created_at=u(now), created_by="sim") for i, n in
-                                     enumerate(["ADMIN", "CUSTOMER", "DRIVER", "RESTAURANT"])])
-    ROLE = dict(ADMIN=1, CUSTOMER=2, DRIVER=3, RESTAURANT=4)
+    names = ["ADMIN", "CUSTOMER", "DRIVER", "RESTAURANT"]
+    ROLE = dict(db.run(conn, f"select name, id from {AUTH}.roles"))
+    if not ROLE:  # DB vừa được Flyway tạo, chưa có vai trò nào
+        db.insert(conn, AUTH, "roles", [dict(id=i + 1, name=n, description=n, active=True, created_at=u(now), created_by="sim") for i, n in enumerate(names)])
+        ROLE = {n: i + 1 for i, n in enumerate(names)}
+    if set(names) - set(ROLE):
+        raise RuntimeError(f"{AUTH}.roles thiếu vai trò {set(names) - set(ROLE)}")
+    have = {r[0] for r in db.run(conn, f"select config_key from {CONF}.system_configuration")}
+    db.insert(conn, CONF, "system_configuration", [dict(config_key=k, config_value=v, description=d, updated_at=u(now)) for k, v, d in SYSTEM_CONFIG if k not in have])
     users, uid = [], 0
 
     def add_user(name, email, role, age=30, male=True, phone=None):
@@ -95,19 +122,22 @@ def seed_world(conn, sim):
         c["uid"] = add_user(c["name"], f"khach{c['idx'] + 1:04d}@eatzy.test", "CUSTOMER", c["age"], c["male"])
     db.insert(conn, AUTH, "users", users)
     db.insert(conn, AUTH, "customer_profiles", [dict(id=c["idx"] + 1, user_id=c["uid"], hometown="TP.HCM", date_of_birth=date(2026 - c["age"], 6, 15)) for c in sim.customers])
+    phone = {x["id"]: x["phone_number"] for x in users}
+    for c in sim.customers:
+        c["address"] = f"{int(rng.integers(1, 200))} đường nội khu {c['cluster']}, TP. Thủ Đức"
     db.insert(conn, AUTH, "addresses", [dict(id=c["idx"] + 1, customer_id=c["uid"], label="Nhà", latitude=round(c["lat"], 6), longitude=round(c["lon"], 6),
-                                             address_line=f"{int(rng.integers(1, 200))} đường nội khu {c['cluster']}, TP. Thủ Đức") for c in sim.customers])
+                                             address_line=c["address"]) for c in sim.customers])
     st = 1  # StatusEnum.APPROVED (enum lưu theo thứ tự: PENDING=0, APPROVED=1, REJECTED=2)
     db.insert(conn, AUTH, "driver_profiles", [dict(id=d["idx"] + 1, user_id=d["uid"], status="OFFLINE", vehicle_type="MOTORBIKE", vehicle_brand=d["veh"].split()[0],
-                                                   vehicle_model=d["veh"], vehicle_license_plate=f"59-X{int(rng.integers(1000, 9999))}", cod_limit=2000000, average_rating=4.7,
-                                                   completed_trips=0, national_id_status=st, driver_license_status=st, vehicle_registration_status=st,
+                                                   vehicle_model=d["veh"], vehicle_license_plate=f"59-X{int(rng.integers(1000, 9999))}", cod_limit=2000000, average_rating=0,
+                                                   completed_trips=0, **driver_documents(d), national_id_status=st, driver_license_status=st, vehicle_registration_status=st,
                                                    vehicle_insurance_status=st, criminal_record_status=st, profile_photo_status=st, vehicle_photo_status=st,
                                                    bank_account_status=st) for d in sim.drivers])
     # loại quán
     types = list(world.TYPE_NAME)
     db.insert(conn, REST, "restaurant_types", [dict(id=i + 1, name=world.TYPE_NAME[t], slug=slug(world.TYPE_NAME[t]), display_order=i + 1) for i, t in enumerate(types)])
     db.insert(conn, REST, "restaurants", [dict(id=r["id"], name=r["name"], slug=slug(r["name"]), owner_id=owners[r["id"]], status="OPEN", address=f"Cụm {r['cluster']}, TP. Thủ Đức",
-                                               latitude=round(r["lat"], 6), longitude=round(r["lon"], 6), commission_rate=15.0, average_rating=0, one_star_count=0,
+                                               latitude=round(r["lat"], 6), longitude=round(r["lon"], 6), commission_rate=rules(conn).restaurant_pct, average_rating=0, one_star_count=0,
                                                two_star_count=0, three_star_count=0, four_star_count=0, five_star_count=0,
                                                contact_phone=f"028{int(rng.integers(30000000, 39999999))}", description=f"{world.TYPE_NAME[r['type']]} tại {r['cluster']}",
                                                schedule=f"{r['open'][0]}-{r['open'][1]} hằng ngày") for r in sim.R])
@@ -128,7 +158,7 @@ def seed_world(conn, sim):
             dishes.append(dict(id=d["id"], name=d["name"], description=f"{d['name']} - {r['name']}", price=cur, restaurant_id=r["id"], category_id=cat_ids[d["cat"]],
                                availability_quantity=0 if d["perish"] != "LOW" else 999, image_url=None, cost_price=d["cost"], perishability=d["perish"],
                                salvage_rate=d["salv"], batch_size=1, max_daily_qty=None, prep_time_minutes=d["cx"], dish_type=d["dtype"], active=True,
-                               stock_updated_at=u(datetime(2026, 12, 8, 6, 0))))
+                               stock_updated_at=u(datetime(end.year, end.month, end.day, 6, 0))))
             if d["dtype"] in ("tra_sua", "tra_trai_cay", "sinh_to"):
                 gid += 1
                 groups.append(dict(id=gid, group_name="Size", min_choices=0, max_choices=1, dish_id=d["id"]))
@@ -167,71 +197,114 @@ def seed_world(conn, sim):
     for t, rows in (("suppliers", sup_rows), ("ingredients", ing_rows), ("dish_ingredients", bom_rows), ("opening_hours", hours_rows), ("staff_shifts", shift_rows)):
         db.insert(conn, REST, t, rows)
     # voucher chiến dịch (sinh ở run) -> ghi sau khi chạy
-    return dict(owners=owners, opt_ids=opt_ids)
+    return dict(owners=owners, opt_ids=opt_ids, phone=phone, users=[x["id"] for x in users])
 
 
-def seed_demo_base(conn, sim, ids):
-    """Cấu hình phí và ví để đặt được đơn mới khi demo; Advisor không đọc các bảng này."""
-    now = datetime(2026, 8, 25)
-    db.insert(conn, CONF, "system_configuration", [dict(id=i + 1, config_key=k, config_value=v, description=d, updated_at=u(now)) for i, (k, v, d) in enumerate(SYSTEM_CONFIG)])
-    # người dùng số 1 (quản trị) giữ ví của sàn: khớp EATZY_PAYMENT_TREASURY_USER_ID trong scripts/local/start-java.ps1
-    opening = [(1, 50_000_000)] + [(x, 0) for x in ids["owners"].values()] + [(d["uid"], 2_000_000) for d in sim.drivers] + [(c["uid"], 2_000_000) for c in sim.customers]
-    db.insert(conn, PAY, "wallets", [dict(id=i + 1, user_id=x, balance=b) for i, (x, b) in enumerate(opening)])
-    db.insert(conn, PAY, "wallet_transactions", [dict(wallet_id=i + 1, amount=b, balance_after=b, transaction_type="DEPOSIT", status="SUCCESS", description="Số dư mở đầu giả lập",
-                                                     created_at=u(now), transaction_date=u(now)) for i, (_, b) in enumerate(opening) if b])
+def demo_vouchers(end):
+    """Mã còn hạn để đặt đơn thử. Áp dụng cho mọi quán nên không lẫn vào phân tích khuyến mãi riêng của từng quán."""
+    today = max(datetime.now().date(), end)
+    common = dict(usage_limit_per_user=config.VOUCHER_PER_USER, start_date=u(datetime(today.year, today.month, today.day)), end_date=u(datetime(today.year, today.month, today.day) + timedelta(days=60)),
+                  total_quantity=1000, remaining_quantity=1000, active=True, source="MANUAL")
+    return [dict(common, code="EATZY20", description="Giảm 20% cho đơn từ 60.000đ, tối đa 30.000đ", discount_type="PERCENTAGE", discount_value=20, min_order_value=60000, max_discount_amount=30000),
+            dict(common, code="FREESHIP15", description="Giảm 15.000đ phí giao cho đơn từ 50.000đ", discount_type="FREESHIP", discount_value=15000, min_order_value=50000, max_discount_amount=None)]
 
 
-def load_results(conn, sim, o, ids):
-    # voucher
-    vid = {}
-    vrows, vr = [], []
-    for i, c in enumerate(o["campaigns"]):
-        vid[c["code"]] = i + 1
-        vrows.append(dict(id=i + 1, code=c["code"], description=f"Giảm {c['pct']}% cho đơn từ {c['min']:,}đ".replace(",", "."), discount_type="PERCENTAGE", discount_value=c["pct"],
-                          min_order_value=c["min"], max_discount_amount=c["cap"], usage_limit_per_user=5,
+def load_results(conn, sim, o, ids, start, end):
+    rng = np.random.default_rng(config.SEED + 8)
+    rl, owners = rules(conn), ids["owners"]
+    demo = [x["uid"] for x in sim.customers[:config.DEMO_ACCOUNTS] + sim.drivers[:config.DEMO_ACCOUNTS]]
+    led, pays = money.build(o["orders"], owners, demo, rng, start, end, rl)
+    # voucher và lượt dùng (đơn hủy thì trả lại lượt)
+    vid = {c["code"]: i + 1 for i, c in enumerate(o["campaigns"])}
+    vo, vres, per_user = [], [], {}
+    for row in o["orders"]:
+        if row["_vcode"]:
+            v, used, cust = vid[row["_vcode"]], row["order_status"] == "DELIVERED", row["_cust"]["uid"]
+            vo.append(dict(order_id=row["id"], voucher_id=v))
+            vres.append(dict(active=used, customer_id=cust, order_id=row["id"], voucher_id=v))
+            if used:
+                per_user.setdefault(v, {})[cust] = per_user.get(v, {}).get(cust, 0) + 1
+    vrows = []
+    for c in o["campaigns"]:
+        v, use = vid[c["code"]], per_user.get(vid[c["code"]], {})
+        vrows.append(dict(id=v, code=c["code"], description=f"Giảm {c['pct']}% cho đơn từ {c['min']:,}đ".replace(",", "."), discount_type="PERCENTAGE", discount_value=c["pct"],
+                          min_order_value=c["min"], max_discount_amount=c["cap"], usage_limit_per_user=config.VOUCHER_PER_USER if max(use.values(), default=0) <= config.VOUCHER_PER_USER else 20,
                           start_date=u(datetime(c["start"].year, c["start"].month, c["start"].day)), end_date=u(datetime(c["end"].year, c["end"].month, c["end"].day, 23, 59)),
-                          total_quantity=5000, remaining_quantity=4000, active=False, source="MANUAL"))
-        vr.append(dict(voucher_id=i + 1, restaurant_id=c["rid"]))
-    db.insert(conn, PAY, "vouchers", vrows)
-    db.insert(conn, PAY, "voucher_restaurant", vr)
+                          total_quantity=5000, remaining_quantity=5000 - sum(use.values()), active=c["end"] > end, source="MANUAL"))
+    db.insert(conn, PAY, "vouchers", vrows + [dict(v, id=len(vrows) + 1 + k) for k, v in enumerate(demo_vouchers(end))])
+    db.insert(conn, PAY, "voucher_restaurant", [dict(voucher_id=vid[c["code"]], restaurant_id=c["rid"]) for c in o["campaigns"]])
     # đơn
-    orders, vo, earn = [], [], []
-    addr = {c["idx"]: f"Địa chỉ khách {c['idx'] + 1}, {c['cluster']}, TP. Thủ Đức" for c in sim.customers}
+    orders, earn, trips, resv, held, held_items = [], [], [], [], [], []
+    items_of = {}
+    for i in o["items"]:
+        items_of.setdefault(i["order_id"], []).append(i)
     time_cols = ("created_at", "preparing_at", "accepted_at", "assigned_at", "ready_at", "picked_up_at", "delivered_at", "rejected_at", "cancelled_at")
     for row in o["orders"]:
         r = {k: v for k, v in row.items() if not k.startswith("_")}
-        cust, drv = row["_cust"], row["_drv"]
-        r["customer_id"] = cust["uid"]
-        r["driver_id"] = drv["uid"] if drv else None
-        r["delivery_address"] = addr[cust["idx"]]
+        cust, drv, oid, done = row["_cust"], row["_drv"], row["id"], row["order_status"] == "DELIVERED"
+        key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"eatzy-sim/{config.SEED}/{oid}"))
+        r.update(customer_id=cust["uid"], driver_id=drv["uid"] if drv else None, delivery_address=cust["address"], customer_name_snapshot=cust["name"],
+                 customer_phone_snapshot=ids["phone"][cust["uid"]], restaurant_name_snapshot=row["_r"]["name"], restaurant_owner_id=owners[row["restaurant_id"]],
+                 restaurant_earning_snapshot=row["_rest_net"], driver_earning_snapshot=row["_drv_net"], request_key=key,
+                 request_fingerprint=hashlib.sha256(key.encode()).hexdigest())
         for k in time_cols:
             r[k] = u(r.get(k))
         orders.append(r)
-        if row["_vcode"] and row["discount_amount"] > 0:
-            vo.append(dict(order_id=row["id"], voucher_id=vid[row["_vcode"]]))
-        if row["order_status"] == "DELIVERED":
-            rc, dc = row["subtotal"] * .15, row["delivery_fee"] * .2
-            earn.append(dict(id=len(earn) + 1, order_id=row["id"], restaurant_id=row["restaurant_id"], driver_id=drv["uid"], delivery_fee=row["delivery_fee"], order_subtotal=row["subtotal"],
-                             restaurant_commission_rate=15, restaurant_commission_amount=rc, restaurant_net_earning=row["subtotal"] - rc, driver_commission_rate=20,
-                             driver_commission_amount=dc, driver_net_earning=row["delivery_fee"] - dc, platform_voucher_cost=row["discount_amount"],
-                             platform_total_earning=rc + dc - row["discount_amount"], recorded_at=u(row["delivered_at"])))
+        held.append(dict(order_id=oid, restaurant_id=row["restaurant_id"], state="CONSUMED" if done else "RELEASED", fingerprint=r["request_fingerprint"], created_at=r["created_at"]))
+        held_items += [dict(order_id=oid, dish_id=i["dish_id"], quantity=i["quantity"]) for i in items_of[oid]]
+        if done:
+            sub, fee, disc = money.dec(row["subtotal"]), money.dec(row["delivery_fee"]), money.dec(row["discount_amount"])
+            rc, dc = sub - row["_rest_net"], fee - row["_drv_net"]
+            earn.append(dict(id=len(earn) + 1, order_id=oid, restaurant_id=row["restaurant_id"], driver_id=drv["uid"], delivery_fee=fee, order_subtotal=sub,
+                             restaurant_commission_rate=rl.restaurant_pct / 100, restaurant_commission_amount=rc, restaurant_net_earning=row["_rest_net"],
+                             driver_commission_rate=rl.driver_pct / 100, driver_commission_amount=dc, driver_net_earning=row["_drv_net"], platform_voucher_cost=disc,
+                             platform_total_earning=rc + dc - disc, recorded_at=r["delivered_at"]))
+            trips.append(dict(order_id=oid, driver_user_id=drv["uid"], completed_at=r["delivered_at"]))
+            resv.append(dict(id=f"{drv['uid']}:{oid}", driver_user_id=drv["uid"], order_id=oid, status="COMPLETED"))
     db.insert(conn, ORD, "orders", orders)
     db.insert(conn, ORD, "voucher_order", vo)
     db.insert(conn, ORD, "order_earnings_summary", earn)
+    db.insert(conn, AUTH, "driver_completed_trips", trips)
+    db.insert(conn, AUTH, "driver_reservations", resv)
+    db.insert(conn, REST, "stock_reservations", held)
+    db.insert(conn, REST, "stock_reservation_items", held_items)
     items, iopts, oi = [], [], 0
     for i in o["items"]:
-        items.append(dict(id=i["id"], order_id=i["order_id"], dish_id=i["dish_id"], quantity=i["quantity"], price_at_purchase=i["price_at_purchase"]))
+        # như OrderItemsValidationHandler: đơn giá là giá món; price_at_purchase là thành tiền gồm cả tuỳ chọn
+        extra = sum(p for _, p in i["opts"])
+        items.append(dict(id=i["id"], order_id=i["order_id"], dish_id=i["dish_id"], quantity=i["quantity"], dish_name_snapshot=i["dish"]["name"],
+                          unit_price_snapshot=i["price_at_purchase"], price_at_purchase=(i["price_at_purchase"] + extra) * i["quantity"]))
         for nm, p in i["opts"]:
             oi += 1
             iopts.append(dict(id=oi, order_item_id=i["id"], menu_option_id=ids["opt_ids"].get((i["dish_id"], nm)), option_name=nm, price_at_purchase=p))
     db.insert(conn, ORD, "order_items", items)
     db.insert(conn, ORD, "order_item_options", iopts)
+    # tiền
+    db.insert(conn, PAY, "order_payments", [dict(p, created_at=u(p["created_at"]), expires_at=u(p["expires_at"])) for p in pays.values()])
+    db.insert(conn, PAY, "voucher_reservations", vres)
+    wallet = {x: k + 1 for k, x in enumerate(ids["users"])}
+    db.insert(conn, PAY, "wallets", [dict(id=w, user_id=x, balance=led.balance[x]) for x, w in wallet.items()])
+    db.insert(conn, PAY, "wallet_transactions", [dict(id=k + 1, wallet_id=wallet[x["user"]], amount=x["amount"], balance_after=x["balance_after"], order_id=x["order_id"],
+                                                      transaction_type=x["transaction_type"], description=x["description"], status="SUCCESS", created_at=u(x["ts"]),
+                                                      transaction_date=u(x["ts"])) for k, x in enumerate(led.rows)])
     # đánh giá
     revs = []
     for k, rv in enumerate(o["reviews"]):
         revs.append(dict(id=k + 1, order_id=rv["order_id"], customer_id=rv["_cust"]["uid"], review_target="restaurant", target_id=rv["restaurant_id"], target_name=rv["name"], rating=rv["rating"], comment=rv["comment"],
                          reply=rv["reply"], created_at=u(rv["created_at"]), restaurant_id=rv["restaurant_id"], replied_at=u(rv["replied_at"]), reply_source=rv["reply_source"]))
+    # đánh giá tài xế (chỉ có sao): ít hơn và phần lớn 5 sao, trừ khi giao lâu; nằm sau các đánh giá quán nên không đổi mã đánh giá nào
+    stars = {}
+    for row in o["orders"]:
+        if row["order_status"] == "DELIVERED" and rng.random() < .05:
+            slow = row["delivered_at"] - row["created_at"] > timedelta(minutes=60)
+            star = int(rng.choice([1, 2, 3, 4, 5], p=[.15, .15, .3, .25, .15] if slow else [.01, .01, .04, .17, .77]))
+            stars.setdefault(row["_drv"]["uid"], []).append(star)
+            revs.append(dict(id=len(revs) + 1, order_id=row["id"], customer_id=row["_cust"]["uid"], review_target="driver", target_id=row["_drv"]["uid"], target_name=row["_drv"]["name"],
+                             rating=star, comment=None, reply=None, created_at=u(row["delivered_at"] + timedelta(minutes=8)), restaurant_id=row["restaurant_id"], replied_at=None, reply_source=None))
     db.insert(conn, INT, "reviews", revs)
+    # điểm sao được service tính lại từ bảng projection mỗi khi có đánh giá mới
+    for schema, target in ((REST, "restaurant"), (AUTH, "driver")):
+        db.insert(conn, schema, "review_rating_projection", [dict(review_id=x["id"], target_id=x["target_id"], revision=0, rating=x["rating"]) for x in revs if x["review_target"] == target])
     # điểm sao của quán
     by = {}
     for rv in o["reviews"]:
@@ -246,7 +319,7 @@ def load_results(conn, sim, o, ids):
             if row["order_status"] == "DELIVERED":
                 delivered[row["_drv"]["uid"]] = delivered.get(row["_drv"]["uid"], 0) + 1
         for uidx, n in delivered.items():
-            c.execute(f"update {AUTH}.driver_profiles set completed_trips=%s where user_id=%s", (n, uidx))
+            c.execute(f"update {AUTH}.driver_profiles set completed_trips=%s, average_rating=%s where user_id=%s", (n, round(float(np.mean(stars.get(uidx, [0]))), 2), uidx))
         # tồn món hôm nay = lượng mở cửa của ngày cuối
         last = max(s[0] for s in o["snap"])
         for s in o["snap"]:
@@ -261,7 +334,7 @@ def load_results(conn, sim, o, ids):
     stocks = []
     for rid, m in o["ing_state"].items():
         for iid, st in m.items():
-            stocks.append(dict(ingredient_id=iid, restaurant_id=rid, on_hand_qty=round(max(st["sys"], 0), 4), last_stocktake_at=None, updated_at=u(datetime(2026, 12, 9))))
+            stocks.append(dict(ingredient_id=iid, restaurant_id=rid, on_hand_qty=round(max(st["sys"], 0), 4), last_stocktake_at=None, updated_at=u(datetime(end.year, end.month, end.day) + timedelta(days=1))))
     db.insert(conn, REST, "ingredient_stock", stocks)
     # đáp án ẩn và bảng cho AI
     db.insert(conn, SIM, "sim_scenario", [dict(code=c, restaurant_key=k, restaurant_id=next(r["id"] for r in sim.R if r["key"] == k), from_date=a, to_date=b, description=d, trace=t)

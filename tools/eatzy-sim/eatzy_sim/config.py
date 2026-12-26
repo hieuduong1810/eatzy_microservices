@@ -8,6 +8,10 @@ N_DRIVERS = int(os.getenv("SIM_DRIVERS", "60"))
 SCALE = float(os.getenv("SIM_SCALE", "1.0"))  # nhân số đơn nền của mọi quán
 LAT0, LON0 = 10.8700, 106.8000  # làng đại học, TP. Thủ Đức
 TZ_OFFSET_H = 7
+VOUCHER_PER_USER = 5
+PAYMENT_MIX = (.45, .30, .25)  # COD, WALLET, VNPAY
+TREASURY_ID = 1  # tài khoản quản trị giữ quỹ sàn; phải trùng EATZY_PAYMENT_TREASURY_USER_ID của payment-service
+DEMO_ACCOUNTS = 10  # số khách và tài xế đầu tiên được nạp sẵn tiền để đặt đơn thử
 
 DB = dict(
     host=os.getenv("DB_HOST", "host.docker.internal"),
