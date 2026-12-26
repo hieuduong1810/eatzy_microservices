@@ -4,7 +4,7 @@ import java.util.zip.ZipFile
 // File: eatzy-microservices/build.gradle.kts
 plugins {
     java
-    id("org.springframework.boot") version "4.0.9" apply false
+    id("org.springframework.boot") version "4.0.11" apply false
     id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -22,9 +22,10 @@ subprojects {
 
     // Security patches within compatible major lines; audit resolved artifacts, not declared versions.
     mapOf(
-        "jackson-2-bom.version" to "2.21.8",
-        "netty.version" to "4.2.19.Final",
-        "tomcat.version" to "11.0.27",
+        "jackson-2-bom.version" to "2.21.9",
+        "netty.version" to "4.2.22.Final",
+        "tomcat.version" to "11.0.30",
+        "kafka.version" to "4.2.2",
         "httpclient5.version" to "5.6.5",
         "httpcore5.version" to "5.4.4",
         "log4j2.version" to "2.26.1",
