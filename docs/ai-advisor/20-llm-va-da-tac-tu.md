@@ -115,16 +115,19 @@ Kiểm thử: `python -m pytest tests/test_llm.py` (cần `pip install pytest`, 
 ## 6. Cách đo và kết quả
 
 ### 6.1 CH3: từ điển so với nhãn mô hình (đã đo, 400 đánh giá, không cần khóa)
-Lệnh `score_labels`. Micro trên 13 mã vấn đề: precision 0,916, recall 0,980, F1 0,947 (197 đúng, 18 dư, 4 sót).
+Đo lại 25/12/2026 đúng như lúc chạy thật (`reviews.load` bỏ tên món của quán khỏi câu trước khi dò), lệnh `python -m eval.run_llm_eval --dictionary-only`: precision 1,000, recall 0,980, **F1 0,990** (197 đúng, 0 dư, 4 sót: `LATE` 1, `TOO_SPICY` 3).
 
-Lỗi đáng chú ý: `COLD_FOOD` precision 0,581 (13 dư) và `TOO_SALTY` precision 0,625 (3 dư). Nguyên nhân khả dĩ (chưa kiểm từng dòng): mẫu `nguoi` của `COLD_FOOD` khớp "nguội" trong tên món "thịt nguội" và cả "người" trong "(1 người)" sau khi bỏ dấu, còn `TOO_SALTY` khớp "mặn" trong tên món "xôi mặn". `reviews.load` loại tên món trước khi dò, nhưng bộ đo này gọi `analyze_text` không truyền tên món để so công bằng với LLM (LLM cũng không được cho danh sách tên món). Vì vậy 0,947 là F1 của từ điển **không có danh sách tên món**.
+Không truyền tên món (cách đo cũ, lệnh `score_labels`): precision 0,916, recall 0,980, F1 0,947 (197 đúng, 18 dư, 4 sót).
+
+Lỗi đáng chú ý khi không truyền tên món: `COLD_FOOD` precision 0,581 (13 dư) và `TOO_SALTY` precision 0,625 (3 dư). Nguyên nhân khả dĩ (chưa kiểm từng dòng): mẫu `nguoi` của `COLD_FOOD` khớp "nguội" trong tên món "thịt nguội" và cả "người" trong "(1 người)" sau khi bỏ dấu, còn `TOO_SALTY` khớp "mặn" trong tên món "xôi mặn". Vì vậy 0,947 là F1 của từ điển **không có danh sách tên món**, không phải của bộ trích xuất đang chạy trong hệ thống. LLM cũng không được cho danh sách tên món.
 
 ### 6.2 CH3: Gemini so với nhãn do mô hình gán (đã chạy)
 Chạy `gemini-3.5-flash-lite`, 400 đánh giá, lô 10 đánh giá mỗi lần gọi, nhiệt độ 0, lần chạy 23/12/2026 (`eval/llm_eval.json`, khối `ch3`). Không có phần tử nào phải rơi về từ điển và không có vấn đề nào bị loại vì thiếu trích dẫn trong lần chạy cuối.
 
 | Bộ trích xuất | Mã vấn đề: P / R / F1 (micro) | F1 cặp (khía cạnh, cảm xúc) | Độ chính xác cảm xúc | Khớp tuyệt đối tập mã |
 |---|---|---|---|---|
-| Từ điển (không có tên món) | 0,916 / 0,980 / 0,947 | 0,967 | 0,915 | 0,950 |
+| Từ điển, có bỏ tên món (đang dùng) | 1,000 / 0,980 / 0,990 | 0,984 | 0,940 | 0,990 |
+| Từ điển, không có tên món | 0,916 / 0,980 / 0,947 | 0,967 | 0,915 | 0,950 |
 | Gemini zero-shot | 0,995 / 0,980 / 0,987 | 0,935 | 0,965 | 0,988 |
 | Gemini few-shot | 1,000 / 0,970 / 0,985 | 0,939 | 0,958 | 0,985 |
 
@@ -132,8 +135,8 @@ Chi phí zero-shot: 40 lần gọi, 65.340 token (33.484 vào, 31.856 ra), ướ
 
 Đọc kết quả:
 - Đây là độ đồng thuận với **một bộ gán là mô hình khác** (Claude), trên văn bản do mẫu câu sinh ra. Hai mô hình cùng có xu hướng hiểu câu như nhau và văn bản rất sạch, nên F1 gần 1 là **cận trên**, không nói về đánh giá người thật. Few-shot không tốt hơn zero-shot một cách đo được (chênh 0,002, trong sai số của 4 trường hợp).
-- Cả Gemini và từ điển đều có recall 0,97-0,98 (sót 4-6 vấn đề trên 201 vấn đề trong nhãn); chưa phân tích từng trường hợp sót. Lợi thế của LLM so với từ điển ở đây là **precision** (0,995 so với 0,916; từ điển bị tên món và "(1 người)" đánh lừa vì không được truyền tên món) và cảm xúc.
-- F1 cặp (khía cạnh, cảm xúc) của LLM thấp hơn từ điển (0,935 so với 0,967) với precision cặp chỉ 0,897: LLM nêu nhiều cặp hơn nhãn; chưa phân tích nguyên nhân (có thể do quy ước gán khía cạnh khen).
+- Cả Gemini và từ điển đều có recall 0,97-0,98 (sót 4-6 vấn đề trên 201 vấn đề trong nhãn); chưa phân tích từng trường hợp sót. So với từ điển đang dùng, LLM **ngang nhau** về mã vấn đề (0,987 so với 0,990) và chỉ hơn ở cảm xúc chung (0,965 so với 0,940). LLM chỉ hơn về precision khi từ điển không được truyền tên món.
+- F1 cặp (khía cạnh, cảm xúc) của LLM thấp hơn từ điển (0,935 so với 0,984) với precision cặp chỉ 0,897: LLM nêu nhiều cặp hơn nhãn; chưa phân tích nguyên nhân (có thể do quy ước gán khía cạnh khen).
 - Chi tiết từng mã nằm trong `eval/llm_eval.json`.
 ### 6.3 CH4: đa tác tử so với một tác tử
 36 câu hỏi (12 mẫu × 3 cách hỏi; tra cứu, chẩn đoán, dự báo, chiến lược, tổng hợp), mỗi cách hỏi trên một quán khác nhau (quán 8, 9, 6). Đáp án là kết quả công cụ **chạy trực tiếp** (độc lập với vết của tác tử). Chỉ số mỗi cấu hình A–D:

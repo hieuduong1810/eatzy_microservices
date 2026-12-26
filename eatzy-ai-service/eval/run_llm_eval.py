@@ -51,10 +51,13 @@ def ch3(client_factory, limit=None, few_shot_too=True):
                     sentiment_accuracy=round(sum(g[i]["sentiment"] == p[i]["sentiment"] for i in ids) / len(ids), 3),
                     issue_set_exact_match=L.exact_match(g, p, "issues"), **(extra or {}))
 
-    dic = []
-    for i in items:
-        dic.append(extract._fallback(i["id"], i["comment"], i["rating"]))
-    out["dictionary"] = score(dic)
+    # từ điển phải được đo đúng như lúc chạy thật (reviews.load): bỏ tên món của quán khỏi câu trước khi dò
+    rest = {int(r["review_id"]): int(r["restaurant_id"]) for r in sample}
+    names = {r: reviews.dish_names(r) for r in set(rest.values())}
+    out["dictionary"] = score([extract._fallback(i["id"], i["comment"], i["rating"], names[rest[i["id"]]]) for i in items])
+    out["dictionary_no_dish_names"] = score([extract._fallback(i["id"], i["comment"], i["rating"]) for i in items])
+    if client_factory is None:
+        return out
     for name, fs in (("llm_zero_shot", False), ("llm_few_shot", True)):
         if fs and not few_shot_too:
             continue
@@ -338,6 +341,7 @@ def main():
     ap.add_argument("--ch3", action="store_true")
     ap.add_argument("--ch4", action="store_true")
     ap.add_argument("--rescore", action="store_true", help="chấm lại CH4 từ các câu trả lời đã lưu, sau khi đổi critic.py")
+    ap.add_argument("--dictionary-only", action="store_true", help="CH3: chỉ chấm lại từ điển, giữ nguyên kết quả Gemini đã lưu (không cần khóa)")
     ap.add_argument("--restaurant-id", type=int)
     ap.add_argument("--limit", type=int, help="giới hạn số mẫu/câu hỏi (chạy thử rẻ)")
     ap.add_argument("--selftest", action="store_true")
@@ -346,6 +350,12 @@ def main():
     if a.selftest:
         r = ch3(selftest_client, limit=a.limit or 40, few_shot_too=True)
         print(json.dumps(dict(selftest=True, note="client giả: số liệu KHÔNG phải kết quả đo", ch3_micro_dictionary=r["dictionary"]["issues"]["micro"]), ensure_ascii=False, indent=1))
+        return
+    if a.dictionary_only:
+        prev = json.loads(Path(a.out).read_text(encoding="utf-8"))
+        prev["ch3"] |= ch3(None)
+        Path(a.out).write_text(json.dumps(prev, ensure_ascii=False, indent=2), encoding="utf-8")
+        print({k: prev["ch3"][k]["issues"]["micro"] for k in ("dictionary", "dictionary_no_dish_names", "llm_zero_shot")})
         return
     both = not (a.ch3 or a.ch4 or a.rescore)
     get_client()  # ném LLMUnavailable sớm, rõ ràng nếu thiếu khóa

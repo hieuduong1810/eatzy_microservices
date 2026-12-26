@@ -54,13 +54,18 @@ def analyze_text(text: str, rating: int, dish_names=()):
     return issues, pos
 
 
+def dish_names(rid: int) -> list[str]:
+    """Tên món của quán (đã bỏ dấu, dài trước) để bỏ khỏi câu trước khi dò từ điển."""
+    return sorted({norm(n) for n in db.q("select name from eatzy_restaurant_db.dishes where restaurant_id=:r", r=rid)["name"]} | {"ga cay"}, key=len, reverse=True)
+
+
 def load(rid: int, since: date | None = None) -> pd.DataFrame:
     df = db.q("""select id, rating, comment, reply, replied_at, reply_source, date(date_add(created_at, interval 7 hour)) as day, created_at, order_id
                  from eatzy_interaction_db.reviews where restaurant_id=:r and review_target='restaurant'""", r=rid)
     df["day"] = pd.to_datetime(df["day"]).dt.date
     if since:
         df = df[df["day"] >= since]
-    names = sorted({norm(n) for n in db.q("select name from eatzy_restaurant_db.dishes where restaurant_id=:r", r=rid)["name"]} | {"ga cay"}, key=len, reverse=True)
+    names = dish_names(rid)
     ex = df.apply(lambda r: analyze_text(r["comment"], int(r["rating"]), names), axis=1)
     df["issues"] = [e[0] for e in ex]
     df["positives"] = [e[1] for e in ex]

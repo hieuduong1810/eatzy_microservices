@@ -55,8 +55,8 @@ FEW_SHOT = """Ví dụ minh họa (id chỉ để minh họa):
 """
 
 
-def _fallback(rid_, comment: str, rating) -> dict:
-    issues, pos = reviews.analyze_text(comment or "", int(rating or 0), ())
+def _fallback(rid_, comment: str, rating, dish_names=()) -> dict:
+    issues, pos = reviews.analyze_text(comment or "", int(rating or 0), dish_names)
     aspects = [dict(aspect=playbook.ISSUES[c]["aspect"], sentiment="negative") for c in issues] + [dict(aspect=a, sentiment="positive") for a in pos]
     sent = "mixed" if issues and pos else ("negative" if issues else ("positive" if pos or int(rating or 0) >= 4 else "neutral"))
     return dict(id=rid_, sentiment=sent, issues=list(issues), aspects=aspects, quotes={}, source="dictionary_fallback")
