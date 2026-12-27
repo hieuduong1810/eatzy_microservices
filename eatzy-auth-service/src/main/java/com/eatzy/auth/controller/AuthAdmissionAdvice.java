@@ -10,7 +10,13 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {AuthController.class, EmailVerificationController.class})
+@RestControllerAdvice(
+        assignableTypes = {
+            AuthController.class,
+            EmailVerificationController.class,
+            PasswordController.class,
+            MediaFileController.class
+        })
 public class AuthAdmissionAdvice {
     @ExceptionHandler(AuthAdmissionException.class)
     public ResponseEntity<RestResponse<Object>> rejected(AuthAdmissionException ex) {

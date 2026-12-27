@@ -40,6 +40,31 @@ public class UserService {
 
     @Transactional
     public User handleCreateUser(User user) {
+        // check role
+        Role role =
+                user.getRole() == null
+                        ? this.roleService.getRoleByName("CUSTOMER")
+                        : this.roleService.getRoleById(user.getRole().getId());
+        if (role == null || !role.isActive() || !"CUSTOMER".equalsIgnoreCase(role.getName())) {
+            throw new IllegalArgumentException(
+                    "Public registration requires the active CUSTOMER role");
+        }
+        return createInactive(user, role);
+    }
+
+    /**
+     * An account for somebody who applies as a driver. The role alone lets them send in their
+     * documents; going online also takes documents that an administrator approved.
+     */
+    @Transactional
+    public User handleCreateDriver(User user) {
+        Role role = this.roleService.getRoleByName("DRIVER");
+        if (role == null || !role.isActive())
+            throw new IllegalStateException("Driver registration requires the active DRIVER role");
+        return createInactive(user, role);
+    }
+
+    private User createInactive(User user, Role role) {
         if (user.getId() != null)
             throw new IllegalArgumentException("Registration must not include an existing user ID");
         if (user.getCustomerProfile() != null
@@ -57,24 +82,8 @@ public class UserService {
         user.setAccountBlocked(false);
         // Set user as inactive until email verification
         user.setIsActive(false);
-
-        // check role
-        Role role =
-                user.getRole() == null
-                        ? this.roleService.getRoleByName("CUSTOMER")
-                        : this.roleService.getRoleById(user.getRole().getId());
-        if (role == null || !role.isActive() || !"CUSTOMER".equalsIgnoreCase(role.getName())) {
-            throw new IllegalArgumentException(
-                    "Public registration requires the active CUSTOMER role");
-        }
         user.setRole(role);
-
-        User savedUser = this.userRepository.save(user);
-
-        // TODO: Send verification email with OTP
-        // EmailVerificationService will be added later
-
-        return savedUser;
+        return this.userRepository.save(user);
     }
 
     @Transactional
@@ -161,6 +170,18 @@ public class UserService {
         if (patch.getPhoneNumber() != null) current.setPhoneNumber(patch.getPhoneNumber());
         if (patch.getGender() != null) current.setGender(patch.getGender());
         if (patch.getAddress() != null) current.setAddress(patch.getAddress());
+        if (patch.getAge() != null) {
+            if (patch.getAge() < 0 || patch.getAge() > 150)
+                throw new com.eatzy.common.exception.IdInvalidException("Age is not valid");
+            current.setAge(patch.getAge());
+        }
+        if (patch.getAvatar() != null) {
+            // An empty value takes the picture away
+            String avatar = patch.getAvatar().trim();
+            if (!avatar.isEmpty() && (!avatar.matches("https?://\\S+") || avatar.length() > 255))
+                throw new com.eatzy.common.exception.IdInvalidException("Avatar is not a valid address");
+            current.setAvatar(avatar.isEmpty() ? null : avatar);
+        }
         return current;
     }
 

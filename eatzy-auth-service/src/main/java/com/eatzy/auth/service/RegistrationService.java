@@ -24,4 +24,12 @@ public class RegistrationService {
         verification.sendVerificationEmail(saved);
         return saved;
     }
+
+    /** The same for somebody who applies as a driver: the documents follow after signing in. */
+    @Transactional(rollbackFor = Exception.class)
+    public User registerDriver(User input) throws IdInvalidException {
+        User saved = users.handleCreateDriver(input);
+        verification.sendVerificationEmail(saved);
+        return saved;
+    }
 }

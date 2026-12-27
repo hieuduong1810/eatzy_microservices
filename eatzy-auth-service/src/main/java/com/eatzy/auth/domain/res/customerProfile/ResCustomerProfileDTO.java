@@ -35,5 +35,6 @@ public class ResCustomerProfileDTO {
         private GenderEnum gender;
         private Integer age;
         private String address;
+        private String avatar;
     }
 }

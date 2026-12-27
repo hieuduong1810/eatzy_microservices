@@ -18,11 +18,18 @@ import java.time.Instant;
 @Setter
 @NoArgsConstructor
 public class OtpDelivery {
+    public static final String VERIFY = "VERIFY";
+    public static final String RESET = "RESET";
+
     @Id
     @Column(length = 36)
     private String id;
 
     @Version private long version;
+
+    /** What the code is for, and so which table {@link #challengeId} points at. */
+    @Column(nullable = false, length = 16)
+    private String purpose = VERIFY;
 
     @Column(nullable = false)
     private Long challengeId;

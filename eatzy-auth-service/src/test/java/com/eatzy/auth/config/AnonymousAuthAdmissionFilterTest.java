@@ -17,6 +17,10 @@ class AnonymousAuthAdmissionFilterTest {
     @CsvSource({
         "POST,/api/v1/auth/login,LOGIN",
         "POST,/api/v1/auth/register,REGISTER",
+        "POST,/api/v1/auth/register/driver,REGISTER",
+        "POST,/api/v1/auth/password/forgot,FORGOT",
+        "POST,/api/v1/auth/password/check,RESET",
+        "POST,/api/v1/auth/password/reset,RESET",
         "POST,/api/v1/email/verify-otp,VERIFY",
         "POST,/api/v1/email/resend,RESEND",
         "GET,/api/v1/email/check,CHECK",

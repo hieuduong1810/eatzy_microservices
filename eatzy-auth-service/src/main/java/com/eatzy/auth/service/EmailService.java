@@ -42,6 +42,11 @@ public class EmailService {
         send(email);
     }
 
+    /** Send the code for a new password. Called by the leased delivery worker, like the one above. */
+    public void sendPasswordResetEmail(String toEmail, String userName, String code) {
+        send(EmailFactory.createPasswordResetEmail(toEmail, userName, code));
+    }
+
     /**
      * Send welcome email after successful email verification.
      * Non-critical — failure is logged but does not block the verification flow.

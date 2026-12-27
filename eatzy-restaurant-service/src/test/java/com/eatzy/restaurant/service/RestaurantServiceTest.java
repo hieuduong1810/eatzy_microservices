@@ -78,4 +78,40 @@ class RestaurantServiceTest {
         assertThrows(IdInvalidException.class, () -> restaurantService.getRestaurantDTOBySlug(slug));
         verifyNoInteractions(restaurantMapper);
     }
+
+    @Test
+    void theOwnerChangesAndRemovesTheShopPictures() throws Exception {
+        signInAsOwner();
+        Restaurant stored = Restaurant.builder().id(10L).ownerId(123L).name("Shop").coverImageUrl("https://x.test/old").build();
+        when(restaurantRepository.findById(10L)).thenReturn(Optional.of(stored));
+        when(restaurantRepository.save(stored)).thenReturn(stored);
+
+        restaurantService.updateRestaurant(Restaurant.builder().id(10L).avatarUrl("https://x.test/api/v1/files/a").build());
+        assertThat(stored.getAvatarUrl()).isEqualTo("https://x.test/api/v1/files/a");
+        assertThat(stored.getCoverImageUrl()).isEqualTo("https://x.test/old");
+
+        restaurantService.updateRestaurant(Restaurant.builder().id(10L).coverImageUrl("").build());
+        assertThat(stored.getCoverImageUrl()).isNull();
+        assertThat(stored.getAvatarUrl()).isEqualTo("https://x.test/api/v1/files/a");
+    }
+
+    @Test
+    void aPictureAddressThatIsNotAWebAddressIsRefused() {
+        signInAsOwner();
+        Restaurant stored = Restaurant.builder().id(10L).ownerId(123L).build();
+        when(restaurantRepository.findById(10L)).thenReturn(Optional.of(stored));
+        for (String address : List.of("javascript:alert(1)", "data:image/png;base64,AA", "https://x.test/" + "a".repeat(250)))
+            assertThrows(IdInvalidException.class, () -> restaurantService.updateRestaurant(
+                    Restaurant.builder().id(10L).avatarUrl(address).build()));
+        verify(restaurantRepository, never()).save(any());
+    }
+
+    private static void signInAsOwner() {
+        Jwt jwt = new Jwt("token", Instant.now(), Instant.now().plusSeconds(3600), Map.of("alg", "none"),
+                Map.of("user", Map.of("id", 123, "role", Map.of("name", "RESTAURANT"))));
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new UsernamePasswordAuthenticationToken(jwt, "n/a",
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_RESTAURANT"))));
+        SecurityContextHolder.setContext(context);
+    }
 }

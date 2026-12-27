@@ -26,7 +26,11 @@ public final class AuthAdmissionService {
         VERIFY(900, 300, 10),
         RESEND(3600, 60, 3),
         CHECK(60, 600, 30),
-        REFRESH(60, 600, 0);
+        REFRESH(60, 600, 0),
+        FORGOT(3600, 60, 5),
+        RESET(900, 300, 20),
+        CHANGE(900, 300, 10),
+        UPLOAD(3600, 2000, 100);
         final long seconds;
         final int globalLimit;
         final int identityLimit;

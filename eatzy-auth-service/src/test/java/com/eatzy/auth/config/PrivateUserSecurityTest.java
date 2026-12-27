@@ -5,7 +5,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.eatzy.auth.controller.UserController;
+import com.eatzy.auth.controller.*;
 import com.eatzy.auth.domain.User;
 import com.eatzy.auth.mapper.UserMapper;
 import com.eatzy.auth.repository.*;
@@ -50,6 +50,8 @@ class PrivateUserSecurityTest {
     @EnableWebMvc
     @Import({
         UserController.class,
+        MediaFileController.class,
+        PasswordController.class,
         UserMapper.class,
         AuthAccess.class,
         CustomAuthenticationEntryPoint.class,
@@ -65,6 +67,8 @@ class PrivateUserSecurityTest {
         @Override
         public void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
             converters.add(
+                    new org.springframework.http.converter.ByteArrayHttpMessageConverter());
+            converters.add(
                     new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter(
                             objectMapper()));
         }
@@ -79,6 +83,8 @@ class PrivateUserSecurityTest {
     @MockitoBean UserService users;
     @MockitoBean DriverProfileRepository drivers;
     @MockitoBean AuthAdmissionService admission;
+    @MockitoBean MediaFileService files;
+    @MockitoBean PasswordService passwords;
     MockMvc mvc;
     User account;
     final String session = "12345678-1234-1234-1234-123456789012";
@@ -256,6 +262,80 @@ class PrivateUserSecurityTest {
                         .getResponse();
         assertThat(response.getContentAsString()).doesNotContain("SYNTHETIC_PRIVATE_JWKS_DETAIL");
         verifyNoInteractions(users, userRows);
+    }
+
+    @Test
+    void aPictureIsPublicButSendingOneOrChangingAPasswordTakesASession() throws Exception {
+        String id = "12345678-1234-1234-1234-1234567890ab";
+        var picture = new com.eatzy.auth.domain.MediaFile();
+        picture.setContentType("image/png");
+        picture.setContent(new byte[] {1, 2, 3});
+        picture.setSizeBytes(3);
+        when(files.find(id)).thenReturn(Optional.of(picture));
+        mvc.perform(get("/api/v1/files/" + id).header("Accept", "image/avif,image/*,*/*;q=0.8"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(new byte[] {1, 2, 3}))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(
+                        header().string(
+                                        "Cache-Control",
+                                        org.hamcrest.Matchers.containsString("immutable")));
+        mvc.perform(get("/api/v1/files/unknown")).andExpect(status().isNotFound());
+
+        var file = new org.springframework.mock.web.MockMultipartFile("file", new byte[] {1});
+        mvc.perform(multipart("/api/v1/files").file(file)).andExpect(status().isUnauthorized());
+        verify(files, never()).store(any(), any(), any());
+        String change = "{\"currentPassword\":\"old-one\",\"newPassword\":\"a-new-one\"}";
+        mvc.perform(
+                        post("/api/v1/auth/password/change")
+                                .contentType("application/json")
+                                .content(change))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(passwords);
+
+        when(files.store(account.getEmail(), "dishes", new byte[] {1}))
+                .thenReturn(
+                        new MediaFileService.Stored("https://x.test/1", null));
+        mvc.perform(
+                        multipart("/api/v1/files")
+                                .file(file)
+                                .param("folder", "dishes")
+                                .header("Authorization", "Bearer access-fixture"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fileName").value("https://x.test/1"));
+        verify(admission).requireIdentity(AuthAdmissionService.Action.UPLOAD, account.getEmail());
+        mvc.perform(
+                        post("/api/v1/auth/password/change")
+                                .contentType("application/json")
+                                .content(change)
+                                .header("Authorization", "Bearer access-fixture"))
+                .andExpect(status().isOk());
+        verify(passwords).change(account.getEmail(), "old-one", "a-new-one");
+    }
+
+    @Test
+    void aForgottenPasswordNeedsNoSessionAndSaysNothingAboutTheAccount() throws Exception {
+        mvc.perform(
+                        post("/api/v1/auth/password/forgot")
+                                .contentType("application/json")
+                                .content("{\"email\":\"nobody@example.test\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resendAfterSeconds").value(60));
+        verify(admission).requireGlobal(AuthAdmissionService.Action.FORGOT);
+        verify(admission)
+                .requireIdentity(AuthAdmissionService.Action.FORGOT, "nobody@example.test");
+        verify(passwords).sendCode("nobody@example.test");
+        for (String code : new String[] {"12345", "12345a", ""})
+            mvc.perform(
+                            post("/api/v1/auth/password/check")
+                                    .contentType("application/json")
+                                    .content(
+                                            "{\"email\":\"nobody@example.test\",\"code\":\""
+                                                    + code
+                                                    + "\"}"))
+                    .andExpect(status().isBadRequest());
+        verify(passwords, never()).checkCode(any(), any());
     }
 
     private Jwt token(String purpose) {

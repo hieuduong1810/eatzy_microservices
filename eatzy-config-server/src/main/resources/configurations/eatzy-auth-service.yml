@@ -1,5 +1,8 @@
 server:
   port: 8081
+  tomcat:
+    # Read the rest of a picture that is too large, so that the sender gets the answer (413)
+    max-swallow-size: 30MB
 
 eureka:
   client:
@@ -26,6 +29,11 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+  # Pictures (POST /api/v1/files)
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   # Kafka Producer
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
@@ -48,6 +56,8 @@ spring:
 eatzy:
   auth:
     otp-delivery-key: ${OTP_DELIVERY_KEY:}
+    # Where phones and browsers reach the gateway. The address of every stored picture begins with it.
+    public-base-url: ${EATZY_PUBLIC_URL:http://localhost:8080}
 
 foodDelivery:
   jwt:

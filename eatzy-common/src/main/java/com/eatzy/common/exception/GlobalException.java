@@ -51,7 +51,18 @@ public class GlobalException {
                 .debug("Client connection closed before response completed");
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<RestResponse<Object>> handleTooLarge(
+            org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        RestResponse<Object> res = new RestResponse<>();
+        res.setStatusCode(413);
+        res.setError("Payload Too Large");
+        res.setMessage("This file is too large");
+        return ResponseEntity.status(413).body(res);
+    }
+
     @ExceptionHandler({
+        org.springframework.web.multipart.support.MissingServletRequestPartException.class,
         IllegalArgumentException.class,
         org.springframework.http.converter.HttpMessageNotReadableException.class,
         org.springframework.web.bind.MissingRequestValueException.class,

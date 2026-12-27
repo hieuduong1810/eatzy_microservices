@@ -15,35 +15,48 @@ import java.util.*;
 public class OtpDeliveryStore {
     public record Payload(String email, String name, String code, String baseUrl) {}
 
-    public record Claim(String id, String owner, String encrypted) {}
+    public record Claim(String id, String owner, String encrypted, String purpose) {}
 
     private final OtpDeliveryRepository deliveries;
     private final EmailVerificationRepository challenges;
+    private final PasswordResetRepository resets;
     private final OtpPayloadCipher cipher;
     private final ObjectMapper json;
 
     public OtpDeliveryStore(
             OtpDeliveryRepository deliveries,
             EmailVerificationRepository challenges,
+            PasswordResetRepository resets,
             OtpPayloadCipher cipher,
             ObjectMapper json) {
         this.deliveries = deliveries;
         this.challenges = challenges;
+        this.resets = resets;
         this.cipher = cipher;
         this.json = json;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void enqueue(EmailVerification challenge, Payload payload) {
+        enqueue(OtpDelivery.VERIFY, challenge.getId(), challenge.getExpiresAt(), payload);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void enqueue(PasswordReset challenge, Payload payload) {
+        enqueue(OtpDelivery.RESET, challenge.getId(), challenge.getExpiresAt(), payload);
+    }
+
+    private void enqueue(String purpose, Long challengeId, Instant expiresAt, Payload payload) {
         try {
             var job = new OtpDelivery();
             job.setId(UUID.randomUUID().toString());
-            job.setChallengeId(challenge.getId());
+            job.setPurpose(purpose);
+            job.setChallengeId(challengeId);
             job.setEncryptedPayload(cipher.encrypt(job.getId(), json.writeValueAsString(payload)));
             job.setStatus("PENDING");
             job.setCreatedAt(Instant.now());
             job.setNextAttempt(Instant.now().minusMillis(1));
-            job.setExpiresAt(challenge.getExpiresAt());
+            job.setExpiresAt(expiresAt);
             deliveries.save(job);
         } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
             throw new IllegalStateException("Cannot queue OTP delivery");
@@ -57,18 +70,29 @@ public class OtpDeliveryStore {
             String owner = UUID.randomUUID().toString();
             if (deliveries.claim(id, owner, now, now.plusSeconds(60)) != 1) continue;
             var job = deliveries.findById(id).orElseThrow();
-            var challenge = challenges.findById(job.getChallengeId()).orElse(null);
-            if (challenge == null
-                    || Boolean.TRUE.equals(challenge.getIsVerified())
-                    || challenge.isExpired()
-                    || challenge.getUser().isAccountBlocked()
-                    || Boolean.TRUE.equals(challenge.getUser().getIsActive())) {
+            if (!isWanted(job)) {
                 terminal(job, "CANCELED");
                 continue;
             }
-            return new Claim(id, owner, job.getEncryptedPayload());
+            return new Claim(id, owner, job.getEncryptedPayload(), job.getPurpose());
         }
         return null;
+    }
+
+    /** A code that was replaced or used, or whose account changed since, is not worth a mail. */
+    private boolean isWanted(OtpDelivery job) {
+        if (OtpDelivery.RESET.equals(job.getPurpose()))
+            return resets.findById(job.getChallengeId())
+                    .filter(reset -> !reset.isExpired())
+                    .filter(reset -> PasswordService.canSignIn(reset.getUser()))
+                    .isPresent();
+        return challenges
+                .findById(job.getChallengeId())
+                .filter(challenge -> !Boolean.TRUE.equals(challenge.getIsVerified()))
+                .filter(challenge -> !challenge.isExpired())
+                .filter(challenge -> !challenge.getUser().isAccountBlocked())
+                .filter(challenge -> !Boolean.TRUE.equals(challenge.getUser().getIsActive()))
+                .isPresent();
     }
 
     public Payload payload(Claim claim) {

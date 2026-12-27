@@ -249,4 +249,37 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(this.userMapper.convertToResCreateUserDTO(savedUser));
     }
+
+    public record DriverRegistration(
+            @jakarta.validation.constraints.NotBlank(message = "Enter your email address")
+                    @jakarta.validation.constraints.Email(message = "Enter a valid email address")
+                    String email,
+            @jakarta.validation.constraints.NotBlank(message = "Enter a password") String password,
+            String name,
+            String phoneNumber) {}
+
+    @PostMapping("/auth/register/driver")
+    @ApiMessage("Driver registration")
+    public ResponseEntity<ResCreateUserDTO> registerDriver(
+            @Valid @RequestBody DriverRegistration request) throws IdInvalidException {
+        String email = request.email().trim();
+        admission.requireIdentity(
+                com.eatzy.auth.service.AuthAdmissionService.Action.REGISTER, email);
+        com.eatzy.auth.service.PasswordService.requireUsable(request.password());
+        if (this.userService.checkEmailExists(email))
+            throw new IdInvalidException("Email already exists: " + email);
+        String name = request.name() == null ? "" : request.name().trim();
+        User user =
+                User.builder()
+                        .email(email)
+                        // The application asks for the full name later on
+                        .name(name.isEmpty() ? email.substring(0, email.indexOf('@')) : name)
+                        .phoneNumber(request.phoneNumber())
+                        .password(this.passwordEncoder.encode(request.password()))
+                        .build();
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(
+                        this.userMapper.convertToResCreateUserDTO(
+                                this.registration.registerDriver(user)));
+    }
 }

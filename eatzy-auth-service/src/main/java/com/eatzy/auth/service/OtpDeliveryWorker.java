@@ -29,8 +29,11 @@ public class OtpDeliveryWorker {
         boolean sent = false;
         try {
             var payload = store.payload(claim);
-            mail.sendVerificationEmail(
-                    payload.email(), payload.name(), payload.code(), payload.baseUrl());
+            if (com.eatzy.auth.domain.OtpDelivery.RESET.equals(claim.purpose()))
+                mail.sendPasswordResetEmail(payload.email(), payload.name(), payload.code());
+            else
+                mail.sendVerificationEmail(
+                        payload.email(), payload.name(), payload.code(), payload.baseUrl());
             sent = true;
         } catch (RuntimeException failure) {
             // Do not log recipient, code, decrypted payload or SMTP exception bodies.

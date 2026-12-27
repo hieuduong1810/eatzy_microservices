@@ -47,6 +47,7 @@ public class User {
     private GenderEnum gender;
 
     private String address;
+    private String avatar;
     private Boolean isActive;
     @JsonIgnore
     private boolean accountBlocked;

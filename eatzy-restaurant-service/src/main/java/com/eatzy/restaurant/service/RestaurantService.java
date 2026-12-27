@@ -142,9 +142,22 @@ public class RestaurantService {
             current.setStatus(restaurant.getStatus());
         }
         if (restaurant.getSchedule() != null) current.setSchedule(restaurant.getSchedule());
+        if (restaurant.getAvatarUrl() != null)
+            current.setAvatarUrl(pictureAddress(restaurant.getAvatarUrl()));
+        if (restaurant.getCoverImageUrl() != null)
+            current.setCoverImageUrl(pictureAddress(restaurant.getCoverImageUrl()));
 
         Restaurant saved = restaurantRepository.save(current);
         return restaurantMapper.convertToDTO(saved);
+    }
+
+    /** A web address that fits the column; an empty one takes the picture away. */
+    private static String pictureAddress(String address) throws IdInvalidException {
+        String value = address.strip();
+        if (value.isEmpty()) return null;
+        if (value.length() > 255 || !value.matches("https?://\\S+"))
+            throw new IdInvalidException("Picture address is not valid");
+        return value;
     }
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true)

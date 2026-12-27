@@ -107,6 +107,24 @@ class RegistrationIntegrationTest {
     }
 
     @Test
+    void aDriverStartsAsAnInactiveAccountWithTheDriverRoleOnly() throws Exception {
+        assertThatIllegalStateException().isThrownBy(() -> registration.registerDriver(input()));
+        assertThat(users.count()).isZero();
+        var role = new com.eatzy.auth.domain.Role();
+        role.setName("DRIVER");
+        role.setActive(true);
+        roles.saveAndFlush(role);
+        var request = input();
+        request.setIsActive(true);
+        var saved = registration.registerDriver(request);
+        var persisted = users.findById(saved.getId()).orElseThrow();
+        assertThat(persisted.getRole().getName()).isEqualTo("DRIVER");
+        assertThat(persisted.getIsActive()).isFalse();
+        assertThat(challenges.count()).isOne();
+        assertThat(deliveries.findAll().get(0).getPurpose()).isEqualTo(OtpDelivery.VERIFY);
+    }
+
+    @Test
     void initialOtpIsIssuedAndOnlyVerificationActivatesAccount() throws Exception {
         var saved = registration.register(input());
         assertThat(users.findById(saved.getId()).orElseThrow().getIsActive()).isFalse();

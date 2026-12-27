@@ -67,6 +67,7 @@ class ProfileOwnershipIntegrationTest {
     @Autowired DriverReservationRepository reservations;
     @Autowired DriverCompletedTripRepository trips;
     @Autowired DriverProfileService drivers;
+    @Autowired UserService userService;
     @Autowired DriverKycRevisionRepository kycRows;
     @Autowired DriverReservationService allocation;
     @Autowired PlatformTransactionManager manager;
@@ -113,6 +114,87 @@ class ProfileOwnershipIntegrationTest {
     @AfterEach
     void clear() {
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void anApplicationSetsTheDriversOwnDetailsAndStillWaitsForApproval() throws Exception {
+        as(alice, "DRIVER");
+        var application = new DriverProfile();
+        application.setUser(
+                User.builder()
+                        .id(alice.getId())
+                        .name("Nguyen Van Alice")
+                        .phoneNumber("0900000001")
+                        .age(25)
+                        .password("must-not-be-taken-over")
+                        .isActive(false)
+                        .build());
+        application.setNationalIdNumber("012345678901");
+        application.setNationalIdStatus(com.eatzy.common.constant.StatusEnum.APPROVED);
+        application.setCodLimit(new java.math.BigDecimal("9000000"));
+        var created = drivers.createDriverProfile(application);
+        var user = users.findById(alice.getId()).orElseThrow();
+        assertThat(user.getName()).isEqualTo("Nguyen Van Alice");
+        assertThat(user.getPhoneNumber()).isEqualTo("0900000001");
+        assertThat(user.getAge()).isEqualTo(25);
+        assertThat(user.getPassword()).isEqualTo("test-only");
+        assertThat(user.getIsActive()).isTrue();
+        assertThat(created.getNationalIdStatus())
+                .isEqualTo(com.eatzy.common.constant.StatusEnum.PENDING);
+        assertThat(created.getCodLimit()).isZero();
+        assertThat(created.isKycEligible()).isFalse();
+
+        var forBob = new DriverProfile();
+        forBob.setUser(User.builder().id(bob.getId()).name("Taken over").build());
+        assertThatThrownBy(() -> drivers.createDriverProfile(forBob))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(users.findById(bob.getId()).orElseThrow().getName()).isEqualTo("Bob");
+    }
+
+    @Test
+    void aNewPictureForARejectedDocumentGoesBackToTheQueue() throws Exception {
+        as(alice, "DRIVER");
+        var application = new DriverProfile();
+        application.setUser(User.builder().id(alice.getId()).build());
+        application.setNationalIdFront("https://x.test/blurred");
+        application.setProfilePhoto("https://x.test/me");
+        long id = drivers.createDriverProfile(application).getId();
+
+        as(bob, "ADMIN");
+        var review = new DriverProfile();
+        review.setId(id);
+        review.setNationalIdStatus(com.eatzy.common.constant.StatusEnum.REJECTED);
+        review.setNationalIdRejectionReason("Not readable");
+        review.setProfilePhotoStatus(com.eatzy.common.constant.StatusEnum.APPROVED);
+        drivers.updateDriverProfile(review);
+
+        as(alice, "DRIVER");
+        var again = new DriverProfile();
+        again.setId(id);
+        again.setNationalIdFront("https://x.test/sharp");
+        var saved = drivers.updateDriverProfile(again);
+        assertThat(saved.getNationalIdStatus())
+                .isEqualTo(com.eatzy.common.constant.StatusEnum.PENDING);
+        assertThat(saved.getNationalIdRejectionReason()).isNull();
+        assertThat(saved.getProfilePhotoStatus())
+                .isEqualTo(com.eatzy.common.constant.StatusEnum.APPROVED);
+    }
+
+    @Test
+    void aCustomerSetsAndRemovesTheProfilePicture() throws Exception {
+        as(alice, "CUSTOMER");
+        var picture = User.builder().avatar("https://x.test/api/v1/files/1").build();
+        assertThat(userService.updateCurrentPersonalDetails(picture).getAvatar())
+                .isEqualTo("https://x.test/api/v1/files/1");
+        assertThat(userService.updateCurrentPersonalDetails(User.builder().name("Alice").build()).getAvatar())
+                .isEqualTo("https://x.test/api/v1/files/1");
+        assertThat(userService.updateCurrentPersonalDetails(User.builder().avatar("").build()).getAvatar())
+                .isNull();
+        assertThatThrownBy(
+                        () ->
+                                userService.updateCurrentPersonalDetails(
+                                        User.builder().avatar("javascript:alert(1)").build()))
+                .isInstanceOf(IdInvalidException.class);
     }
 
     @Test

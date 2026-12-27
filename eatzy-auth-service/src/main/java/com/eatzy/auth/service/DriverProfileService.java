@@ -135,7 +135,11 @@ public class DriverProfileService {
                         "Driver profile already exists for user id: " + user.getId());
             }
 
-            driverProfile.setUser(user);
+            // Somebody who applies also says who they are
+            driverProfile.setUser(
+                    isAdmin()
+                            ? user
+                            : userService.updateCurrentPersonalDetails(driverProfile.getUser()));
         } else {
             throw new IdInvalidException("User is required");
         }
@@ -183,6 +187,8 @@ public class DriverProfileService {
 
         if (kyc.stageCompatibilityUpdate(currentProfile, driverProfile))
             return privateDTO(currentProfile);
+
+        if (!isAdmin()) reopenRejected(reviewInput, reviewCurrent);
 
         // update basic fields
         if (driverProfile.getVehicleDetails() != null) {
@@ -551,6 +557,24 @@ public class DriverProfileService {
         "vehiclePhotoRejectionReason",
         "criminalRecordRejectionReason"
     };
+
+    /** An applicant who replaces a rejected document puts it back in the queue. */
+    private static void reopenRejected(
+            org.springframework.beans.BeanWrapper input,
+            org.springframework.beans.BeanWrapper current) {
+        for (String status : APPROVAL_FIELDS) {
+            if (current.getPropertyValue(status) != com.eatzy.common.constant.StatusEnum.REJECTED)
+                continue;
+            String document = status.substring(0, status.length() - "Status".length());
+            for (String field : java.util.List.of(document, document + "Image", document + "Front", document + "Back")) {
+                if (!current.isReadableProperty(field)) continue;
+                Object sent = input.getPropertyValue(field);
+                if (sent == null || sent.equals(current.getPropertyValue(field))) continue;
+                current.setPropertyValue(status, com.eatzy.common.constant.StatusEnum.PENDING);
+                current.setPropertyValue(document + "RejectionReason", null);
+            }
+        }
+    }
 
     private boolean isAdmin() {
         var auth =

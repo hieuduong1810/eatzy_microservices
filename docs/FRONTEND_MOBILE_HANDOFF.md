@@ -54,6 +54,11 @@ ID JSON thường là number; ID string trong model web chỉ phục vụ UI. Ti
 | Method/path | Request / kết quả quan trọng |
 | --- | --- |
 | POST `/auth/register` | `{name,email,password,phoneNumber?,age?}`; public signup chỉ tạo CUSTOMER. Không gửi role ADMIN/DRIVER để tự cấp quyền. |
+| POST `/auth/register/driver` | `{email,password}`; tạo tài khoản DRIVER chưa kích hoạt và gửi OTP. Sau OTP: đăng nhập rồi `POST /driver-profiles` để nộp giấy tờ (mục 8). |
+| POST `/auth/password/forgot` | `{email}`; luôn trả 200 dù email không có tài khoản; `data.resendAfterSeconds`, `data.validForSeconds`. Mã 6 số gửi qua email. |
+| POST `/auth/password/check` | `{email,code}`; chỉ kiểm tra mã, chưa dùng mã. |
+| POST `/auth/password/reset` | `{email,code,newPassword}`; mã dùng một lần, mọi phiên cũ bị thu hồi. |
+| POST `/auth/password/change` | Bearer; `{currentPassword,newPassword}`; phiên đang dùng vẫn chạy tiếp. |
 | POST `/email/verify-otp` | `{email,otpCode}`; OTP là **string6 chữ số** để giữ số0 đầu; đọc `data.success`. |
 | POST `/email/resend` | `{email}`; có admission/cooldown, không gửi lại liên tục. |
 | POST `/auth/login` | `{username,password}`, username=email; đọc `data.access_token`, `data.user` và nhận Set-Cookie. |
@@ -69,10 +74,15 @@ Một tài khoản hiện dùng **một phiên**: đăng nhập lại cùng tài
 
 Nhiều endpoint kiểm tra `ROLE_*` và ownership riêng ngoài cấu hình permission của role. ADMIN không đồng nghĩa được giả làm CUSTOMER/DRIVER ở mọi route. Phân biệt role, user ID, customer/driver profile ID, restaurant ID và favorite ID. Xóa cache/query/socket của phiên cũ khi logout/đổi tài khoản; bỏ response đang bay thuộc phiên cũ. Không log token, cookie hay CONNECT frame.
 
+### Tải ảnh lên
+
+`POST /files` (Bearer, multipart `file` + `folder`): JPEG, PNG hoặc WebP, tối đa 5 MB; `data.fileName` là địa chỉ đầy đủ của ảnh. Lưu địa chỉ đó vào `avatarUrl`/`coverImageUrl` của quán, `imageUrl` của món, `user.avatar` của khách hoặc giấy tờ tài xế. `GET /files/{id}` là công khai: ai có địa chỉ đều mở được ảnh, kể cả ảnh giấy tờ, dù id là ngẫu nhiên. Server giữ nguyên file nhận được, nên web và app vẽ lại ảnh JPEG trước khi gửi để bỏ vị trí chụp. Ảnh nằm trong database của auth service, nên nạp lại database là mất ảnh. Trên server phải đặt `EATZY_PUBLIC_URL` là địa chỉ công khai của gateway, nếu không ảnh sẽ trỏ về `localhost`.
+
 ## 4. Hồ sơ khách và địa chỉ
 
 `GET /customer-profile/me`: trường hợp chưa có hồ sơ hiện trả **400, message `Customer profile not found for current user`**. Chỉ trường hợp cụ thể này được coi là chưa tạo;403/503 phải hiển thị lỗi.
 
+- Ảnh đại diện: tải ảnh lên `POST /files` rồi gửi `user.avatar` là địa chỉ nhận được; chuỗi rỗng là gỡ ảnh.
 - Lần lưu đầu `POST /customer-profile/me`; các lần sau `PUT` cùng URL.
 - **Request `dateOfBirth`**, nhưng response là **`date_of_birth`**. Field này khác casing, phải map rõ ràng.
 - Request tự cập nhật chỉ gồm trường được phép; không replay toàn bộ `user` từ GET. ID/email/role/password/session do client chèn không được áp dụng.
@@ -178,6 +188,8 @@ Voucher write: `restaurantIds:[]` = tất cả quán; danh sách ID = giới h�
 - Capture kiểm tra lại ngày/scope/stock/usage/giá; quote không bảo đảm mã còn dùng được lúc đặt. Nếu bị từ chối, reload quote và hiện lỗi thật.
 
 ## 8. Driver online và KYC phiên bản
+
+Tài xế mới: tài khoản DRIVER đã xác thực email gọi `POST /driver-profiles` với `user:{id,name,phoneNumber,address,gender,age}` và các trường giấy tờ. Server tự đặt mọi mục là PENDING. `GET /driver-profiles/my-profile` trả 400 `No driver profile found…` khi chưa nộp. Mục bị từ chối: gửi lại bằng `PUT /driver-profiles` với `id` và ảnh mới, mục đó trở về PENDING. Đủ 8 mục APPROVED thì `kycEligible=true`.
 
 `GET /driver-profiles/my-profile`, `GET /driver-profiles/my-profile/status`, `POST /driver-profiles/go-online`, `POST /driver-profiles/go-offline` (body `{}`). Online phải có hồ sơ/giấy tờ approved còn hạn và vị trí hợp lệ. Offline bị chặn khi đang giữ đơn/reservation; không bỏ qua validation bằng cách đổi cache UI.
 

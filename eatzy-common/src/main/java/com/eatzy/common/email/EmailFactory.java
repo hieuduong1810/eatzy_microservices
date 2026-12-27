@@ -76,13 +76,80 @@ public class EmailFactory {
                     </div>
                 </body>
                 </html>
-                """, userName, otpCode, to);
+                """, escape(userName), otpCode, to);
 
         return Email.builder()
                 .to(to)
                 .subject("Xác thực tài khoản Eatzy")
                 .htmlBody(htmlBody)
                 .build();
+    }
+
+    // =====================================================================
+    // Password Reset Email
+    // =====================================================================
+
+    /**
+     * Creates the email with the code for a new password.
+     *
+     * @param to       Recipient email address
+     * @param userName Recipient's display name
+     * @param code     6-digit code
+     * @return Email object ready to be sent
+     */
+    public static Email createPasswordResetEmail(String to, String userName, String code) {
+        String htmlBody = String.format("""
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="UTF-8">
+                    <style>
+                        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+                        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+                        .header { background: #1a1a1a; color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
+                        .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
+                        .otp-box { background: white; border: 2px dashed #78c841; border-radius: 10px; padding: 20px; margin: 30px 0; text-align: center; }
+                        .otp-code { font-size: 36px; font-weight: bold; letter-spacing: 10px; color: #1a1a1a; font-family: 'Courier New', monospace; }
+                        .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
+                        .warning { background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0; }
+                    </style>
+                </head>
+                <body>
+                    <div class="container">
+                        <div class="header">
+                            <h1>🍔 Eatzy</h1>
+                            <p>Đặt lại mật khẩu</p>
+                        </div>
+                        <div class="content">
+                            <h2>Xin chào %s!</h2>
+                            <p>Bạn vừa yêu cầu đặt lại mật khẩu cho tài khoản Eatzy. Nhập mã sau để tạo mật khẩu mới:</p>
+                            <div class="otp-box">
+                                <p style="margin: 0; font-size: 14px; color: #666;">Mã đặt lại mật khẩu</p>
+                                <div class="otp-code">%s</div>
+                            </div>
+                            <div class="warning">
+                                <strong>⏰ Lưu ý:</strong> Mã này có hiệu lực trong <strong>15 phút</strong>. Đừng đưa mã cho bất kỳ ai, kể cả người tự nhận là nhân viên Eatzy.
+                            </div>
+                            <p>Nếu bạn không yêu cầu, hãy bỏ qua email này. Mật khẩu của bạn vẫn giữ nguyên.</p>
+                        </div>
+                        <div class="footer">
+                            <p>Email này được gửi tự động, vui lòng không trả lời.</p>
+                        </div>
+                    </div>
+                </body>
+                </html>
+                """, escape(userName), code);
+
+        return Email.builder()
+                .to(to)
+                .subject("Mã đặt lại mật khẩu Eatzy")
+                .htmlBody(htmlBody)
+                .build();
+    }
+
+    /** People choose their own names, so a name must not be able to add markup to a mail. */
+    private static String escape(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
     // =====================================================================

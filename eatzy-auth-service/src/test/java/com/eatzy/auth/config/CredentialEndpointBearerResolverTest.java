@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class CredentialEndpointBearerResolverTest {
-    @ParameterizedTest @CsvSource({"GET,/api/v1/auth/refresh","POST,/api/v1/auth/login","POST,/api/v1/auth/register","POST,/api/v1/email/verify-otp","POST,/api/v1/email/resend"})
+    @ParameterizedTest @CsvSource({"GET,/api/v1/auth/refresh","POST,/api/v1/auth/login","POST,/api/v1/auth/register","POST,/api/v1/auth/register/driver","POST,/api/v1/auth/password/forgot","POST,/api/v1/auth/password/check","POST,/api/v1/auth/password/reset","POST,/api/v1/email/verify-otp","POST,/api/v1/email/resend"})
     void staleBearerCannotPreventPasswordOrCookieAuthentication(String method,String path) throws Exception {
         var manager=mock(AuthenticationManager.class); var filter=new BearerTokenAuthenticationFilter(manager);
         filter.setBearerTokenResolver(new CredentialEndpointBearerResolver());
@@ -23,5 +23,7 @@ class CredentialEndpointBearerResolverTest {
     @Test void protectedRoutesStillResolveAndAuthenticateBearer(){
         var request=new MockHttpServletRequest("GET","/api/v1/auth/account");request.addHeader("Authorization","Bearer signed-access");
         assertThat(new CredentialEndpointBearerResolver().resolve(request)).isEqualTo("signed-access");
+        var change=new MockHttpServletRequest("POST","/api/v1/auth/password/change");change.addHeader("Authorization","Bearer signed-access");
+        assertThat(new CredentialEndpointBearerResolver().resolve(change)).isEqualTo("signed-access");
     }
 }
