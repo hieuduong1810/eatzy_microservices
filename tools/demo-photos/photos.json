@@ -1,0 +1,153 @@
+{
+  "dishes": {
+    "Cơm sườn nướng": "com-suon-nuong",
+    "Cơm sườn bì chả": "com-suon-bi-cha",
+    "Cơm gà xối mỡ": "com-ga-xoi-mo",
+    "Cơm gà nướng": "com-ga-nuong",
+    "Cơm cá kho": "com-ca-kho",
+    "Cơm trứng chiên": "com-trung-chien",
+    "Canh chua": "canh-chua",
+    "Trứng ốp la thêm": "trung-op-la",
+    "Bún bò Huế đặc biệt": "bun-bo-dac-biet",
+    "Bún bò Huế thường": "bun-bo-thuong",
+    "Bún giò heo": "bun-gio-heo",
+    "Phở bò tái": "pho-tai",
+    "Phở bò chín": "pho-chin",
+    "Phở đặc biệt": "pho-dac-biet",
+    "Quẩy": "quay",
+    "Gà sốt cay": "ga-sot-cay",
+    "Gà rán truyền thống": "ga-ran",
+    "Gà phô mai": "ga-pho-mai",
+    "Combo gà 3 miếng + khoai": "combo-ga-khoai",
+    "Khoai tây chiên": "khoai-tay-chien",
+    "Nước ngọt lon": "nuoc-ngot-lon",
+    "Pizza cá nhân phô mai": "pizza-pho-mai",
+    "Pizza cá nhân hải sản": "pizza-hai-san",
+    "Trà sữa trân châu": "tra-sua-tran-chau",
+    "Trà sữa matcha": "tra-sua-matcha",
+    "Trà đào cam sả": "tra-dao-cam-sa",
+    "Trà vải": "tra-vai",
+    "Hồng trà sữa": "hong-tra-sua",
+    "Sinh tố bơ": "sinh-to-bo",
+    "Trân châu đường đen": "tran-chau-duong-den",
+    "Bánh flan": "banh-flan",
+    "Bánh tráng trộn": "banh-trang-tron",
+    "Bánh tráng nướng": "banh-trang-nuong",
+    "Xiên que mix": "xien-que",
+    "Xiên bò viên chiên": "bo-vien-chien",
+    "Khoai lắc phô mai": "khoai-lac-pho-mai",
+    "Cá viên chiên": "ca-vien-chien",
+    "Trà tắc": "tra-tac",
+    "Lẩu Thái hải sản (1 người)": "lau-thai-hai-san",
+    "Lẩu Thái bò (1 người)": "lau-thai-bo",
+    "Lẩu nấm chay (1 người)": "lau-nam-chay",
+    "Thêm bò": "them-bo",
+    "Thêm hải sản": "them-hai-san",
+    "Cơm chay thập cẩm": "com-chay-thap-cam",
+    "Cơm chay đậu hũ sả ớt": "dau-hu-sa-ot",
+    "Bún chay": "bun-chay",
+    "Nấm xào chay": "nam-xao-chay",
+    "Chè dưỡng nhan": "che-duong-nhan",
+    "Bánh mì thịt nguội": "banh-mi-thit-nguoi",
+    "Bánh mì ốp la": "banh-mi-op-la",
+    "Bánh mì chả": "banh-mi-cha",
+    "Xôi mặn": "xoi-man",
+    "Xôi gà": "xoi-ga"
+  },
+  "restaurants": {
+    "owner.coma": {
+      "avatar": "com-suon-nuong-2",
+      "cover": "bia-com-1",
+      "dishes": {
+        "Cơm sườn nướng": "com-suon-nuong"
+      }
+    },
+    "owner.comb": {
+      "avatar": "ava-com-2",
+      "cover": "com-suon-nuong-3",
+      "dishes": {
+        "Cơm sườn nướng": "com-suon-nuong-3",
+        "Cơm trứng chiên": "com-trung-chien-2"
+      }
+    },
+    "owner.comg": {
+      "avatar": "ava-com-3",
+      "cover": "com-ga-nuong",
+      "dishes": {
+        "Cơm sườn nướng": "com-suon-nuong-2"
+      }
+    },
+    "owner.bunc": {
+      "avatar": "ava-bun-bo",
+      "cover": "bia-bun-bo",
+      "dishes": {}
+    },
+    "owner.phod": {
+      "avatar": "ava-pho",
+      "cover": "bia-pho",
+      "dishes": {
+        "Phở đặc biệt": "pho-dac-biet-2"
+      }
+    },
+    "owner.gaa": {
+      "avatar": "ava-ga",
+      "cover": "bia-ga",
+      "dishes": {}
+    },
+    "owner.pizzae": {
+      "avatar": "ava-pizza",
+      "cover": "bia-pizza",
+      "dishes": {}
+    },
+    "owner.trad": {
+      "avatar": "ava-tra-sua",
+      "cover": "bia-tra-sua",
+      "dishes": {}
+    },
+    "owner.trae": {
+      "avatar": "ava-tra-trai-cay",
+      "cover": "bia-tra-trai-cay",
+      "dishes": {
+        "Trà sữa trân châu": "tra-sua-tran-chau-2",
+        "Trà vải": "tra-vai-2",
+        "Bánh flan": "banh-flan-2",
+        "Trà đào cam sả": "tra-dao-cam-sa-2"
+      }
+    },
+    "owner.traf": {
+      "avatar": "ava-hong-tra",
+      "cover": "bia-hong-tra",
+      "dishes": {
+        "Hồng trà sữa": "hong-tra-sua-2"
+      }
+    },
+    "owner.ane": {
+      "avatar": "banh-trang-tron",
+      "cover": "bia-an-vat",
+      "dishes": {}
+    },
+    "owner.anh": {
+      "avatar": "xien-que",
+      "cover": "bia-banh-trang",
+      "dishes": {
+        "Bánh tráng trộn": "banh-trang-tron-2",
+        "Bánh tráng nướng": "banh-trang-nuong-2"
+      }
+    },
+    "owner.lauf": {
+      "avatar": "ava-lau",
+      "cover": "bia-lau",
+      "dishes": {}
+    },
+    "owner.chayh": {
+      "avatar": "ava-chay",
+      "cover": "bia-chay",
+      "dishes": {}
+    },
+    "owner.bmk": {
+      "avatar": "ava-banh-mi",
+      "cover": "bia-banh-mi",
+      "dishes": {}
+    }
+  }
+}
