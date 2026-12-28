@@ -1,6 +1,5 @@
 package com.eatzy.order.service;
 
-import com.eatzy.order.designpattern.adapter.AuthServiceClient;
 import com.eatzy.order.domain.Order;
 import com.eatzy.order.repository.OrderRepository;
 
@@ -22,30 +21,23 @@ public class OrderCleanupService {
 
     private final OrderRepository orderRepository;
     private final OrderService orderService;
+    private final OrderTimeouts timeouts;
     private final java.util.function.LongSupplier monotonic;
     private static final long WORK_BUDGET_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
 
     @Value("${app.cleanup.vnpay-expiry-minutes:15}")
     private int vnpayExpiryMinutes;
 
-    @Value("${app.cleanup.restaurant-timeout-minutes:15}")
-    private int restaurantTimeoutMinutes;
-
-    @Value("${app.cleanup.driver-timeout-minutes:30}")
-    private int driverTimeoutMinutes;
-
-    @Value("${app.cleanup.driver-accept-timeout-seconds:30}")
-    private int driverAcceptTimeoutSeconds;
-
     @org.springframework.beans.factory.annotation.Autowired
-    public OrderCleanupService(OrderRepository repository, OrderService orders, AuthServiceClient auth) {
-        this(repository, orders, auth, System::nanoTime);
+    public OrderCleanupService(OrderRepository repository, OrderService orders, OrderTimeouts timeouts) {
+        this(repository, orders, timeouts, System::nanoTime);
     }
 
-    OrderCleanupService(OrderRepository repository, OrderService orders, AuthServiceClient auth,
+    OrderCleanupService(OrderRepository repository, OrderService orders, OrderTimeouts timeouts,
                         java.util.function.LongSupplier monotonic) {
         this.orderRepository = repository;
         this.orderService = orders;
+        this.timeouts = timeouts;
         this.monotonic = monotonic;
     }
 
@@ -83,15 +75,15 @@ public class OrderCleanupService {
     public void autoCancelStaleOrders() {
         long started = monotonic.getAsLong();
         try {
-            Instant restaurantCutoff = Instant.now().minus(restaurantTimeoutMinutes, ChronoUnit.MINUTES);
+            Instant restaurantCutoff = Instant.now().minus(timeouts.restaurantResponseMinutes(), ChronoUnit.MINUTES);
             var pending = orderRepository.findByOrderStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
                     "PENDING", restaurantCutoff, page("createdAt"));
             cancelBatch(pending, OrderTimeout.RESTAURANT_RESPONSE, restaurantCutoff, "Restaurant did not respond in time", started);
             if (!withinBudget(started)) return;
-            Instant driverCutoff = Instant.now().minus(driverTimeoutMinutes, ChronoUnit.MINUTES);
-            var preparing = orderRepository.findByOrderStatusAndDriverIdIsNullAndRequestKeyIsNotNullAndPreparingAtBefore(
-                    "PREPARING", driverCutoff, page("preparingAt"));
-            cancelBatch(preparing, OrderTimeout.DRIVER_SEARCH, driverCutoff, "No driver available", started);
+            Instant driverCutoff = Instant.now().minus(timeouts.driverSearchMinutes(), ChronoUnit.MINUTES);
+            var waiting = orderRepository.findByOrderStatusInAndDriverIdIsNullAndRequestKeyIsNotNullAndPreparingAtBefore(
+                    List.of("PREPARING", "READY"), driverCutoff, page("preparingAt"));
+            cancelBatch(waiting, OrderTimeout.DRIVER_SEARCH, driverCutoff, "No driver available", started);
         } catch (Exception failure) {
             log.warn("Order timeout scan deferred: failure={}", failure.getClass().getSimpleName());
         }
@@ -101,7 +93,7 @@ public class OrderCleanupService {
     public void autoAcceptUnrespondedOrders() {
         long started = monotonic.getAsLong();
         try {
-            Instant cutoff = Instant.now().minus(driverAcceptTimeoutSeconds, ChronoUnit.SECONDS);
+            Instant cutoff = Instant.now().minus(timeouts.driverAcceptSeconds(), ChronoUnit.SECONDS);
             var candidates = orderRepository.findByOrderStatusInAndDriverIdIsNotNullAndRequestKeyIsNotNullAndAssignedAtBefore(
                     List.of("PREPARING", "READY"), cutoff, page("assignedAt"));
             for (Order candidate : candidates) {

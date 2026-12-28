@@ -636,6 +636,7 @@ class OrderTransactionIntegrationTest {
         OrderService.class,
         OrderEventProducer.class,
         OrderCleanupService.class,
+        OrderTimeouts.class,
         OrderSagaService.class,
         OrderSnapshotReader.class,
         OrderReportReader.class,

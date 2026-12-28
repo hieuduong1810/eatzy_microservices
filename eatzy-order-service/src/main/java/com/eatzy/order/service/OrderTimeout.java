@@ -15,7 +15,8 @@ public enum OrderTimeout {
                     && ("PENDING".equals(order.getOrderStatus()) || "PREPARING".equals(order.getOrderStatus()))
                     && before(order.getCreatedAt(), cutoff);
             case RESTAURANT_RESPONSE -> "PENDING".equals(order.getOrderStatus()) && before(order.getCreatedAt(), cutoff);
-            case DRIVER_SEARCH -> "PREPARING".equals(order.getOrderStatus()) && order.getDriverId() == null
+            case DRIVER_SEARCH -> ("PREPARING".equals(order.getOrderStatus()) || "READY".equals(order.getOrderStatus()))
+                    && order.getDriverId() == null
                     && before(order.getPreparingAt(), cutoff);
         };
     }

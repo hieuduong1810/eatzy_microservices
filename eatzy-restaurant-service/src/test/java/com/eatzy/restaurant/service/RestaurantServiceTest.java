@@ -35,6 +35,8 @@ class RestaurantServiceTest {
     private RestaurantMapper restaurantMapper;
     @Mock
     private RestaurantEventProducer restaurantEventProducer;
+    @Mock
+    private RecentSearches recentSearches;
     // other deps are not relevant for getRestaurantDTOBySlug
     @InjectMocks
     private RestaurantService restaurantService;
@@ -55,6 +57,7 @@ class RestaurantServiceTest {
 
         ResRestaurantDTO dto = ResRestaurantDTO.builder().id(10L).name("Phở Bò").build();
         when(restaurantMapper.convertToDTO(r)).thenReturn(dto);
+        when(recentSearches.clicked(123L, 10L)).thenReturn("RESTAURANT_CLICKED");
 
         // Prepare SecurityContext with Jwt principal containing user.id claim
         Jwt jwt = new Jwt("token", Instant.now(), Instant.now().plusSeconds(3600), Map.of("alg", "none"), Map.of("user", Map.of("id", 123)));
@@ -68,6 +71,7 @@ class RestaurantServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.getId()).isEqualTo(10L);
         verify(restaurantEventProducer, times(1)).publishSearchEvent(eq("RESTAURANT_VIEWED"), eq(123L), eq(10L), anyList());
+        verify(restaurantEventProducer, times(1)).publishSearchEvent(eq("RESTAURANT_CLICKED"), eq(123L), eq(10L), anyList());
     }
 
     @Test

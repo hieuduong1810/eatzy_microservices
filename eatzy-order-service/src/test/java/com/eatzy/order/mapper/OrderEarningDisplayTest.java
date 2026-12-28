@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
 
 class OrderEarningDisplayTest {
     private final OrderEnrichmentExecutor display = mock(OrderEnrichmentExecutor.class);
-    private final OrderMapper mapper = new OrderMapper(null, null, null, null, null, display);
+    private final OrderMapper mapper = new OrderMapper(null, null, null, null, null, display,
+            new com.eatzy.order.service.OrderTimeouts(key -> java.util.Map.of("configValue", "45"), 15, 30, 30));
 
     private Order order() {
         when(display.resolve(any())).thenReturn(Map.of());

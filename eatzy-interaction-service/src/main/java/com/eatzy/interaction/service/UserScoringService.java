@@ -3,6 +3,7 @@ package com.eatzy.interaction.service;
 import com.eatzy.interaction.domain.UserRestaurantScore;
 import com.eatzy.interaction.domain.UserTypeScore;
 import com.eatzy.interaction.dto.request.ScoringEventDTO;
+import com.eatzy.interaction.repository.FavoriteRepository;
 import com.eatzy.interaction.repository.UserRestaurantScoreRepository;
 import com.eatzy.interaction.repository.UserTypeScoreRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -24,14 +25,20 @@ import com.eatzy.interaction.dto.response.TypeScoreDTO;
 @Slf4j
 public class UserScoringService {
 
+    /** A favorite restaurant is worth as much as one order there. */
+    static final int FAVORITE_POINTS = 10;
+
     private final UserTypeScoreRepository userTypeScoreRepository;
     private final UserRestaurantScoreRepository userRestaurantScoreRepository;
+    private final FavoriteRepository favoriteRepository;
 
     public UserScoringService(
             UserTypeScoreRepository userTypeScoreRepository,
-            UserRestaurantScoreRepository userRestaurantScoreRepository) {
+            UserRestaurantScoreRepository userRestaurantScoreRepository,
+            FavoriteRepository favoriteRepository) {
         this.userTypeScoreRepository = userTypeScoreRepository;
         this.userRestaurantScoreRepository = userRestaurantScoreRepository;
+        this.favoriteRepository = favoriteRepository;
     }
 
     @Transactional
@@ -121,12 +128,20 @@ public class UserScoringService {
             return new BatchScoreResponseDTO(List.of(), List.of());
         }
 
+        var now = java.time.Instant.now();
         List<RestaurantScoreDTO> restaurantScores = List.of();
         if (request.getRestaurantIds() != null && !request.getRestaurantIds().isEmpty()) {
-            restaurantScores = userRestaurantScoreRepository
+            var points = new java.util.TreeMap<Long, Integer>();
+            userRestaurantScoreRepository
                     .findByUserIdAndRestaurantIdIn(request.getUserId(), request.getRestaurantIds())
-                    .stream()
-                    .map(score -> new RestaurantScoreDTO(score.getRestaurantId(), score.getScore()))
+                    .forEach(score -> points.put(score.getRestaurantId(),
+                            ScoreDecay.current(score.getScore(), score.getLastUpdated(), now)));
+            // Counted while the heart is on, so pressing it again and again earns nothing.
+            favoriteRepository
+                    .findByCustomerIdAndRestaurantIdIn(request.getUserId(), request.getRestaurantIds())
+                    .forEach(favorite -> points.merge(favorite.getRestaurantId(), FAVORITE_POINTS, Integer::sum));
+            restaurantScores = points.entrySet().stream()
+                    .map(entry -> new RestaurantScoreDTO(entry.getKey(), entry.getValue()))
                     .collect(Collectors.toList());
         }
 
@@ -135,7 +150,8 @@ public class UserScoringService {
             typeScores = userTypeScoreRepository
                     .findByUserIdAndRestaurantTypeIdIn(request.getUserId(), request.getTypeIds())
                     .stream()
-                    .map(score -> new TypeScoreDTO(score.getRestaurantTypeId(), score.getScore()))
+                    .map(score -> new TypeScoreDTO(score.getRestaurantTypeId(),
+                            ScoreDecay.current(score.getScore(), score.getLastUpdated(), now)))
                     .collect(Collectors.toList());
         }
 

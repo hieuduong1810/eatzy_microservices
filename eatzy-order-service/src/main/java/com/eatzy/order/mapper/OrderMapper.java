@@ -26,8 +26,7 @@ public class OrderMapper {
     private final RedisGeoService geo;
     private final OrderEnrichmentExecutor display;
 
-    @org.springframework.beans.factory.annotation.Value("${app.cleanup.driver-accept-timeout-seconds:30}")
-    private int driverAcceptTimeoutSeconds = 30;
+    private final com.eatzy.order.service.OrderTimeouts timeouts;
 
     public OrderMapper(
             AuthServiceClient auth,
@@ -35,13 +34,15 @@ public class OrderMapper {
             PaymentServiceClient payment,
             OrderEarningsSummaryRepository earnings,
             RedisGeoService geo,
-            OrderEnrichmentExecutor display) {
+            OrderEnrichmentExecutor display,
+            com.eatzy.order.service.OrderTimeouts timeouts) {
         this.auth = auth;
         this.restaurants = restaurants;
         this.payment = payment;
         this.earnings = earnings;
         this.geo = geo;
         this.display = display;
+        this.timeouts = timeouts;
     }
 
     public ResOrderDTO toResOrderDTO(Order order) {
@@ -133,7 +134,7 @@ public class OrderMapper {
             var dto = new ResOrderDTO();
             org.springframework.beans.BeanUtils.copyProperties(order, dto, "orderItems");
             if (order.getAssignedAt() != null)
-                dto.setDriverOfferExpiresAt(order.getAssignedAt().plusSeconds(driverAcceptTimeoutSeconds));
+                dto.setDriverOfferExpiresAt(order.getAssignedAt().plusSeconds(timeouts.driverAcceptSeconds()));
             dto.setDeliveryFee(money(order.getDeliveryFee()));
             dto.setTotalAmount(money(order.getTotalAmount()));
             dto.setDistance(order.getDistanceSnapshot());

@@ -73,6 +73,18 @@ class ScoringEventIntegrationTest {
         assertThat(types.findByUserIdAndRestaurantTypeId(1L,3L).orElseThrow().getScore()).isEqualTo(5);
         assertThat(types.findByUserIdAndRestaurantTypeId(1L,4L).orElseThrow().getScore()).isEqualTo(5);
     }
+    @Test void oldPointsFadeBeforeNewOnesAreAdded() {
+        processor.process(event(1,List.of(3)));
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        var old = java.sql.Timestamp.valueOf(java.time.LocalDate.now().withDayOfMonth(15).minusMonths(1).atStartOfDay());
+        jdbc.update("update user_restaurant_scores set last_updated=?", old);
+        jdbc.update("update user_type_scores set last_updated=?", old);
+        processor.process(event(2,List.of(3)));
+        assertThat(restaurants.findByUserIdAndRestaurantId(1L,2L).orElseThrow().getScore()).isEqualTo(18);
+        assertThat(types.findByUserIdAndRestaurantTypeId(1L,3L).orElseThrow().getScore()).isEqualTo(9);
+        processor.process(event(3,List.of(3)));
+        assertThat(restaurants.findByUserIdAndRestaurantId(1L,2L).orElseThrow().getScore()).isEqualTo(28);
+    }
     @Test void stableOutboxIdDeduplicatesAcrossKafkaOffsets() {
         var first=event(1,List.of(3));var replay=event(2,List.of(3));
         first.headers().add("event-id","outbox:1".getBytes(java.nio.charset.StandardCharsets.UTF_8));

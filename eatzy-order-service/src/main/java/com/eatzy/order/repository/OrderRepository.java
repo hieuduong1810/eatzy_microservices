@@ -120,8 +120,8 @@ public interface OrderRepository
             String status, Instant cutoff, org.springframework.data.domain.Pageable pageable);
 
     @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.query.timeout", value = "5000"))
-    List<Order> findByOrderStatusAndDriverIdIsNullAndRequestKeyIsNotNullAndPreparingAtBefore(
-            String status, Instant cutoff, org.springframework.data.domain.Pageable pageable);
+    List<Order> findByOrderStatusInAndDriverIdIsNullAndRequestKeyIsNotNullAndPreparingAtBefore(
+            List<String> states, Instant cutoff, org.springframework.data.domain.Pageable pageable);
 
     @org.springframework.data.jpa.repository.QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.query.timeout", value = "5000"))
     List<Order> findByOrderStatusInAndDriverIdIsNotNullAndRequestKeyIsNotNullAndAssignedAtBefore(

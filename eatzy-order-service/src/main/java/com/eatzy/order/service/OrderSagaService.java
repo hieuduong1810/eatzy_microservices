@@ -147,8 +147,14 @@ public class OrderSagaService {
                             conflict(
                                     "Customer cancellation is limited to pending or preparing"
                                         + " orders");
-                        if (!Set.of("PENDING", "PREPARING", "DRIVER_ASSIGNED")
-                                .contains(order.getOrderStatus()))
+                        // Only the timeout rule may cancel finished food, when no driver was found.
+                        boolean readyWithoutDriver =
+                                expected != null
+                                        && "READY".equals(order.getOrderStatus())
+                                        && order.getDriverId() == null;
+                        if (!readyWithoutDriver
+                                && !Set.of("PENDING", "PREPARING", "DRIVER_ASSIGNED")
+                                        .contains(order.getOrderStatus()))
                             conflict("Order cannot be cancelled in this state");
                         order.setCancellationReason(reason);
                         OrderStatusEvents.cancelled(

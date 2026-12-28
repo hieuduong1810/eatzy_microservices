@@ -13,6 +13,8 @@ public interface FavoriteRepository extends JpaRepository<Favorite, Long>, JpaSp
     List<Favorite> findByCustomerId(Long customerId);
     List<Favorite> findByCustomerId(Long customerId, org.springframework.data.domain.Pageable page);
 
+    List<Favorite> findByCustomerIdAndRestaurantIdIn(Long customerId, List<Long> restaurantIds);
+
     Optional<Favorite> findByCustomerIdAndRestaurantId(Long customerId, Long restaurantId);
 
     boolean existsByCustomerIdAndRestaurantId(Long customerId, Long restaurantId);

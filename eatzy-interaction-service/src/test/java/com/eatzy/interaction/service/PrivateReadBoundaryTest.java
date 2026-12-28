@@ -76,6 +76,23 @@ class PrivateReadBoundaryTest {
     }
 
     @Test
+    void aFavoriteAddsTenPointsAndOldPointsHaveFaded() throws Exception {
+        login("CUSTOMER");
+        var lastMonth = java.time.Instant.now().atZone(java.time.ZoneOffset.UTC).withDayOfMonth(15).minusMonths(1).toInstant();
+        when(scores.findByUserIdAndRestaurantIdIn(1L, List.of(10L, 11L)))
+                .thenReturn(List.of(new com.eatzy.interaction.domain.UserRestaurantScore(1L, 1L, 10L, 20, lastMonth)));
+        when(favorites.findByCustomerIdAndRestaurantIdIn(1L, List.of(10L, 11L)))
+                .thenReturn(List.of(new Favorite(1L, 1L, 10L), new Favorite(2L, 1L, 11L)));
+        mvc.perform(
+                        post("/api/v1/interaction/batch-scores")
+                                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                                .content("{\"userId\":1,\"restaurantIds\":[10,11]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.restaurantScores[0].score").value(26))
+                .andExpect(jsonPath("$.restaurantScores[1].score").value(10));
+    }
+
+    @Test
     void ownScoreLookupCannotExpandRestaurantOrUserScope() throws Exception {
         login("CUSTOMER");
         when(scores.findByUserIdAndRestaurantIdIn(1L, List.of(10L))).thenReturn(List.of());

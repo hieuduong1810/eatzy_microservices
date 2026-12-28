@@ -27,7 +27,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -45,6 +44,8 @@ public class RestaurantService {
     private final RestaurantEventProducer restaurantEventProducer;
     private final NearbyCandidateReader nearbyCandidates;
     private final DishRepository dishes;
+    private final RankingRadius rankingRadius;
+    private final RecentSearches recentSearches;
 
     public RestaurantService(
             RestaurantRepository restaurantRepository,
@@ -56,7 +57,9 @@ public class RestaurantService {
             InteractionServiceClient interactionServiceClient,
             RestaurantEventProducer restaurantEventProducer,
             NearbyCandidateReader nearbyCandidates,
-            DishRepository dishes) {
+            DishRepository dishes,
+            RankingRadius rankingRadius,
+            RecentSearches recentSearches) {
         this.restaurantRepository = restaurantRepository;
         this.mapboxService = mapboxService;
         this.strategyMap = strategyMap;
@@ -67,6 +70,8 @@ public class RestaurantService {
         this.restaurantEventProducer = restaurantEventProducer;
         this.nearbyCandidates = nearbyCandidates;
         this.dishes = dishes;
+        this.rankingRadius = rankingRadius;
+        this.recentSearches = recentSearches;
     }
 
     // ==================== CRUD ====================
@@ -272,50 +277,11 @@ public class RestaurantService {
             Specification<Restaurant> spec,
             Pageable pageable) {
 
-        // 0. Xay dung Specification cho keyword (tim kiem theo ten nha hang, mon an hoac danh muc)
+        // 0. Tim theo ten nha hang, mon an hoac danh muc
+        SearchKeyword search = SearchKeyword.of(keyword);
         Specification<Restaurant> finalSpec = spec;
-        if (keyword != null && !keyword.trim().isEmpty()) {
-            String searchKeyword = "%" + keyword.trim().toLowerCase() + "%";
-            Specification<Restaurant> searchSpec =
-                    (root, query, criteriaBuilder) -> {
-                        var namePredicate =
-                                criteriaBuilder.like(
-                                        criteriaBuilder.lower(root.get("name")), searchKeyword);
-
-                        var dishSubquery = query.subquery(Long.class);
-                        var dishRoot = dishSubquery.from(Restaurant.class);
-                        var dishCategoryJoin = dishRoot.join("dishCategories");
-                        var dishJoin = dishCategoryJoin.join("dishes");
-                        dishSubquery
-                                .select(dishRoot.get("id"))
-                                .where(
-                                        criteriaBuilder.and(
-                                                criteriaBuilder.equal(
-                                                        dishRoot.get("id"), root.get("id")),
-                                                criteriaBuilder.like(
-                                                        criteriaBuilder.lower(dishJoin.get("name")),
-                                                        searchKeyword)));
-                        var dishPredicate = criteriaBuilder.exists(dishSubquery);
-
-                        var categorySubquery = query.subquery(Long.class);
-                        var categoryRoot = categorySubquery.from(Restaurant.class);
-                        var categoryJoin = categoryRoot.join("dishCategories");
-                        categorySubquery
-                                .select(categoryRoot.get("id"))
-                                .where(
-                                        criteriaBuilder.and(
-                                                criteriaBuilder.equal(
-                                                        categoryRoot.get("id"), root.get("id")),
-                                                criteriaBuilder.like(
-                                                        criteriaBuilder.lower(
-                                                                categoryJoin.get("name")),
-                                                        searchKeyword)));
-                        var categoryPredicate = criteriaBuilder.exists(categorySubquery);
-
-                        return criteriaBuilder.or(namePredicate, dishPredicate, categoryPredicate);
-                    };
-            finalSpec = finalSpec != null ? finalSpec.and(searchSpec) : searchSpec;
-        }
+        if (search != null)
+            finalSpec = finalSpec != null ? finalSpec.and(search.matches()) : search.matches();
 
         if (lat == null
                 || lng == null
@@ -324,9 +290,10 @@ public class RestaurantService {
             throw new IllegalArgumentException("A valid latitude and longitude are required");
         if (pageable.getPageSize() > 100 || pageable.getOffset() > Integer.MAX_VALUE - 100)
             throw new IllegalArgumentException("Requested page exceeds the supported limit");
-        double latDelta = 10.0 / 111.0;
+        double radiusKm = rankingRadius.km().doubleValue();
+        double latDelta = radiusKm / 111.0;
         double lngDelta =
-                10.0 / (111.0 * Math.max(0.01, Math.cos(Math.toRadians(lat.doubleValue()))));
+                radiusKm / (111.0 * Math.max(0.01, Math.cos(Math.toRadians(lat.doubleValue()))));
         Specification<Restaurant> nearby =
                 (r, q, cb) ->
                         cb.and(
@@ -421,7 +388,8 @@ public class RestaurantService {
             pagedList = rankedList.subList(start, end);
         }
 
-        if (!pagedList.isEmpty()) fillMagazineDishes(pagedList, keyword);
+        if (!pagedList.isEmpty()) fillMagazineDishes(pagedList, search);
+        recentSearches.remember(userId, search, pagedList);
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
         meta.setPage(pageable.getPageNumber() + 1);
@@ -433,10 +401,9 @@ public class RestaurantService {
         return result;
     }
 
-    private void fillMagazineDishes(List<ResRestaurantMagazineDTO> page, String keyword) {
+    private void fillMagazineDishes(List<ResRestaurantMagazineDTO> page, SearchKeyword search) {
         var ids = page.stream().map(ResRestaurantMagazineDTO::getId).toList();
-        var search = keyword == null ? "%" : "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-        var byRestaurant = dishes.magazineDishes(ids, search).stream()
+        var byRestaurant = dishes.magazineDishes(ids, search == null ? "%" : search.loose(), search == null ? "%" : search.exact()).stream()
                 .collect(Collectors.groupingBy(DishRepository.MagazineDish::getRestaurantId));
         for (var restaurant : page) {
             var categories = new LinkedHashMap<Long, ResRestaurantMagazineDTO.Category>();
@@ -471,6 +438,10 @@ public class RestaurantService {
                                 .collect(Collectors.toList());
                 restaurantEventProducer.publishSearchEvent(
                         "RESTAURANT_VIEWED", userId, restaurant.getId(), typeIds);
+                String searchClick = recentSearches.clicked(userId, restaurant.getId());
+                if (searchClick != null)
+                    restaurantEventProducer.publishSearchEvent(
+                            searchClick, userId, restaurant.getId(), typeIds);
             }
         } catch (Exception e) {
             log.trace("Could not track view event (maybe unauthenticated)");

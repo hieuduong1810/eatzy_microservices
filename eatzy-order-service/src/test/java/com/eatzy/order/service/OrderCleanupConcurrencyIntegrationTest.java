@@ -31,6 +31,7 @@ class OrderCleanupConcurrencyIntegrationTest {
     @Autowired AuthServiceClient auth;
     @Autowired OrderMapper mapper;
     @Autowired OrderSagaService saga;
+    @Autowired OrderTimeouts timeouts;
     @BeforeEach void resetData() {
         outbox.deleteAll(); operations.deleteAll(); orders.deleteAll(); reset(payment, stock, auth, mapper);
         when(stock.release(anyLong())).thenReturn(Map.of("success", true, "state", "RELEASED"));
@@ -106,9 +107,7 @@ class OrderCleanupConcurrencyIntegrationTest {
             return result;
         };
         repository.addAdvice(0, barrier);
-        var second = new OrderCleanupService(orders, service, auth);
-        ReflectionTestUtils.setField(second, "restaurantTimeoutMinutes", 15);
-        ReflectionTestUtils.setField(second, "driverTimeoutMinutes", 30);
+        var second = new OrderCleanupService(orders, service, timeouts);
         var pool = Executors.newFixedThreadPool(2);
         try {
             var a = pool.submit(cleanup::autoCancelStaleOrders); var b = pool.submit(second::autoCancelStaleOrders);
@@ -121,6 +120,30 @@ class OrderCleanupConcurrencyIntegrationTest {
         assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
         assertThat(operations.count()).isOne(); assertThat(outbox.findAll()).extracting(e -> e.getTopic()).containsExactlyInAnyOrder("order-events", "order_status_events_topic");
         verify(payment, times(1)).execute(anyString(), anyMap()); verify(stock, times(1)).release(o.getId());
+    }
+    @Test void finishedFoodWithoutADriverIsCancelledAndItsStockReturned() {
+        var o = order("PREPARING"); o.setOrderStatus("READY"); orders.saveAndFlush(o);
+        cleanup.autoCancelStaleOrders();
+        assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
+        assertThat(operations.count()).isOne(); verify(stock, times(1)).release(o.getId());
+    }
+    @Test void finishedFoodWithADriverOrStillInTimeIsKept() {
+        var taken = order("PREPARING"); taken.setOrderStatus("READY"); taken.setDriverId(7L); orders.saveAndFlush(taken);
+        var recent = order("PREPARING"); recent.setOrderStatus("READY"); recent.setPreparingAt(Instant.now().minusSeconds(60)); orders.saveAndFlush(recent);
+        cleanup.autoCancelStaleOrders();
+        assertThat(orders.findAll()).extracting(Order::getOrderStatus).containsOnly("READY");
+        assertThat(operations.count()).isZero(); verifyNoInteractions(payment);
+    }
+    @Test void theRestaurantStillCannotCancelFinishedFood() {
+        var o = order("PREPARING"); o.setOrderStatus("READY"); orders.saveAndFlush(o);
+        assertThatThrownBy(() -> saga.submit(o.getId(), "CANCEL", null, "too late")).hasMessageContaining("409");
+    }
+    @Test void theWaitingTimesComeFromTheConfigurationTable() {
+        var o = order("PREPARING"); o.setPreparingAt(Instant.now().minusSeconds(40 * 60)); orders.saveAndFlush(o);
+        new OrderCleanupService(orders, service, new OrderTimeouts(key -> Map.of("configValue", "45"), 15, 30, 30)).autoCancelStaleOrders();
+        assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("PREPARING");
+        new OrderCleanupService(orders, service, new OrderTimeouts(key -> Map.of("configValue", "35"), 15, 30, 30)).autoCancelStaleOrders();
+        assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
     }
     @Test void paymentConfirmedAfterSelectionMustNotBeCancelledAsUnpaid() {
         var o = order("PENDING"); o.setPaymentMethod("VNPAY"); orders.saveAndFlush(o);
@@ -149,10 +172,8 @@ class OrderCleanupConcurrencyIntegrationTest {
     @Test void monotonicBudgetStopsBetweenOrdersAndTheNextTickContinues() {
         var first = order("PENDING"); var second = order("PENDING");
         var calls = new java.util.concurrent.atomic.AtomicInteger();
-        var limited = new OrderCleanupService(orders, service, auth,
+        var limited = new OrderCleanupService(orders, service, timeouts,
                 () -> calls.getAndIncrement() < 2 ? 0 : TimeUnit.SECONDS.toNanos(31));
-        ReflectionTestUtils.setField(limited, "restaurantTimeoutMinutes", 15);
-        ReflectionTestUtils.setField(limited, "driverTimeoutMinutes", 30);
         limited.autoCancelStaleOrders();
         assertThat(orders.findById(first.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
         assertThat(orders.findById(second.getId()).orElseThrow().getOrderStatus()).isEqualTo("PENDING");

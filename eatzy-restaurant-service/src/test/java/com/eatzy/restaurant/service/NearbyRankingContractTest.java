@@ -15,7 +15,7 @@ import java.util.*;
 
 class NearbyRankingContractTest {
     @Test
-    void batchingPreservesDrivingDistanceOrderAndTenKilometerCutoff() {
+    void batchingPreservesDrivingDistanceOrderAndTheConfiguredCutoff() {
         var routes = mock(DrivingDistanceBatch.class);
         var mapper = mock(RestaurantMapper.class);
         var restaurants =
@@ -45,12 +45,16 @@ class NearbyRankingContractTest {
                             return dto;
                         });
         var result =
-                new GuestRankingStrategy(mapper, routes)
+                new GuestRankingStrategy(mapper, routes, new RankingRadius(key -> Map.of()))
                         .calculateAndSort(restaurants, BigDecimal.ZERO, BigDecimal.ZERO, null);
+        var wider = new RankingRadius(key -> Map.of("configValue", "12"));
+        assertThat(new GuestRankingStrategy(mapper, routes, wider)
+                        .calculateAndSort(restaurants, BigDecimal.ZERO, BigDecimal.ZERO, null))
+                .extracting(ResRestaurantMagazineDTO::getId).containsExactly(2L, 1L, 3L);
         assertThat(result).extracting(ResRestaurantMagazineDTO::getId).containsExactly(2L, 1L);
         assertThat(result)
                 .extracting(ResRestaurantMagazineDTO::getDistance)
                 .containsExactly(BigDecimal.ONE, new BigDecimal("4"));
-        verify(routes, times(1)).lookup(restaurants, BigDecimal.ZERO, BigDecimal.ZERO);
+        verify(routes, times(2)).lookup(restaurants, BigDecimal.ZERO, BigDecimal.ZERO);
     }
 }

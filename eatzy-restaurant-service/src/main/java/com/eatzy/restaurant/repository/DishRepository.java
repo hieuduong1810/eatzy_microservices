@@ -29,7 +29,8 @@ public interface DishRepository extends JpaRepository<Dish, Long>, JpaSpecificat
                 select d.id, d.restaurant_id as restaurantId, c.id as categoryId,
                        c.name as categoryName, d.name, d.description, d.price, d.image_url as imageUrl,
                        row_number() over (partition by d.restaurant_id order by
-                           case when lower(d.name) like :search then 0 else 1 end,
+                           case when d.name collate utf8mb4_unicode_520_ci like :loose
+                               and lower(d.name) like :exact then 0 else 1 end,
                            case when d.availability_quantity > 0 then 0 else 1 end,
                            coalesce(c.display_order, 2147483647), c.id, d.id) as menuRank
                 from dishes d left join dish_categories c
@@ -39,7 +40,7 @@ public interface DishRepository extends JpaRepository<Dish, Long>, JpaSpecificat
             where menuRank <= 10
             order by restaurantId, menuRank
             """, nativeQuery = true)
-    List<MagazineDish> magazineDishes(@Param("restaurantIds") List<Long> restaurantIds, @Param("search") String search);
+    List<MagazineDish> magazineDishes(@Param("restaurantIds") List<Long> restaurantIds, @Param("loose") String loose, @Param("exact") String exact);
 
     interface CartDisplay {
         Long getId();

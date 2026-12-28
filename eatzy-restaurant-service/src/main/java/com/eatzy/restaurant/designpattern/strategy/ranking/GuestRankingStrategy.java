@@ -4,6 +4,7 @@ import com.eatzy.restaurant.domain.Restaurant;
 import com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO;
 import com.eatzy.restaurant.mapper.RestaurantMapper;
 import com.eatzy.restaurant.service.DrivingDistanceBatch;
+import com.eatzy.restaurant.service.RankingRadius;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -20,11 +21,12 @@ public class GuestRankingStrategy implements RankingStrategy {
 
     private final RestaurantMapper restaurantMapper;
     private final DrivingDistanceBatch distances;
-    private static final BigDecimal MAX_DISTANCE_KM = new BigDecimal("10.0");
+    private final RankingRadius radius;
 
-    public GuestRankingStrategy(RestaurantMapper restaurantMapper, DrivingDistanceBatch distances) {
+    public GuestRankingStrategy(RestaurantMapper restaurantMapper, DrivingDistanceBatch distances, RankingRadius radius) {
         this.restaurantMapper = restaurantMapper;
         this.distances = distances;
+        this.radius = radius;
     }
 
     @Override
@@ -32,6 +34,7 @@ public class GuestRankingStrategy implements RankingStrategy {
             List<Restaurant> restaurants, BigDecimal userLat, BigDecimal userLng, Long userId) {
         List<ResRestaurantMagazineDTO> results = new ArrayList<>();
 
+        BigDecimal maxDistanceKm = radius.km();
         var routeDistances = distances.lookup(restaurants, userLat, userLng);
 
         for (Restaurant r : restaurants) {
@@ -43,7 +46,7 @@ public class GuestRankingStrategy implements RankingStrategy {
 
             // Neu khong the lay duoc khoang cach hoac vuot qua khoang cach toi da thi bo
             // qua
-            if (distance == null || distance.compareTo(MAX_DISTANCE_KM) > 0) {
+            if (distance == null || distance.compareTo(maxDistanceKm) > 0) {
                 continue;
             }
 

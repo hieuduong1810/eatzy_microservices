@@ -69,7 +69,8 @@ class OrderReadBatchIntegrationTest {
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
         statistics = factory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
         statistics.setStatisticsEnabled(true);
-        realMapper = new OrderMapper(auth, restaurants, payment, earnings, geo, display);
+        realMapper = new OrderMapper(auth, restaurants, payment, earnings, geo, display,
+                new OrderTimeouts(key -> java.util.Map.of(), 15, 30, 30));
         doAnswer(
                         inv -> {
                             assertThat(

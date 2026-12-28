@@ -8,6 +8,7 @@ import com.eatzy.restaurant.domain.RestaurantType;
 import com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO;
 import com.eatzy.restaurant.mapper.RestaurantMapper;
 import com.eatzy.restaurant.service.DrivingDistanceBatch;
+import com.eatzy.restaurant.service.RankingRadius;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -24,14 +25,16 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
     private final RestaurantMapper restaurantMapper;
     private final DrivingDistanceBatch distances;
     private final InteractionServiceClient interactionServiceClient;
-    private static final BigDecimal MAX_DISTANCE_KM = new BigDecimal("10.0");
+    private final RankingRadius radius;
 
     public PersonalizedRankingStrategy(
             RestaurantMapper restaurantMapper,
             DrivingDistanceBatch distances,
-            InteractionServiceClient interactionServiceClient) {
+            InteractionServiceClient interactionServiceClient,
+            RankingRadius radius) {
         this.restaurantMapper = restaurantMapper;
         this.distances = distances;
+        this.radius = radius;
         this.interactionServiceClient = interactionServiceClient;
     }
 
@@ -76,6 +79,7 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
         }
 
         // 2. Tinh toan
+        BigDecimal maxDistanceKm = radius.km();
         var routeDistances = distances.lookup(restaurants, userLat, userLng);
 
         for (Restaurant r : restaurants) {
@@ -85,7 +89,7 @@ public class PersonalizedRankingStrategy implements RankingStrategy {
 
             BigDecimal distance = routeDistances.get(r.getId());
 
-            if (distance == null || distance.compareTo(MAX_DISTANCE_KM) > 0) {
+            if (distance == null || distance.compareTo(maxDistanceKm) > 0) {
                 continue;
             }
 
