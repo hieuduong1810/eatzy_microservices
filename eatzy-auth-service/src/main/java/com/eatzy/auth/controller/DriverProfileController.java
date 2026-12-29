@@ -112,6 +112,7 @@ public class DriverProfileController {
         result.put("userId", userId);
         result.put("isActive", profile.getUser() != null && Boolean.TRUE.equals(profile.getUser().getIsActive()));
         result.put("status", profile.getStatus());
+        result.put("autoAccept", profile.getAutoAccept());
         result.put("kycEligible", profile.isKycEligible());
         result.put("currentLatitude", profile.getCurrentLatitude());
         result.put("currentLongitude", profile.getCurrentLongitude());

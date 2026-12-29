@@ -90,7 +90,7 @@ public class OrderCleanupService {
     }
 
     @Scheduled(fixedRate = 10000)
-    public void autoAcceptUnrespondedOrders() {
+    public void settleUnansweredOffers() {
         long started = monotonic.getAsLong();
         try {
             Instant cutoff = Instant.now().minus(timeouts.driverAcceptSeconds(), ChronoUnit.SECONDS);
@@ -99,10 +99,10 @@ public class OrderCleanupService {
             for (Order candidate : candidates) {
                 if (!withinBudget(started)) return;
                 try {
-                    if (orderService.acceptUnrespondedOrder(candidate.getId(), candidate.getDriverId(), cutoff))
-                        log.info("Unresponded assignment acceptance requested: orderId={}", candidate.getId());
+                    if (orderService.settleUnansweredOffer(candidate.getId(), candidate.getDriverId(), cutoff))
+                        log.info("Unanswered offer settled: orderId={}", candidate.getId());
                 } catch (Exception failure) {
-                    log.warn("Assignment acceptance deferred: orderId={}, failure={}", candidate.getId(), failure.getClass().getSimpleName());
+                    log.warn("Unanswered offer deferred: orderId={}, failure={}", candidate.getId(), failure.getClass().getSimpleName());
                 }
             }
         } catch (Exception failure) {

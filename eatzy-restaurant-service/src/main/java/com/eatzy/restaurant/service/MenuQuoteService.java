@@ -19,9 +19,12 @@ public class MenuQuoteService {
     private final DishRepository dishes;
     private final MenuOptionGroupRepository groups;
     private final MenuOptionRepository options;
+    private final com.eatzy.restaurant.ops.service.CookablePortions portions;
 
     public MenuQuoteService(RestaurantRepository restaurants, DishRepository dishes,
-                            MenuOptionGroupRepository groups, MenuOptionRepository options) {
+                            MenuOptionGroupRepository groups, MenuOptionRepository options,
+                            com.eatzy.restaurant.ops.service.CookablePortions portions) {
+        this.portions = portions;
         this.restaurants = restaurants;
         this.dishes = dishes;
         this.groups = groups;
@@ -93,6 +96,8 @@ public class MenuQuoteService {
             result.add(new MenuQuoteResponse.Item(dish.getId(), dish.getName(), dish.getPrice(), item.quantity(),
                     dish.getImageUrl(), selected));
         }
+        if (!portions.cover(requiredQuantities))
+            throw new IdInvalidException("Not enough ingredients left to cook this order");
         return new MenuQuoteResponse(result, total);
     }
 }

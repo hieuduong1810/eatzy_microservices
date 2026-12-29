@@ -36,6 +36,11 @@ public class ResRestaurantMagazineDTO {
     private Double qualityScore; // S_Ngon (10%)
     private Double finalScore; // Total weighted score
 
+    /** Orders delivered so far. Null when the order service did not answer. */
+    private Long totalOrders;
+    /** The cheapest dish that can be ordered; of the dishes searched for, when there are any. */
+    private BigDecimal lowestPrice;
+
     @Getter
     @Setter
     @AllArgsConstructor

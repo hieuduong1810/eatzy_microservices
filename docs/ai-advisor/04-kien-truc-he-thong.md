@@ -98,10 +98,12 @@ Thư viện chính: `fastapi`, `sqlalchemy>=2`, `alembic`, `pymysql` (hoặc `ma
 | | `weather_forecast_snapshot` | mỗi lần lấy dự báo: `issued_at`, `target_time`, biến | weather job |
 | | `calendar_day` | ngày, thứ, lễ, loại lễ, âm lịch, rằm/mùng 1, tuần thi, payday | calendar job |
 | Kho | `dish_stock_snapshot` | `dish_id`, `ts`, `available_qty`, `event` (`OPEN`, `SOLD_OUT`, `CLOSE`, `ADJUST`) | consumer `dish_stock_events_topic`; ETL chụp bổ sung mỗi 15 phút |
+| | `dish_sold_out` (trong `eatzy_restaurant_db`) | giờ đầu tiên trong ngày món không đặt được nữa: chủ quán đặt 0, bán hết, hoặc hết nguyên liệu; xoá khi có hàng lại trong ngày | restaurant-service |
 | | `src_dish_ext`, `src_ingredient`, `src_dish_ingredient`, `src_supplier`, `src_stock_txn`, `src_opening_hours`, `src_staff_shift` | bản chép dữ liệu mới của restaurant-service (file 14) | ETL |
 | | `fact_ingredient_daily` | tiêu hao lý thuyết, nhập, hủy, tồn lý thuyết theo ngày | marts |
 | | `purchase_recommendation`, `ingredient_alert` | file 15 | inventory job |
 | Thị trường | `src_search_event`, `fact_area_hourly`, `market_trend`, `dish_type_assignment`, `dish_opportunity` | file 16 | ETL, market job |
+| | `store_view_hourly` (trong `eatzy_restaurant_db`) | số lượt khách mở trang quán theo giờ, `is_open` = 0 khi quán đang đóng; một khách mở lại trong 10 phút tính một lượt | restaurant-service |
 | | `event` | sự kiện (bóng đá, trường, lễ hội) | events job, admin |
 | | `opening_hours_analysis` | file 16 | hours job |
 | Tri thức | `restaurant_profile`, `recipe_card`, `kb_document`, `reply_example`, `reply_draft`, `owner_preference` | file 17 | API, worker |

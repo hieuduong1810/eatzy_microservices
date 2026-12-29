@@ -168,7 +168,12 @@ class StockReservationIntegrationTest {
     @Configuration
     @EnableTransactionManagement
     @EnableJpaRepositories(basePackageClasses = DishRepository.class)
-    @Import({StockReservationService.class, MenuQuoteService.class})
+    @Import({
+        StockReservationService.class,
+        MenuQuoteService.class,
+        com.eatzy.restaurant.ops.service.CookablePortions.class,
+        com.eatzy.restaurant.ops.service.SoldOutLog.class
+    })
     static class Config {
         @Bean
         ObjectMapper json() {
@@ -180,17 +185,33 @@ class StockReservationIntegrationTest {
             if ("true".equals(System.getenv("EATZY_AUDIT_MARIADB")))
                 return new DriverManagerDataSource(
                         "jdbc:mariadb://127.0.0.1:13317/eatzy_audit", "audit", "audit-local-only");
-            return new DriverManagerDataSource(
-                    "jdbc:h2:mem:stock;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000", "sa", "");
+            var source =
+                    new DriverManagerDataSource(
+                            "jdbc:h2:mem:stock;MODE=MariaDB;NON_KEYWORDS=DAY,HOUR;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
+                            "sa",
+                            "");
+            var jdbc = new org.springframework.jdbc.core.JdbcTemplate(source);
+            jdbc.execute(
+                    "create table if not exists dish_sold_out (day date, dish_id bigint, restaurant_id bigint,"
+                            + " sold_out_hour int, sold_out_at timestamp, primary key (day, dish_id))");
+            jdbc.execute(
+                    "create table if not exists store_view_hourly (restaurant_id bigint, day date, hour int,"
+                            + " is_open int, views int, primary key (restaurant_id, day, hour, is_open))");
+            return source;
         }
 
         @Bean
         LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource ds) {
             var f = new LocalContainerEntityManagerFactoryBean();
             f.setDataSource(ds);
-            f.setPackagesToScan("com.eatzy.restaurant.domain");
+            f.setPackagesToScan("com.eatzy.restaurant.domain", "com.eatzy.restaurant.ops.domain");
             f.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
-            f.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "create-drop"));
+            f.setJpaPropertyMap(
+                    Map.of(
+                            "hibernate.hbm2ddl.auto",
+                            "create-drop",
+                            "hibernate.physical_naming_strategy",
+                            org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl.class.getName()));
             return f;
         }
 

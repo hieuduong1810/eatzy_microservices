@@ -388,6 +388,23 @@ public class OrderService {
         return true;
     }
 
+    /**
+     * An offer without an answer in time. The driver's own setting decides: "auto-accept" takes it for
+     * a yes, otherwise the order goes to another driver and this one goes offline.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public boolean settleUnansweredOffer(Long orderId, Long driverId, java.time.Instant cutoff) {
+        Map<String, Object> driver = authServiceClient.getDriverProfileByUserId(driverId);
+        if (driver == null || !Boolean.FALSE.equals(driver.get("autoAccept")))
+            return acceptUnrespondedOrder(orderId, driverId, cutoff);
+        String key = saga.submitUnrespondedRelease(orderId, driverId, cutoff);
+        if (key == null) return false;
+        // First, so that the search never offers the same order to the same driver again
+        redisRejectionService.addRejectedDriver(orderId, driverId);
+        saga.run(key);
+        return true;
+    }
+
     public ResOrderDTO markOrderAsReady(Long orderId) throws IdInvalidException {
         requireNoCallerTransaction();
         fulfillment.ready(orderId);

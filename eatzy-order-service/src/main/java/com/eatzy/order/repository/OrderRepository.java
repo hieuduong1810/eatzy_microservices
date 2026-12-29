@@ -62,6 +62,15 @@ public interface OrderRepository
             nativeQuery = true)
     ReadBounds readBounds(@Param("ids") List<Long> ids);
 
+    interface DeliveredCount {
+        Long getRestaurantId();
+
+        Long getOrders();
+    }
+
+    @Query("select o.restaurantId as restaurantId, count(o) as orders from Order o where o.orderStatus='DELIVERED' and o.restaurantId is not null group by o.restaurantId")
+    List<DeliveredCount> deliveredCounts();
+
     long countByWorkflowStatus(String workflowStatus);
 
     java.util.Optional<Order> findByCustomerIdAndRequestKey(Long customerId, String requestKey);

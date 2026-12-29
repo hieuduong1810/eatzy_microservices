@@ -14,7 +14,8 @@ class MenuQuoteServiceTest {
     DishRepository dishes=mock(DishRepository.class);
     MenuOptionGroupRepository groups=mock(MenuOptionGroupRepository.class);
     MenuOptionRepository options=mock(MenuOptionRepository.class);
-    MenuQuoteService service=new MenuQuoteService(restaurants,dishes,groups,options);
+    com.eatzy.restaurant.ops.service.CookablePortions portions=mock(com.eatzy.restaurant.ops.service.CookablePortions.class);
+    MenuQuoteService service=new MenuQuoteService(restaurants,dishes,groups,options,portions);
     Restaurant restaurant;Dish dish;MenuOptionGroup group;MenuOption option;
     @BeforeEach void setup() {
         restaurant=Restaurant.builder().id(1L).status("OPEN").build();
@@ -22,6 +23,7 @@ class MenuQuoteServiceTest {
         group=MenuOptionGroup.builder().id(3L).dish(dish).minChoices(0).maxChoices(1).build();
         option=MenuOption.builder().id(4L).name("Extra").menuOptionGroup(group).isAvailable(true).priceAdjustment(new BigDecimal("2")).build();
         when(restaurants.findById(1L)).thenReturn(Optional.of(restaurant));when(dishes.findAllById(any())).thenReturn(List.of(dish));
+        when(portions.cover(any())).thenReturn(true);
         when(options.findAllById(any())).thenReturn(List.of(option));when(groups.findByDishIdIn(any())).thenReturn(List.of(group));
     }
     MenuQuoteRequest request(List<Long> ids) {return new MenuQuoteRequest(List.of(new MenuQuoteRequest.Item(2L,2,ids)));}
@@ -45,6 +47,10 @@ class MenuQuoteServiceTest {
     @Test void stockValidationAggregatesVariantsOfTheSameDish() {
         dish.setAvailabilityQuantity(3);var req=new MenuQuoteRequest(List.of(new MenuQuoteRequest.Item(2L,2,List.of()),new MenuQuoteRequest.Item(2L,2,List.of(4L))));
         assertThatThrownBy(()->service.quote(1L,req)).hasMessageContaining("unavailable");
+    }
+    @Test void anOrderThatTheIngredientsDoNotCoverIsRejected() {
+        when(portions.cover(Map.of(2L,2))).thenReturn(false);
+        assertThatThrownBy(()->service.quote(1L,request(List.of()))).hasMessageContaining("ingredients");
     }
     @Test void closedRestaurantAndNegativePricesAreRejected() {
         restaurant.setStatus("INACTIVE");assertThatThrownBy(()->service.quote(1L,request(List.of()))).hasMessageContaining("accepting");

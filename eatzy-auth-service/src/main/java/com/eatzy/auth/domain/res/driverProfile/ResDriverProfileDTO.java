@@ -25,6 +25,7 @@ public class ResDriverProfileDTO {
     private BigDecimal averageRating;
     private BigDecimal codLimit;
     private Integer completedTrips;
+    private Boolean autoAccept;
     private boolean kycEligible;
     private DriverKycStateDTO kycRevisionState;
 

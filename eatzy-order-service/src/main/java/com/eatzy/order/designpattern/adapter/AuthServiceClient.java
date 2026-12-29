@@ -52,6 +52,14 @@ public interface AuthServiceClient {
             "/api/v1/driver-profiles/internal/{userId}/reservation")
     void releaseDriver(@PathVariable("userId") Long userId, @RequestParam("orderId") Long orderId);
 
+    /** With {@code goOffline} the driver gets no more orders until they go online again. */
+    @org.springframework.web.bind.annotation.DeleteMapping(
+            "/api/v1/driver-profiles/internal/{userId}/reservation")
+    void releaseDriver(
+            @PathVariable("userId") Long userId,
+            @RequestParam("orderId") Long orderId,
+            @RequestParam("goOffline") boolean goOffline);
+
     @PutMapping("/api/v1/driver-profiles/internal/{userId}/completed-trip")
     void completeDriverTrip(
             @PathVariable("userId") Long userId, @RequestParam("orderId") Long orderId);

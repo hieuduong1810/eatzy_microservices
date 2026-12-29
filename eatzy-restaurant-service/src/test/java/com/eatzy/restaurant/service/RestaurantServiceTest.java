@@ -37,6 +37,18 @@ class RestaurantServiceTest {
     private RestaurantEventProducer restaurantEventProducer;
     @Mock
     private RecentSearches recentSearches;
+    @Mock
+    private com.eatzy.restaurant.ops.service.StoreViews storeViews;
+    @Mock
+    private com.eatzy.restaurant.designpattern.strategy.ranking.GuestRankingStrategy guestRankingStrategy;
+    @Mock
+    private NearbyCandidateReader nearbyCandidates;
+    @Mock
+    private com.eatzy.restaurant.repository.DishRepository dishes;
+    @Mock
+    private RankingRadius rankingRadius;
+    @Mock
+    private DeliveredOrders deliveredOrders;
     // other deps are not relevant for getRestaurantDTOBySlug
     @InjectMocks
     private RestaurantService restaurantService;
@@ -71,6 +83,7 @@ class RestaurantServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.getId()).isEqualTo(10L);
         verify(restaurantEventProducer, times(1)).publishSearchEvent(eq("RESTAURANT_VIEWED"), eq(123L), eq(10L), anyList());
+        verify(storeViews).opened(r, 123L);
         verify(restaurantEventProducer, times(1)).publishSearchEvent(eq("RESTAURANT_CLICKED"), eq(123L), eq(10L), anyList());
     }
 
@@ -81,6 +94,65 @@ class RestaurantServiceTest {
 
         assertThrows(IdInvalidException.class, () -> restaurantService.getRestaurantDTOBySlug(slug));
         verifyNoInteractions(restaurantMapper);
+    }
+
+    @Test
+    void anOwnerWhoLooksAtTheirOwnPageIsNotCounted() throws Exception {
+        signInAsOwner();
+        Restaurant shop = Restaurant.builder().id(10L).ownerId(123L).build();
+        when(restaurantRepository.findBySlug("shop")).thenReturn(Optional.of(shop));
+        restaurantService.getRestaurantDTOBySlug("shop");
+        verifyNoInteractions(storeViews);
+    }
+
+    @Test
+    void allRestaurantsAreSortedBeforeThePageIsCut() {
+        nearby(3);
+        when(dishes.lowestPrices(any(), any(), any())).thenReturn(List.of(price(1, 50_000), price(2, 20_000), price(3, 35_000)));
+        when(deliveredOrders.byRestaurant()).thenReturn(Map.of(1L, 5L, 3L, 90L));
+        assertThat(nearbyIds("lowestPrice", false, 0, 2)).containsExactly(2L, 3L);
+        assertThat(nearbyIds("lowestPrice", false, 1, 2)).containsExactly(1L);
+        assertThat(nearbyIds("totalOrders", true, 0, 1)).containsExactly(3L);
+        assertThat(nearbyIds("totalOrders", true, 0, 3)).containsExactly(3L, 1L, 2L);
+    }
+
+    @Test
+    void restaurantsWithoutAPriceComeLastAndWithoutTheOrderServiceTheRankingStays() {
+        nearby(3);
+        when(dishes.lowestPrices(any(), any(), any())).thenReturn(List.of(price(3, 20_000), price(2, 50_000)));
+        when(deliveredOrders.byRestaurant()).thenReturn(null);
+        assertThat(nearbyIds("lowestPrice", false, 0, 3)).containsExactly(3L, 2L, 1L);
+        assertThat(nearbyIds("lowestPrice", true, 0, 3)).containsExactly(2L, 3L, 1L);
+        assertThat(nearbyIds("totalOrders", true, 0, 3)).containsExactly(1L, 2L, 3L);
+    }
+
+    private void nearby(int count) {
+        when(rankingRadius.km()).thenReturn(java.math.BigDecimal.TEN);
+        when(nearbyCandidates.read(any())).thenReturn(List.of());
+        when(guestRankingStrategy.calculateAndSort(any(), any(), any(), any())).thenAnswer(call -> {
+            var ranked = new java.util.ArrayList<com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO>();
+            for (long id = 1; id <= count; id++) {
+                var shop = new com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO();
+                shop.setId(id);
+                ranked.add(shop);
+            }
+            return ranked;
+        });
+    }
+
+    private List<Long> nearbyIds(String sort, boolean descending, int page, int size) {
+        var by = org.springframework.data.domain.Sort.by(sort);
+        var result = restaurantService.getNearbyRestaurants(java.math.BigDecimal.TEN, java.math.BigDecimal.TEN, null, null,
+                org.springframework.data.domain.PageRequest.of(page, size, descending ? by.descending() : by));
+        return ((List<?>) result.getResult()).stream()
+                .map(shop -> ((com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO) shop).getId()).toList();
+    }
+
+    private static com.eatzy.restaurant.repository.DishRepository.LowestPrice price(long restaurant, long price) {
+        return new com.eatzy.restaurant.repository.DishRepository.LowestPrice() {
+            public Long getRestaurantId() { return restaurant; }
+            public java.math.BigDecimal getPrice() { return java.math.BigDecimal.valueOf(price); }
+        };
     }
 
     @Test

@@ -81,9 +81,36 @@ class OrderCleanupConcurrencyIntegrationTest {
         var o = order("PREPARING"); o.setDriverId(7L); o.setAssignedAt(Instant.now().minusSeconds(60)); orders.saveAndFlush(o);
         afterSelection("AssignedAtBefore", () -> {
             var current = orders.findById(o.getId()).orElseThrow(); current.setAssignedAt(Instant.now()); orders.saveAndFlush(current);
-        }, cleanup::autoAcceptUnrespondedOrders);
+        }, cleanup::settleUnansweredOffers);
         assertThat(operations.count()).isZero(); verifyNoInteractions(payment);
         assertThat(orders.findById(o.getId()).orElseThrow().getAssignedAt()).isNotNull();
+    }
+    @Test void anUnansweredOfferIsAcceptedWhenTheDriverLeavesAutoAcceptOn() {
+        var o = order("PREPARING"); o.setDriverId(7L); o.setAssignedAt(Instant.now().minusSeconds(60)); orders.saveAndFlush(o);
+        when(auth.getDriverProfileByUserId(7L)).thenReturn(Map.of("autoAccept", true));
+        cleanup.settleUnansweredOffers();
+        var current = orders.findById(o.getId()).orElseThrow();
+        assertThat(current.getOrderStatus()).isEqualTo("DRIVER_ASSIGNED"); assertThat(current.getDriverId()).isEqualTo(7L);
+        verify(auth, never()).releaseDriver(anyLong(), anyLong(), anyBoolean());
+    }
+    @Test void anUnansweredOfferGoesBackToTheSearchWhenAutoAcceptIsOff() {
+        var o = order("PREPARING"); o.setDriverId(7L); o.setAssignedAt(Instant.now().minusSeconds(60)); orders.saveAndFlush(o);
+        when(auth.getDriverProfileByUserId(7L)).thenReturn(Map.of("autoAccept", false));
+        cleanup.settleUnansweredOffers();
+        var current = orders.findById(o.getId()).orElseThrow();
+        assertThat(current.getOrderStatus()).isEqualTo("PREPARING"); assertThat(current.getWorkflowStatus()).isEqualTo("ACTIVE");
+        assertThat(current.getDriverId()).isNull(); assertThat(current.getAssignedAt()).isNull();
+        verify(auth, times(1)).releaseDriver(7L, o.getId(), true); verifyNoInteractions(payment);
+        // The driver who missed it still hears about it
+        assertThat(outbox.findAll()).singleElement().satisfies(e -> assertThat(e.getPayload()).contains("\"driverId\":7"));
+        cleanup.settleUnansweredOffers();
+        verify(auth, times(1)).releaseDriver(anyLong(), anyLong(), anyBoolean());
+    }
+    @Test void anOfferIsKeptWhileTheDriversSettingCannotBeRead() {
+        var o = order("PREPARING"); o.setDriverId(7L); o.setAssignedAt(Instant.now().minusSeconds(60)); orders.saveAndFlush(o);
+        when(auth.getDriverProfileByUserId(7L)).thenThrow(new IllegalStateException("synthetic outage"));
+        cleanup.settleUnansweredOffers();
+        assertThat(orders.findById(o.getId()).orElseThrow().getDriverId()).isEqualTo(7L); assertThat(operations.count()).isZero();
     }
     @Test void oneRuntimeFailureMustNotStarveTheRestOfThePendingBatch() {
         var failed = order("PENDING"); var next = order("PENDING");

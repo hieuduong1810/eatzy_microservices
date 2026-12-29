@@ -30,11 +30,10 @@ class RatingOrmIntegrationTest {
             var stale = restaurants.findById(row.getId()).orElseThrow();
             var inner = new TransactionTemplate(manager);
             inner.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-            // This lightweight ORM fixture uses Hibernate's default camelCase naming.
-            inner.executeWithoutResult(other -> jdbc.update("update restaurants set averageRating=5 where id=?", row.getId()));
+            inner.executeWithoutResult(other -> jdbc.update("update restaurants set average_rating=5 where id=?", row.getId()));
             stale.setName("After"); restaurants.saveAndFlush(stale);
         });
         assertThat(restaurants.findById(row.getId()).orElseThrow().getName()).isEqualTo("After");
-        assertThat(jdbc.queryForObject("select averageRating from restaurants where id=?",BigDecimal.class,row.getId())).isEqualByComparingTo("5");
+        assertThat(jdbc.queryForObject("select average_rating from restaurants where id=?",BigDecimal.class,row.getId())).isEqualByComparingTo("5");
     }
 }

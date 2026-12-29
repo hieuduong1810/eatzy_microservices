@@ -21,4 +21,11 @@ public class ResDishDTO {
     private String imageUrl;
     private int menuOptionGroupCount;
     private List<ResMenuOptionGroupDTO> menuOptionGroups;
+    /** Portions that the ingredients in stock still allow. Null when the store does not keep them. */
+    private Integer cookableQuantity;
+
+    public ResDishDTO(Long id, String name, String description, BigDecimal price, int availabilityQuantity,
+            String imageUrl, int menuOptionGroupCount, List<ResMenuOptionGroupDTO> menuOptionGroups) {
+        this(id, name, description, price, availabilityQuantity, imageUrl, menuOptionGroupCount, menuOptionGroups, null);
+    }
 }

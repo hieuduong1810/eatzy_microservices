@@ -46,6 +46,8 @@ public class RestaurantService {
     private final DishRepository dishes;
     private final RankingRadius rankingRadius;
     private final RecentSearches recentSearches;
+    private final DeliveredOrders deliveredOrders;
+    private final com.eatzy.restaurant.ops.service.StoreViews storeViews;
 
     public RestaurantService(
             RestaurantRepository restaurantRepository,
@@ -59,7 +61,9 @@ public class RestaurantService {
             NearbyCandidateReader nearbyCandidates,
             DishRepository dishes,
             RankingRadius rankingRadius,
-            RecentSearches recentSearches) {
+            RecentSearches recentSearches,
+            DeliveredOrders deliveredOrders,
+            com.eatzy.restaurant.ops.service.StoreViews storeViews) {
         this.restaurantRepository = restaurantRepository;
         this.mapboxService = mapboxService;
         this.strategyMap = strategyMap;
@@ -72,6 +76,8 @@ public class RestaurantService {
         this.dishes = dishes;
         this.rankingRadius = rankingRadius;
         this.recentSearches = recentSearches;
+        this.deliveredOrders = deliveredOrders;
+        this.storeViews = storeViews;
     }
 
     // ==================== CRUD ====================
@@ -328,56 +334,27 @@ public class RestaurantService {
             rankedList = guestRankingStrategy.calculateAndSort(restaurants, lat, lng, null);
         }
 
-        // 2.1. Neu user co truyen param sort (vi du: sort=averageRating,desc), ta se de de sap xep
-        if (pageable.getSort().isSorted()) {
-            java.util.Comparator<ResRestaurantMagazineDTO> customComparator = null;
-            for (org.springframework.data.domain.Sort.Order order : pageable.getSort()) {
-                java.util.Comparator<ResRestaurantMagazineDTO> propertyComparator = null;
-                switch (order.getProperty()) {
-                    case "distance":
-                        propertyComparator =
-                                java.util.Comparator.comparing(
-                                        ResRestaurantMagazineDTO::getDistance,
-                                        java.util.Comparator.nullsLast(
-                                                java.util.Comparator.naturalOrder()));
-                        break;
-                    case "averageRating":
-                        propertyComparator =
-                                java.util.Comparator.comparing(
-                                        ResRestaurantMagazineDTO::getAverageRating,
-                                        java.util.Comparator.nullsLast(
-                                                java.util.Comparator.naturalOrder()));
-                        break;
-                    case "finalScore":
-                        propertyComparator =
-                                java.util.Comparator.comparing(
-                                        ResRestaurantMagazineDTO::getFinalScore,
-                                        java.util.Comparator.nullsFirst(
-                                                java.util.Comparator.naturalOrder()));
-                        break;
-                    case "name":
-                        propertyComparator =
-                                java.util.Comparator.comparing(
-                                        ResRestaurantMagazineDTO::getName,
-                                        String.CASE_INSENSITIVE_ORDER);
-                        break;
-                }
-
-                if (propertyComparator != null) {
-                    if (order.isDescending()) {
-                        propertyComparator = propertyComparator.reversed();
-                    }
-                    if (customComparator == null) {
-                        customComparator = propertyComparator;
-                    } else {
-                        customComparator = customComparator.thenComparing(propertyComparator);
-                    }
-                }
-            }
-            if (customComparator != null) {
-                rankedList.sort(customComparator);
-            }
+        // 2.1. Neu user co truyen param sort (vi du: sort=averageRating,desc): xep toan bo roi moi chia trang
+        fillSortValues(rankedList, search);
+        java.util.Comparator<ResRestaurantMagazineDTO> wanted = null;
+        for (org.springframework.data.domain.Sort.Order order : pageable.getSort()) {
+            var next =
+                    switch (order.getProperty()) {
+                        case "distance" -> by(order, ResRestaurantMagazineDTO::getDistance);
+                        case "averageRating" -> by(order, ResRestaurantMagazineDTO::getAverageRating);
+                        case "finalScore" -> by(order, ResRestaurantMagazineDTO::getFinalScore);
+                        case "lowestPrice" -> by(order, ResRestaurantMagazineDTO::getLowestPrice);
+                        case "totalOrders" -> by(order, ResRestaurantMagazineDTO::getTotalOrders);
+                        case "name" -> by(
+                                order,
+                                (ResRestaurantMagazineDTO r) ->
+                                        r.getName() == null ? null : r.getName().toLowerCase(java.util.Locale.ROOT));
+                        default -> null;
+                    };
+            if (next != null) wanted = wanted == null ? next : wanted.thenComparing(next);
         }
+        // The sort is stable: equal restaurants keep the order of the ranking
+        if (wanted != null) rankedList.sort(wanted);
 
         // 3. SubList Pagination trong Memory
         int start = (int) pageable.getOffset();
@@ -399,6 +376,37 @@ public class RestaurantService {
         result.setMeta(meta);
         result.setResult(pagedList);
         return result;
+    }
+
+    /** Restaurants without a value come last, whichever way it is sorted. */
+    private static <T extends Comparable<? super T>> java.util.Comparator<ResRestaurantMagazineDTO> by(
+            org.springframework.data.domain.Sort.Order order,
+            java.util.function.Function<ResRestaurantMagazineDTO, T> value) {
+        java.util.Comparator<T> direction =
+                order.isDescending()
+                        ? java.util.Comparator.reverseOrder()
+                        : java.util.Comparator.naturalOrder();
+        return java.util.Comparator.comparing(value, java.util.Comparator.nullsLast(direction));
+    }
+
+    private void fillSortValues(List<ResRestaurantMagazineDTO> restaurants, SearchKeyword search) {
+        if (restaurants.isEmpty()) return;
+        Map<Long, Long> delivered = deliveredOrders.byRestaurant();
+        var lowest =
+                dishes.lowestPrices(
+                                restaurants.stream().map(ResRestaurantMagazineDTO::getId).toList(),
+                                search == null ? "%" : search.loose(),
+                                search == null ? "%" : search.exact())
+                        .stream()
+                        .collect(
+                                Collectors.toMap(
+                                        DishRepository.LowestPrice::getRestaurantId,
+                                        DishRepository.LowestPrice::getPrice));
+        for (var restaurant : restaurants) {
+            restaurant.setLowestPrice(lowest.get(restaurant.getId()));
+            if (delivered != null)
+                restaurant.setTotalOrders(delivered.getOrDefault(restaurant.getId(), 0L));
+        }
     }
 
     private void fillMagazineDishes(List<ResRestaurantMagazineDTO> page, SearchKeyword search) {
@@ -428,6 +436,8 @@ public class RestaurantService {
                                         new IdInvalidException(
                                                 "Restaurant not found by slug: " + slug));
 
+        countView(restaurant);
+
         // Track RESTAURANT_VIEWED event
         try {
             Long userId = SecurityUtils.getCurrentUserId();
@@ -448,6 +458,18 @@ public class RestaurantService {
         }
 
         return restaurantMapper.convertToDTO(restaurant);
+    }
+
+    /** Customers and visitors only: an owner who looks at their own page is no demand. */
+    private void countView(Restaurant restaurant) {
+        if (List.of("RESTAURANT", "ADMIN", "DRIVER").stream().anyMatch(CatalogAccess::hasRole)) return;
+        Long customer = null;
+        try {
+            customer = SecurityUtils.getCurrentUserId();
+        } catch (Exception visitor) {
+            log.trace("Store page opened without an account");
+        }
+        storeViews.opened(restaurant, customer);
     }
 
     public void openCurrentRestaurant(Long ownerId) throws IdInvalidException {

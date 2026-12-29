@@ -30,7 +30,8 @@ class OrderStatusStockListenerTest {
     private final Map<Long, IngredientStock> stock = new HashMap<>();
     private final OrderStatusStockListener listener =
             new OrderStatusStockListener(
-                    new OpsService(null, null, null, null, bom, txns, stocks, null, null, null));
+                    new OpsService(null, null, null, null, bom, txns, stocks, null, null, null,
+                            org.mockito.Mockito.mock(SoldOutLog.class), null));
 
     @BeforeEach
     void setup() {

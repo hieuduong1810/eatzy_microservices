@@ -31,6 +31,7 @@ public class DishService {
     private final MenuOptionGroupRepository menuOptionGroupRepository;
     private final MenuOptionRepository menuOptionRepository;
     private final org.springframework.beans.factory.ObjectProvider<com.eatzy.restaurant.kafka.RestaurantEventProducer> eventProducer;
+    private final com.eatzy.restaurant.ops.service.SoldOutLog soldOut;
 
     public DishService(
             org.springframework.beans.factory.ObjectProvider<com.eatzy.restaurant.kafka.RestaurantEventProducer> eventProducer,
@@ -38,7 +39,9 @@ public class DishService {
             RestaurantService restaurantService,
             DishCategoryService dishCategoryService,
             MenuOptionGroupRepository menuOptionGroupRepository,
-            MenuOptionRepository menuOptionRepository) {
+            MenuOptionRepository menuOptionRepository,
+            com.eatzy.restaurant.ops.service.SoldOutLog soldOut) {
+        this.soldOut = soldOut;
         this.dishRepository = dishRepository;
         this.restaurantService = restaurantService;
         this.dishCategoryService = dishCategoryService;
@@ -105,6 +108,7 @@ public class DishService {
         return dishRepository.save(dish);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public Dish updateDish(Dish dish) throws IdInvalidException {
         // check id
         Dish currentDish = getDishById(dish.getId());
@@ -154,7 +158,19 @@ public class DishService {
             currentDish.setCategory(category);
         }
 
-        return dishRepository.save(currentDish);
+        currentDish = dishRepository.saveAndFlush(currentDish);
+        soldOut.dishesChanged(List.of(currentDish.getId()));
+        return currentDish;
+    }
+
+    /** Whether the caller is the owner of this dish, or an administrator. */
+    public boolean mayChange(Dish dish) {
+        try {
+            CatalogAccess.owner(dish.getRestaurant());
+            return true;
+        } catch (org.springframework.security.access.AccessDeniedException visitor) {
+            return false;
+        }
     }
 
     public ResultPaginationDTO getAllDishes(Specification<Dish> spec, Pageable pageable) {
@@ -330,7 +346,8 @@ public class DishService {
         }
 
         // Save dish first to ensure it exists for relationships
-        currentDish = dishRepository.save(currentDish);
+        currentDish = dishRepository.saveAndFlush(currentDish);
+        if (dto.getAvailabilityQuantity() != null) soldOut.dishesChanged(List.of(currentDish.getId()));
 
         // Handle menuOptionGroups
         if (dto.getMenuOptionGroups() != null) {

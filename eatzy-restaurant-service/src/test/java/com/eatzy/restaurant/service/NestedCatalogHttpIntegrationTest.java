@@ -51,6 +51,7 @@ import java.util.*;
 })
 class NestedCatalogHttpIntegrationTest {
     @Autowired DishService service;
+    @Autowired com.eatzy.restaurant.ops.service.CookablePortions portions;
     @Autowired RestaurantService restaurantLookup;
     @Autowired DishCategoryService categoryService;
     @Autowired MenuOptionGroupService groupService;
@@ -163,7 +164,7 @@ class NestedCatalogHttpIntegrationTest {
                 };
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new DishController(service, new DishMapper()),
+                                new DishController(service, new DishMapper(), portions),
                                 new DishCategoryController(categoryService),
                                 new MenuOptionGroupController(groupService),
                                 new MenuOptionController(optionService),

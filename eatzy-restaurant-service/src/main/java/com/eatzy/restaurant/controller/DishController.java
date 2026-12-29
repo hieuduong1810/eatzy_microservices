@@ -11,6 +11,7 @@ import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.restaurant.dto.res.ResDishDTO;
 import com.eatzy.restaurant.service.DishService;
 import com.eatzy.restaurant.mapper.DishMapper;
+import com.eatzy.restaurant.ops.service.CookablePortions;
 import com.eatzy.common.annotation.ApiMessage;
 import com.eatzy.common.exception.IdInvalidException;
 
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestController
@@ -33,24 +35,39 @@ import java.util.stream.Collectors;
 public class DishController {
     private final DishService dishService;
     private final DishMapper dishMapper;
+    private final CookablePortions cookablePortions;
 
-    public DishController(DishService dishService, DishMapper dishMapper) {
+    public DishController(DishService dishService, DishMapper dishMapper, CookablePortions cookablePortions) {
         this.dishService = dishService;
         this.dishMapper = dishMapper;
+        this.cookablePortions = cookablePortions;
+    }
+
+    /** The owner sees the number they set; everybody else what can be ordered with the ingredients left. */
+    private List<ResDishDTO> view(List<Dish> dishes) {
+        Map<Long, Integer> cookable = cookablePortions.of(dishes.stream().map(Dish::getId).toList());
+        return dishes.stream().map(dish -> {
+            ResDishDTO dto = dishMapper.convertToResDishDTO(dish);
+            Integer portions = cookable.get(dish.getId());
+            dto.setCookableQuantity(portions);
+            if (portions != null && !dishService.mayChange(dish))
+                dto.setAvailabilityQuantity(Math.min(dto.getAvailabilityQuantity(), portions));
+            return dto;
+        }).collect(Collectors.toList());
     }
 
     @PostMapping("/dishes")
     @ApiMessage("Create dish with menu options")
     public ResponseEntity<ResDishDTO> createDish(@RequestBody ReqDishDTO dto) throws IdInvalidException {
         Dish createdDish = dishService.createDishWithMenuOptions(dto);
-        return ResponseEntity.status(HttpStatus.CREATED).body(dishMapper.convertToResDishDTO(createdDish));
+        return ResponseEntity.status(HttpStatus.CREATED).body(view(List.of(createdDish)).get(0));
     }
 
     @PutMapping("/dishes")
     @ApiMessage("Update dish with menu options")
     public ResponseEntity<ResDishDTO> updateDish(@RequestBody ReqDishDTO dto) throws IdInvalidException {
         Dish updatedDish = dishService.updateDishWithMenuOptions(dto);
-        return ResponseEntity.ok(dishMapper.convertToResDishDTO(updatedDish));
+        return ResponseEntity.ok(view(List.of(updatedDish)).get(0));
     }
 
     @GetMapping("/dishes")
@@ -68,27 +85,21 @@ public class DishController {
         if (dish == null) {
             throw new IdInvalidException("Dish not found with id: " + id);
         }
-        return ResponseEntity.ok(dishMapper.convertToResDishDTO(dish));
+        return ResponseEntity.ok(view(List.of(dish)).get(0));
     }
 
     @GetMapping("/dishes/restaurant/{restaurantId}")
     @ApiMessage("Get dishes by restaurant id")
     public ResponseEntity<List<ResDishDTO>> getDishesByRestaurantId(@PathVariable("restaurantId") Long restaurantId) {
         List<Dish> dishes = dishService.getDishesByRestaurantId(restaurantId);
-        List<ResDishDTO> dishDTOs = dishes.stream()
-                .map(dishMapper::convertToResDishDTO)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(dishDTOs);
+        return ResponseEntity.ok(view(dishes));
     }
 
     @GetMapping("/dishes/category/{categoryId}")
     @ApiMessage("Get dishes by category id")
     public ResponseEntity<List<ResDishDTO>> getDishesByCategoryId(@PathVariable("categoryId") Long categoryId) {
         List<Dish> dishes = dishService.getDishesByCategoryId(categoryId);
-        List<ResDishDTO> dishDTOs = dishes.stream()
-                .map(dishMapper::convertToResDishDTO)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(dishDTOs);
+        return ResponseEntity.ok(view(dishes));
     }
 
     @DeleteMapping("/dishes/{id}")

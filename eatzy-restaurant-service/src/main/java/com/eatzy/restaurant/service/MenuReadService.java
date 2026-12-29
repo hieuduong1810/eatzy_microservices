@@ -28,6 +28,7 @@ public class MenuReadService {
     private final DishRepository dishes;
     private final MenuOptionGroupRepository groups;
     private final MenuOptionRepository options;
+    private final com.eatzy.restaurant.ops.service.CookablePortions portions;
     private final TransactionTemplate tx;
     private final Cache<Long, ResRestaurantMenuDTO> cache =
             Caffeine.newBuilder()
@@ -42,7 +43,9 @@ public class MenuReadService {
             DishRepository dishes,
             MenuOptionGroupRepository groups,
             MenuOptionRepository options,
+            com.eatzy.restaurant.ops.service.CookablePortions portions,
             PlatformTransactionManager manager) {
+        this.portions = portions;
         this.restaurants = restaurants;
         this.categories = categories;
         this.dishes = dishes;
@@ -87,6 +90,7 @@ public class MenuReadService {
                 optionRows.stream()
                         .collect(Collectors.groupingBy(o -> o.getMenuOptionGroup().getId()));
         var byDish = groupRows.stream().collect(Collectors.groupingBy(g -> g.getDish().getId()));
+        var cookable = portions.of(dishRows.stream().map(Dish::getId).toList());
         Map<Long, List<ResDishDTO>> byCategory = new HashMap<>();
         List<ResDishDTO> uncategorized = new ArrayList<>();
         for (var dish : dishRows) {
@@ -121,10 +125,14 @@ public class MenuReadService {
                             dish.getName(),
                             dish.getDescription(),
                             dish.getPrice(),
-                            dish.getAvailabilityQuantity(),
+                            // What a customer can order: never more than the ingredients allow
+                            Math.min(
+                                    dish.getAvailabilityQuantity(),
+                                    cookable.getOrDefault(dish.getId(), Integer.MAX_VALUE)),
                             dish.getImageUrl(),
                             menuGroups.size(),
-                            menuGroups);
+                            menuGroups,
+                            cookable.get(dish.getId()));
             if (dish.getCategory() == null) uncategorized.add(dto);
             else
                 byCategory

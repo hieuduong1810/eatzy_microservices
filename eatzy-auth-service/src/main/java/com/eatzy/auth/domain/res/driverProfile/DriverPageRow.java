@@ -18,6 +18,7 @@ public record DriverPageRow(
         BigDecimal averageRating,
         BigDecimal codLimit,
         Integer completedTrips,
+        Boolean autoAccept,
         String nationalIdFront,
         String nationalIdBack,
         String nationalIdNumber,
@@ -73,6 +74,7 @@ public record DriverPageRow(
     @Override public long getId() { return id; }
     @Override public String getVehicleDetails() { return vehicleDetails; }
     @Override public String getStatus() { return status; }
+    @Override public Boolean getAutoAccept() { return autoAccept; }
     @Override public BigDecimal getCurrentLatitude() { return currentLatitude; }
     @Override public BigDecimal getCurrentLongitude() { return currentLongitude; }
     @Override public BigDecimal getAverageRating() { return averageRating; }

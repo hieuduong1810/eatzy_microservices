@@ -547,6 +547,7 @@ class AuthOwnershipHttpTest {
                         "isActive",
                         "status",
                         "kycEligible",
+                        "autoAccept",
                         "currentLatitude",
                         "currentLongitude",
                         "averageRating",

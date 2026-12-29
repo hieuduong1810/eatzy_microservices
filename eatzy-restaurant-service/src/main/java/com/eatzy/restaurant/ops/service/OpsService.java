@@ -29,14 +29,16 @@ public class OpsService {
     private final OpeningHoursRepository hours;
     private final RestaurantClosureRepository closures;
     private final StaffShiftRepository shifts;
+    private final SoldOutLog soldOut;
+    private final CookablePortions portions;
 
     public OpsService(RestaurantRepository restaurants, DishRepository dishes, SupplierRepository suppliers,
             IngredientRepository ingredients, DishIngredientRepository bom, StockTransactionRepository txns,
             IngredientStockRepository stocks, OpeningHoursRepository hours, RestaurantClosureRepository closures,
-            StaffShiftRepository shifts) {
+            StaffShiftRepository shifts, SoldOutLog soldOut, CookablePortions portions) {
         this.restaurants = restaurants; this.dishes = dishes; this.suppliers = suppliers; this.ingredients = ingredients;
         this.bom = bom; this.txns = txns; this.stocks = stocks; this.hours = hours; this.closures = closures;
-        this.shifts = shifts;
+        this.shifts = shifts; this.soldOut = soldOut; this.portions = portions;
     }
 
     /** Quán của chủ quán đang đăng nhập; không bao giờ nhận restaurantId từ client. */
@@ -55,15 +57,17 @@ public class OpsService {
     // ---------- Chi phí và vận hành của món ----------
     public record DishOps(Long dishId, String name, BigDecimal price, BigDecimal costPrice, String perishability,
             BigDecimal salvageRate, Integer batchSize, Integer maxDailyQty, Integer prepTimeMinutes, String dishType,
-            Boolean active, Integer availabilityQuantity) {}
+            Boolean active, Integer availabilityQuantity, Integer cookableQuantity) {}
 
     public List<DishOps> listDishOps(Long restaurantId) {
-        return dishes.findByRestaurantId(restaurantId).stream().map(this::toOps).toList();
+        List<Dish> all = dishes.findByRestaurantId(restaurantId);
+        Map<Long, Integer> cookable = portions.of(all.stream().map(Dish::getId).toList());
+        return all.stream().map(d -> toOps(d, cookable.get(d.getId()))).toList();
     }
 
-    private DishOps toOps(Dish d) {
+    private DishOps toOps(Dish d, Integer cookable) {
         return new DishOps(d.getId(), d.getName(), d.getPrice(), d.getCostPrice(), d.getPerishability(), d.getSalvageRate(),
-                d.getBatchSize(), d.getMaxDailyQty(), d.getPrepTimeMinutes(), d.getDishType(), d.getActive(), d.getAvailabilityQuantity());
+                d.getBatchSize(), d.getMaxDailyQty(), d.getPrepTimeMinutes(), d.getDishType(), d.getActive(), d.getAvailabilityQuantity(), cookable);
     }
 
     @Transactional
@@ -77,7 +81,7 @@ public class OpsService {
         if (in.prepTimeMinutes() != null) d.setPrepTimeMinutes(in.prepTimeMinutes());
         if (in.dishType() != null) d.setDishType(in.dishType());
         if (in.active() != null) d.setActive(in.active());
-        return toOps(dishes.save(d));
+        return toOps(dishes.save(d), portions.of(List.of(dishId)).get(dishId));
     }
 
     // ---------- Nguyên liệu, định mức, nhà cung cấp ----------
@@ -85,6 +89,7 @@ public class OpsService {
     public Supplier saveSupplier(Long rid, Supplier s) { s.setRestaurantId(rid); return suppliers.save(s); }
     public List<Ingredient> listIngredients(Long rid) { return ingredients.findByRestaurantId(rid); }
 
+    @Transactional
     public Ingredient saveIngredient(Long rid, Ingredient i) throws IdInvalidException {
         if (i.getId() != null) {
             Ingredient old = ingredients.findById(i.getId()).orElseThrow(() -> new IdInvalidException("Không có nguyên liệu"));
@@ -95,6 +100,8 @@ public class OpsService {
         Ingredient saved = ingredients.save(i);
         if (!stocks.existsById(saved.getId()))
             stocks.save(IngredientStock.builder().ingredientId(saved.getId()).restaurantId(rid).onHandQty(BigDecimal.ZERO).updatedAt(Instant.now()).build());
+        ingredients.flush();
+        soldOut.ingredientsChanged(List.of(saved.getId()));
         return saved;
     }
 
@@ -116,6 +123,8 @@ public class OpsService {
             if (l.getWastePct() == null) l.setWastePct(BigDecimal.ZERO);
             out.add(bom.save(l));
         }
+        bom.flush();
+        soldOut.dishesChanged(List.of(dishId));
         return out;
     }
 
@@ -129,6 +138,8 @@ public class OpsService {
         if (t.getUnitCost() == null && ing.getUnitCost() != null) t.setUnitCost(ing.getUnitCost());
         StockTransaction saved = txns.save(t);
         applyToStock(saved);
+        stocks.flush();
+        soldOut.ingredientsChanged(List.of(ing.getId()));
         return saved;
     }
 
@@ -164,6 +175,8 @@ public class OpsService {
                     .type(StockTransaction.Type.CONSUMPTION).qty(e.getValue()).ts(ts).sourceOrderId(orderId).build());
             applyToStock(t);
         }
+        stocks.flush();
+        soldOut.ingredientsChanged(use.keySet());
         return use.size();
     }
 

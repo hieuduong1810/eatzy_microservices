@@ -21,7 +21,8 @@ class RestaurantReportServiceTest {
     OrderServiceClient orders = mock(OrderServiceClient.class);
     InteractionServiceClient interaction = mock(InteractionServiceClient.class);
     RestaurantReportService service =
-            new RestaurantReportService(restaurants, dishes, orders, interaction);
+            new RestaurantReportService(restaurants, dishes, orders, interaction,
+                    mock(com.eatzy.restaurant.ops.service.CookablePortions.class));
 
     @Test
     void failedReviewDependencyCannotProduceAnEmptySuccessfulReport() {

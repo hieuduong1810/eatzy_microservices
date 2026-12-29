@@ -20,6 +20,7 @@ public class DriverProfileMapper {
         dto.setAverageRating(profile.getAverageRating());
         dto.setCodLimit(profile.getCodLimit());
         dto.setCompletedTrips(profile.getCompletedTrips());
+        dto.setAutoAccept(profile.getAutoAccept());
 
         var user = profile.getUser();
         if (user != null) {

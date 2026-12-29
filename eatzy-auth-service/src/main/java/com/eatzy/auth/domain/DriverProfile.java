@@ -45,6 +45,15 @@ public class DriverProfile implements DriverProfileRead {
     private Integer completedTrips;
     private Long reservedOrderId;
 
+    /** Whether an offer without an answer is taken for a yes. Null in a request means "not sent". */
+    @Column(nullable = false)
+    private Boolean autoAccept;
+
+    @PrePersist
+    void fillDefaults() {
+        if (autoAccept == null) autoAccept = true;
+    }
+
     @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(name = "active_kyc_revision_id")
     private Long activeKycRevisionId;

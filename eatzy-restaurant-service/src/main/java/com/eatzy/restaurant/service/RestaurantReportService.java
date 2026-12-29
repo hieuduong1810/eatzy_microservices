@@ -37,11 +37,14 @@ public class RestaurantReportService {
     private final DishRepository dishRepository;
     private final OrderServiceClient orderServiceClient;
     private final InteractionServiceClient interactionServiceClient;
+    private final com.eatzy.restaurant.ops.service.CookablePortions cookablePortions;
 
     public RestaurantReportService(RestaurantRepository restaurantRepository,
             DishRepository dishRepository,
             OrderServiceClient orderServiceClient,
-            InteractionServiceClient interactionServiceClient) {
+            InteractionServiceClient interactionServiceClient,
+            com.eatzy.restaurant.ops.service.CookablePortions cookablePortions) {
+        this.cookablePortions = cookablePortions;
         this.restaurantRepository = restaurantRepository;
         this.dishRepository = dishRepository;
         this.orderServiceClient = orderServiceClient;
@@ -122,8 +125,11 @@ public class RestaurantReportService {
         List<Dish> allDishes = dishRepository.findByRestaurantId(restaurantId);
         MenuSummaryDTO summary = new MenuSummaryDTO();
         summary.setTotalDishes(allDishes.size());
-        summary.setActiveDishes((int) allDishes.stream().filter(d -> d.getAvailabilityQuantity() > 0).count());
-        summary.setOutOfStockDishes((int) allDishes.stream().filter(d -> d.getAvailabilityQuantity() <= 0).count());
+        Map<Long, Integer> cookable = cookablePortions.of(allDishes.stream().map(Dish::getId).toList());
+        int active = (int) allDishes.stream()
+                .filter(d -> d.getAvailabilityQuantity() > 0 && cookable.getOrDefault(d.getId(), 1) > 0).count();
+        summary.setActiveDishes(active);
+        summary.setOutOfStockDishes(allDishes.size() - active);
 
         Map<Long, Integer> dishOrderCounts = new HashMap<>();
         Map<Long, BigDecimal> dishRevenue = new HashMap<>();

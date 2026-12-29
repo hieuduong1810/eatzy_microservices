@@ -15,6 +15,10 @@ public interface OrderServiceClient {
         @GetMapping("/api/v1/internal/orders/restaurant/{restaurantId}/dish-sales")
         List<DishSales> dishSales(@PathVariable("restaurantId") Long restaurantId);
 
+        record DeliveredCount(Long restaurantId, long orders) {}
+        @GetMapping("/api/v1/internal/orders/restaurant/delivered-counts")
+        List<DeliveredCount> deliveredCounts();
+
         /** Up to 500 orders, highest id first; pass the last id as beforeId for the next page. */
         @GetMapping("/api/v1/orders/restaurant/{restaurantId}/report-page")
         List<OrderClientDTO> getReportPage(

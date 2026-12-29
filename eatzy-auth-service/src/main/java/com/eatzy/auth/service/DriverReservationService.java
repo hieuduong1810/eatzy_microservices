@@ -50,6 +50,12 @@ public class DriverReservationService {
 
     @Transactional
     public void release(Long userId, Long orderId) {
+        release(userId, orderId, false);
+    }
+
+    /** {@code goOffline}: the driver did not answer the offer, so no more orders until they come back. */
+    @Transactional
+    public void release(Long userId, Long orderId, boolean goOffline) {
         requireOrder(orderId);
         DriverProfile driver = locked(userId);
         // Serialize with reserve on the driver row, including when release arrives first.
@@ -64,7 +70,8 @@ public class DriverReservationService {
         reservations.save(reservation);
         if (orderId.equals(driver.getReservedOrderId())) {
             driver.setReservedOrderId(null);
-            driver.setStatus(DriverKycEligibility.eligible(driver) ? "AVAILABLE" : "OFFLINE");
+            driver.setStatus(
+                    !goOffline && DriverKycEligibility.eligible(driver) ? "AVAILABLE" : "OFFLINE");
             drivers.save(driver);
             geoProjection.stage(driver, false);
         }

@@ -13,7 +13,8 @@ public class DriverReservationController {
     @PutMapping("/reservation")
     public boolean reserve(@PathVariable Long userId, @RequestParam Long orderId) { return reservations.reserve(userId, orderId); }
     @DeleteMapping("/reservation")
-    public void release(@PathVariable Long userId, @RequestParam Long orderId) { reservations.release(userId, orderId); }
+    public void release(@PathVariable Long userId, @RequestParam Long orderId,
+            @RequestParam(defaultValue = "false") boolean goOffline) { reservations.release(userId, orderId, goOffline); }
     @PutMapping("/completed-trip")
     public void complete(@PathVariable Long userId, @RequestParam Long orderId) { reservations.complete(userId, orderId); }
 }

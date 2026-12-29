@@ -12,6 +12,7 @@ public interface DriverProfileRead {
     String getStatus();
     BigDecimal getCurrentLatitude();
     BigDecimal getCurrentLongitude();
+    Boolean getAutoAccept();
     BigDecimal getAverageRating();
     BigDecimal getCodLimit();
     Integer getCompletedTrips();

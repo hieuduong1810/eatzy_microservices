@@ -42,6 +42,22 @@ public interface DishRepository extends JpaRepository<Dish, Long>, JpaSpecificat
             """, nativeQuery = true)
     List<MagazineDish> magazineDishes(@Param("restaurantIds") List<Long> restaurantIds, @Param("loose") String loose, @Param("exact") String exact);
 
+    interface LowestPrice {
+        Long getRestaurantId();
+
+        java.math.BigDecimal getPrice();
+    }
+
+    @Query(value = """
+            select d.restaurant_id as restaurantId,
+                   coalesce(min(case when d.name collate utf8mb4_unicode_520_ci like :loose
+                                      and lower(d.name) like :exact then d.price end), min(d.price)) as price
+            from dishes d
+            where d.restaurant_id in (:restaurantIds) and d.availability_quantity > 0 and d.price > 0
+            group by d.restaurant_id
+            """, nativeQuery = true)
+    List<LowestPrice> lowestPrices(@Param("restaurantIds") List<Long> restaurantIds, @Param("loose") String loose, @Param("exact") String exact);
+
     interface CartDisplay {
         Long getId();
 

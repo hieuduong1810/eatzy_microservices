@@ -117,8 +117,17 @@ public class OrderSagaService {
     }
 
     public String submitUnrespondedAcceptance(Long id, Long driver, Instant cutoff) {
+        return submitUnanswered(id, "ACCEPT_DRIVER", driver, cutoff);
+    }
+
+    /** The driver let the offer run out: the order goes back to the search and the driver goes offline. */
+    public String submitUnrespondedRelease(Long id, Long driver, Instant cutoff) {
+        return submitUnanswered(id, "TIMEOUT_DRIVER", driver, cutoff);
+    }
+
+    private String submitUnanswered(Long id, String action, Long driver, Instant cutoff) {
         Objects.requireNonNull(cutoff, "Assignment cutoff required");
-        return submit(id, "ACCEPT_DRIVER", driver, null, order ->
+        return submit(id, action, driver, null, order ->
                 driver != null && driver > 0 && ("PREPARING".equals(order.getOrderStatus()) || "READY".equals(order.getOrderStatus()))
                         && Objects.equals(driver, order.getDriverId()) && order.getAssignedAt() != null
                         && order.getAssignedAt().isBefore(cutoff));
@@ -179,7 +188,7 @@ public class OrderSagaService {
                                                 .contains(order.getOrderStatus()))
                                     conflict("Order is not awaiting driver acceptance");
                             }
-                            case "RELEASE_DRIVER" -> {
+                            case "RELEASE_DRIVER", "TIMEOUT_DRIVER" -> {
                                 requireDriver(order, driver);
                                 if (order.getAssignedAt() == null)
                                     conflict(
@@ -322,6 +331,10 @@ public class OrderSagaService {
                     auth.releaseDriver(driver, claim.getOrderId());
                     result = Map.of("success", true);
                 }
+                case "TIMEOUT_DRIVER" -> {
+                    auth.releaseDriver(driver, claim.getOrderId(), true);
+                    result = Map.of("success", true);
+                }
                 case "ACCEPT_DRIVER" -> {
                     if ("COD".equals(command.get("method"))) {
                         command.put("action", "COD_COLLECT");
@@ -397,6 +410,15 @@ public class OrderSagaService {
         return copy;
     }
 
+    private Long command(OrderOperation operation, String field) {
+        try {
+            var value = json.readTree(operation.getPayload()).path(field);
+            return value.isNumber() ? value.longValue() : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Cannot read order command", e);
+        }
+    }
+
     private void finish(OrderOperation claim, Map<String, Object> result) {
         tx.executeWithoutResult(
                 status -> {
@@ -467,7 +489,7 @@ public class OrderSagaService {
                             order.setWorkflowStatus("CANCELLED");
                         }
                         case "RESERVE_DRIVER" -> order.setAssignedAt(Instant.now());
-                        case "RELEASE_DRIVER" -> {
+                        case "RELEASE_DRIVER", "TIMEOUT_DRIVER" -> {
                             order.setDriverId(null);
                             order.setAssignedAt(null);
                         }
@@ -513,6 +535,7 @@ public class OrderSagaService {
                         events.publishOrderStatusEvent(
                                 OrderStatusEvents.record(
                                         order, "CANCEL".equals(op.getAction()) ? null : previous));
+                    boolean isTimeout = "TIMEOUT_DRIVER".equals(op.getAction());
                     if (!"INITIATE".equals(op.getAction()))
                         events.publishOrderStatusChanged(
                                 new OrderStatusChangedEvent(
@@ -521,8 +544,11 @@ public class OrderSagaService {
                                         order.getOrderStatus(),
                                         order.getCustomerId(),
                                         order.getRestaurantId(),
-                                        order.getDriverId(),
-                                        "Order operation completed"));
+                                        // The driver who lost the offer has to hear about it too
+                                        isTimeout ? command(claim, "driverId") : order.getDriverId(),
+                                        isTimeout
+                                                ? "Tài xế không trả lời, hệ thống đang tìm tài xế khác"
+                                                : "Order operation completed"));
                 });
     }
 }

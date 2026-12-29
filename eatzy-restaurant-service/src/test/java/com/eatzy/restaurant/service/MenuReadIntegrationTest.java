@@ -79,7 +79,8 @@ class MenuReadIntegrationTest {
                             .build());
         }
         var service =
-                new MenuReadService(restaurants, categories, dishes, groups, options, manager);
+                new MenuReadService(restaurants, categories, dishes, groups, options,
+                        org.mockito.Mockito.mock(com.eatzy.restaurant.ops.service.CookablePortions.class), manager);
         var stats = emf.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);
         stats.clear();

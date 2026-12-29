@@ -50,13 +50,24 @@ def order_items(rid: int, since: date | None = None) -> pd.DataFrame:
 
 
 def snapshots(rid: int) -> pd.DataFrame:
-    df = db.q("select day, dish_id, open_qty, sold_qty, soldout_hour, close_qty from eatzy_ai_db.dish_stock_snapshot where restaurant_id=:r", r=rid)
+    """Giờ hết món theo ngày: ảnh chụp của bộ mô phỏng, và giờ restaurant-service ghi khi món thật sự về 0 (không trùng ngày + món)."""
+    df = db.q("""select day, dish_id, open_qty, sold_qty, soldout_hour, close_qty from eatzy_ai_db.dish_stock_snapshot where restaurant_id=:r
+                 union all
+                 select r.day, r.dish_id, null, null, r.sold_out_hour, 0 from eatzy_restaurant_db.dish_sold_out r
+                 where r.restaurant_id=:r and not exists (select 1 from eatzy_ai_db.dish_stock_snapshot s where s.day=r.day and s.dish_id=r.dish_id)""", r=rid)
     df["day"] = pd.to_datetime(df["day"]).dt.date
     return df
 
 
 def browse(rid: int) -> pd.DataFrame:
-    df = db.q("select day, hour, views, orders, is_open from eatzy_ai_db.browse_hourly where restaurant_id=:r", r=rid)
+    """Lượt xem theo giờ: của bộ mô phỏng, và lượt khách mở trang quán do restaurant-service đếm. Số đơn của giờ mở lấy từ bảng đơn."""
+    df = db.q("""select day, hour, views, orders, is_open from eatzy_ai_db.browse_hourly where restaurant_id=:r
+                 union all
+                 select v.day, v.hour, v.views, if(v.is_open=1, coalesce(o.n, 0), 0), v.is_open
+                 from eatzy_restaurant_db.store_view_hourly v
+                 left join (select date(date_add(created_at, interval 7 hour)) as day, hour(date_add(created_at, interval 7 hour)) as hour, count(*) as n
+                            from eatzy_order_db.orders where restaurant_id=:r group by 1, 2) o on o.day=v.day and o.hour=v.hour
+                 where v.restaurant_id=:r and not exists (select 1 from eatzy_ai_db.browse_hourly b where b.restaurant_id=v.restaurant_id and b.day=v.day and b.hour=v.hour)""", r=rid)
     df["day"] = pd.to_datetime(df["day"]).dt.date
     return df
 

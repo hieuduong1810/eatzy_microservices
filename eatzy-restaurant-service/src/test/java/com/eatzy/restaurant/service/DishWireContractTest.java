@@ -53,7 +53,7 @@ class DishWireContractTest {
                         .build();
         when(service.getDishById(7L)).thenReturn(dish);
         mvc =
-                MockMvcBuilders.standaloneSetup(new DishController(service, new DishMapper()))
+                MockMvcBuilders.standaloneSetup(new DishController(service, new DishMapper(), mock(com.eatzy.restaurant.ops.service.CookablePortions.class)))
                         .setMessageConverters(
                                 new org.springframework.http.converter.json
                                         .MappingJackson2HttpMessageConverter(

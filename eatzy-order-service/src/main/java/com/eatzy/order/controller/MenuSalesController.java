@@ -1,6 +1,7 @@
 package com.eatzy.order.controller;
 
 import com.eatzy.order.repository.OrderItemRepository;
+import com.eatzy.order.repository.OrderRepository;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -13,10 +14,22 @@ import java.util.*;
 public class MenuSalesController {
     public record DishSales(Long dishId, long quantity, BigDecimal revenue) {}
 
-    private final OrderItemRepository items;
+    public record DeliveredCount(Long restaurantId, long orders) {}
 
-    public MenuSalesController(OrderItemRepository items) {
+    private final OrderItemRepository items;
+    private final OrderRepository orders;
+
+    public MenuSalesController(OrderItemRepository items, OrderRepository orders) {
         this.items = items;
+        this.orders = orders;
+    }
+
+    @GetMapping("/delivered-counts")
+    @PreAuthorize("hasRole('INTERNAL_RESTAURANT')")
+    public List<DeliveredCount> deliveredCounts() {
+        return orders.deliveredCounts().stream()
+                .map(r -> new DeliveredCount(r.getRestaurantId(), r.getOrders()))
+                .toList();
     }
 
     @GetMapping("/{id}/dish-sales")

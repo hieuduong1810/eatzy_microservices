@@ -12,7 +12,7 @@ Khi món hết hàng lúc 18h, số bán của ngày đó **thấp hơn** nhu c�
 
 Cách xử lý (gọi là **unconstraining demand**):
 
-- `dish_stock_snapshot` cho biết thời điểm món về 0. Gọi *s* là tỷ lệ nhu cầu của ngày đã "đi qua" trước lúc hết, tính theo đường cong giờ của món (học từ những ngày không hết hàng).
+- `dish_stock_snapshot` (dữ liệu mô phỏng) và `dish_sold_out` (khách thật) cho biết thời điểm món về 0. Gọi *s* là tỷ lệ nhu cầu của ngày đã "đi qua" trước lúc hết, tính theo đường cong giờ của món (học từ những ngày không hết hàng).
 - Nhu cầu ước lượng: `demand_hat = sold / max(s, 0.3)`, kèm cờ `censored = 1`.
 - Mô hình huấn luyện trên `demand_hat`, có thêm feature `censored`. Khi đánh giá thì báo cả hai: sai số so với doanh số và so với nhu cầu thật (`sim_lost_demand`, chỉ trong mô phỏng).
 

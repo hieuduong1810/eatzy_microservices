@@ -3,6 +3,8 @@ package com.eatzy.restaurant.service;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.restaurant.domain.StockReservation;
 import com.eatzy.restaurant.dto.req.MenuQuoteRequest;
+import com.eatzy.restaurant.ops.service.CookablePortions;
+import com.eatzy.restaurant.ops.service.SoldOutLog;
 import com.eatzy.restaurant.repository.DishRepository;
 import com.eatzy.restaurant.repository.StockReservationRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,6 +34,8 @@ public class StockReservationService {
     private final StockReservationRepository reservations;
     private final DishRepository dishes;
     private final MenuQuoteService quotes;
+    private final CookablePortions portions;
+    private final SoldOutLog soldOut;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
 
@@ -39,11 +43,15 @@ public class StockReservationService {
             StockReservationRepository reservations,
             DishRepository dishes,
             MenuQuoteService quotes,
+            CookablePortions portions,
+            SoldOutLog soldOut,
             ObjectMapper json,
             PlatformTransactionManager manager) {
         this.reservations = reservations;
         this.dishes = dishes;
         this.quotes = quotes;
+        this.portions = portions;
+        this.soldOut = soldOut;
         this.json = json;
         this.tx = new TransactionTemplate(manager);
     }
@@ -63,7 +71,10 @@ public class StockReservationService {
         return retryInsert(
                 () -> {
                     try {
-                        return tx.execute(s -> reserveOnce(orderId, request, fingerprint));
+                        // Outside the transaction: inside, it would fix the snapshot before the lock
+                        var ingredients = portions.ingredientsOf(dishIds(request));
+                        return tx.execute(
+                                s -> reserveOnce(orderId, request, fingerprint, ingredients));
                     } catch (Rejected rejected) {
                         return tx.execute(
                                 s -> {
@@ -81,7 +92,15 @@ public class StockReservationService {
                 });
     }
 
-    private Map<String, Object> reserveOnce(Long orderId, Request request, String fingerprint) {
+    private static Set<Long> dishIds(Request request) {
+        var ids = new TreeSet<Long>();
+        for (var item : request.items())
+            if (item != null && item.dishId() != null) ids.add(item.dishId());
+        return ids;
+    }
+
+    private Map<String, Object> reserveOnce(
+            Long orderId, Request request, String fingerprint, List<Long> ingredients) {
         var old = reservations.findLocked(orderId);
         if (old.isPresent()) return replay(old.get(), fingerprint);
         var row = new StockReservation();
@@ -100,6 +119,7 @@ public class StockReservationService {
                     || item.quantity() > 100) throw new Rejected();
             required.merge(item.dishId(), item.quantity(), Math::addExact);
         }
+        portions.lock(ingredients);
         var locked = dishes.findLockedByIds(required.keySet());
         if (locked.size() != required.size()) throw new Rejected();
         try {
@@ -114,6 +134,8 @@ public class StockReservationService {
             dish.setAvailabilityQuantity(dish.getAvailabilityQuantity() - amount);
         }
         row.setQuantities(required);
+        reservations.saveAndFlush(row);
+        soldOut.dishesChanged(required.keySet());
         return result(row);
     }
 
@@ -150,6 +172,8 @@ public class StockReservationService {
                                                             row.getQuantities().get(dish.getId())));
                                     }
                                     row.setState("RELEASED");
+                                    reservations.saveAndFlush(row);
+                                    soldOut.dishesChanged(row.getQuantities().keySet());
                                     return releaseResult(row);
                                 }));
     }

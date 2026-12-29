@@ -12,6 +12,7 @@ import com.eatzy.common.annotation.ApiMessage;
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.restaurant.domain.Restaurant;
+import com.eatzy.restaurant.dto.res.ResDishDTO;
 import com.eatzy.restaurant.dto.res.ResRestaurantDTO;
 import com.eatzy.restaurant.dto.res.ResRestaurantMenuDTO;
 import com.eatzy.restaurant.service.RestaurantService;
@@ -27,8 +28,10 @@ public class RestaurantController {
     private final RestaurantMapper restaurantMapper;
     private final com.eatzy.restaurant.service.MenuReadService menuReads;
     private final com.eatzy.restaurant.service.PublicCatalogPageCache publicPages;
+    private final com.eatzy.restaurant.ops.service.CookablePortions cookablePortions;
 
-    public RestaurantController(RestaurantService restaurantService, RestaurantMapper restaurantMapper,com.eatzy.restaurant.service.MenuReadService menuReads,com.eatzy.restaurant.service.PublicCatalogPageCache publicPages) {
+    public RestaurantController(RestaurantService restaurantService, RestaurantMapper restaurantMapper,com.eatzy.restaurant.service.MenuReadService menuReads,com.eatzy.restaurant.service.PublicCatalogPageCache publicPages,com.eatzy.restaurant.ops.service.CookablePortions cookablePortions) {
+        this.cookablePortions=cookablePortions;
         this.restaurantService = restaurantService;
         this.restaurantMapper = restaurantMapper;
         this.menuReads=menuReads;
@@ -196,7 +199,12 @@ public class RestaurantController {
         if (myRestaurant == null) {
             throw new IdInvalidException("Owner does not have a restaurant");
         }
-        return ResponseEntity.ok(restaurantMapper.convertToMenuDTO(myRestaurant));
+        // The owner sees the number they set, and next to it what the ingredients still allow
+        ResRestaurantMenuDTO menu = restaurantMapper.convertToMenuDTO(myRestaurant);
+        var rows = menu.getDishes().stream().filter(c -> c.getDishes() != null).flatMap(c -> c.getDishes().stream()).toList();
+        var cookable = cookablePortions.of(rows.stream().map(ResDishDTO::getId).toList());
+        rows.forEach(dish -> dish.setCookableQuantity(cookable.get(dish.getId())));
+        return ResponseEntity.ok(menu);
     }
 
     @GetMapping("/restaurants/my-restaurant/status")

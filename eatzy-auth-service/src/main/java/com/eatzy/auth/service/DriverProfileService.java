@@ -222,6 +222,9 @@ public class DriverProfileService {
         if (driverProfile.getCodLimit() != null) {
             currentProfile.setCodLimit(driverProfile.getCodLimit());
         }
+        if (driverProfile.getAutoAccept() != null) {
+            currentProfile.setAutoAccept(driverProfile.getAutoAccept());
+        }
 
         // update documents and vehicle details...
         if (driverProfile.getNationalIdFront() != null)

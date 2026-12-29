@@ -25,7 +25,14 @@ class StockReservationRetryTest {
     final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     final List<TransactionStatus> transactions = new ArrayList<>();
     final StockReservationService service =
-            new StockReservationService(rows, dishes, quotes, new ObjectMapper(), manager);
+            new StockReservationService(
+                    rows,
+                    dishes,
+                    quotes,
+                    mock(com.eatzy.restaurant.ops.service.CookablePortions.class),
+                    mock(com.eatzy.restaurant.ops.service.SoldOutLog.class),
+                    new ObjectMapper(),
+                    manager);
 
     StockReservationRetryTest() {
         when(manager.getTransaction(any()))
