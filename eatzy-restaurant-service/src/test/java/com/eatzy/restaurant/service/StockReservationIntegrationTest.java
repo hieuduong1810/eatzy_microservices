@@ -182,14 +182,15 @@ class StockReservationIntegrationTest {
 
         @Bean
         DataSource dataSource() {
-            if ("true".equals(System.getenv("EATZY_AUDIT_MARIADB")))
-                return new DriverManagerDataSource(
-                        "jdbc:mariadb://127.0.0.1:13317/eatzy_audit", "audit", "audit-local-only");
             var source =
-                    new DriverManagerDataSource(
-                            "jdbc:h2:mem:stock;MODE=MariaDB;NON_KEYWORDS=DAY,HOUR;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
-                            "sa",
-                            "");
+                    "true".equals(System.getenv("EATZY_AUDIT_MARIADB"))
+                            ? new DriverManagerDataSource(
+                                    "jdbc:mariadb://127.0.0.1:13317/eatzy_audit", "audit", "audit-local-only")
+                            : new DriverManagerDataSource(
+                                    "jdbc:h2:mem:stock;MODE=MariaDB;NON_KEYWORDS=DAY,HOUR;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
+                                    "sa",
+                                    "");
+            // No entity has these two, so Hibernate does not make them
             var jdbc = new org.springframework.jdbc.core.JdbcTemplate(source);
             jdbc.execute(
                     "create table if not exists dish_sold_out (day date, dish_id bigint, restaurant_id bigint,"

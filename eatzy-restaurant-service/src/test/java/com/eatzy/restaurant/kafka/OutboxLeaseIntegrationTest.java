@@ -210,7 +210,13 @@ class OutboxLeaseIntegrationTest {
             f.setDataSource(ds);
             f.setPackagesToScan("com.eatzy.restaurant.domain");
             f.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
-            f.setJpaPropertyMap(Map.of("hibernate.hbm2ddl.auto", "create-drop"));
+            f.setJpaPropertyMap(
+                    Map.of(
+                            "hibernate.hbm2ddl.auto",
+                            "create-drop",
+                            // The other tests use the same database, with the column names of the real one
+                            "hibernate.physical_naming_strategy",
+                            org.hibernate.boot.model.naming.PhysicalNamingStrategySnakeCaseImpl.class.getName()));
             return f;
         }
 

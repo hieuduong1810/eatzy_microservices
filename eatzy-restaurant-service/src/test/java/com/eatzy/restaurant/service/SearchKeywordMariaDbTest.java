@@ -31,9 +31,6 @@ class SearchKeywordMariaDbTest {
         var sql = new JdbcTemplate(data);
         for (String table : List.of("restaurants", "dishes", "dish_categories"))
             sql.execute("alter table " + table + " modify name varchar(255) character set utf8mb4 collate utf8mb4_bin");
-        // The card query is written for the migrated tables; Hibernate names these columns differently here.
-        sql.execute("alter table dishes add column if not exists availability_quantity int, add column if not exists image_url varchar(255)");
-        sql.execute("alter table dish_categories add column if not exists display_order int");
         shop(sql, "Quán Hai Lúa", "Món nước", "Phở bò tái");
         shop(sql, "Bánh Mì Phố", "Ăn sáng", "Bánh mì đặc biệt");
         shop(sql, "Cơm Tấm Cô Ba", "Đồ uống", "Trà đá");
@@ -52,7 +49,7 @@ class SearchKeywordMariaDbTest {
                 .latitude(BigDecimal.ONE).longitude(BigDecimal.TEN).build()).getId();
         sql.update("insert into dish_categories(restaurant_id,name) values(?,?)", id, category);
         long categoryId = sql.queryForObject("select max(id) from dish_categories", Long.class);
-        sql.update("insert into dishes(restaurant_id,category_id,name,price,availability_quantity,availabilityQuantity) values(?,?,'Món khác',1,5,5),(?,?,?,1,0,0)",
+        sql.update("insert into dishes(restaurant_id,category_id,name,price,availability_quantity) values(?,?,'Món khác',1,5),(?,?,?,1,0)",
                 id, categoryId, id, categoryId, dish);
     }
 
