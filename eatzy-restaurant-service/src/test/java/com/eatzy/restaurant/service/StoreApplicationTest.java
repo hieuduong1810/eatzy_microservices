@@ -7,11 +7,13 @@ import static org.mockito.Mockito.*;
 import com.eatzy.common.exception.IdInvalidException;
 import com.eatzy.common.security.AdminArea;
 import com.eatzy.restaurant.domain.Restaurant;
+import com.eatzy.restaurant.domain.RestaurantType;
 import com.eatzy.restaurant.dto.res.ResRestaurantDTO;
 import com.eatzy.restaurant.kafka.RestaurantEventProducer;
 import com.eatzy.restaurant.mapper.RestaurantMapper;
 import com.eatzy.restaurant.repository.RestaurantRepository;
 import com.eatzy.restaurant.repository.RestaurantStaffRepository;
+import com.eatzy.restaurant.repository.RestaurantTypeRepository;
 
 import org.junit.jupiter.api.*;
 import org.springframework.security.access.AccessDeniedException;
@@ -21,6 +23,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -32,10 +35,11 @@ class StoreApplicationTest {
     private final RestaurantRepository restaurants = mock(RestaurantRepository.class);
     private final RestaurantEventProducer events = mock(RestaurantEventProducer.class);
     private final RestaurantMapper mapper = mock(RestaurantMapper.class);
+    private final RestaurantTypeRepository types = mock(RestaurantTypeRepository.class);
     private final RestaurantService service =
             new RestaurantService(
                     restaurants, null, Map.of(), mapper, null, null, null, events, null, null, null, null, null,
-                    null, mock(RestaurantStaffRepository.class));
+                    null, mock(RestaurantStaffRepository.class), types);
 
     @BeforeEach
     void setup() {
@@ -126,6 +130,47 @@ class StoreApplicationTest {
         service.approveRestaurant(5L);
         assertThat(store.getStatus()).isEqualTo("APPROVED");
         verify(events).publishRestaurantApproved(store);
+    }
+
+    static RestaurantType type(Long id, String name) {
+        return RestaurantType.builder().id(id).name(name).build();
+    }
+
+    static Restaurant withTypes(RestaurantType... wanted) {
+        return Restaurant.builder().id(5L).restaurantTypes(List.of(wanted)).build();
+    }
+
+    @Test
+    void onlyAnAdministratorMovesAnOpenStoreToOtherTypes() throws Exception {
+        var store = stored("OPEN");
+        var pizza = type(4L, "Pizza");
+        store.setRestaurantTypes(List.of(type(1L, "Món Việt")));
+        when(types.findByIdIn(List.of(4L))).thenReturn(List.of(pizza));
+
+        asOwner();
+        service.updateRestaurant(withTypes(type(4L, null)));
+        assertThat(store.getRestaurantTypes()).extracting(RestaurantType::getId).containsExactly(1L);
+
+        asAdmin();
+        // The name in the request is not taken over
+        service.updateRestaurant(withTypes(type(4L, "Something else")));
+        assertThat(store.getRestaurantTypes()).containsExactly(pizza);
+        // Not sent: they stay
+        service.updateRestaurant(Restaurant.builder().id(5L).description("New").build());
+        assertThat(store.getRestaurantTypes()).containsExactly(pizza);
+        assertThat(store.getStatus()).isEqualTo("OPEN");
+    }
+
+    @Test
+    void anUnknownTypeIsRefusedAndAnEmptyListTakesAllAway() throws Exception {
+        var store = stored("OPEN");
+        store.setRestaurantTypes(List.of(type(1L, "Món Việt")));
+        asAdmin();
+        assertThatThrownBy(() -> service.updateRestaurant(withTypes(type(99L, null)))).isInstanceOf(IdInvalidException.class);
+        assertThatThrownBy(() -> service.updateRestaurant(withTypes(type(null, "Pizza")))).isInstanceOf(IdInvalidException.class);
+        assertThat(store.getRestaurantTypes()).hasSize(1);
+        service.updateRestaurant(withTypes());
+        assertThat(store.getRestaurantTypes()).isEmpty();
     }
 
     @Test

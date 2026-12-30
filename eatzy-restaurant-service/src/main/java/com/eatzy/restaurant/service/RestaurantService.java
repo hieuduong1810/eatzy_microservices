@@ -10,6 +10,7 @@ import com.eatzy.restaurant.designpattern.strategy.commission.CommissionStrategy
 import com.eatzy.restaurant.designpattern.strategy.ranking.GuestRankingStrategy;
 import com.eatzy.restaurant.designpattern.strategy.ranking.PersonalizedRankingStrategy;
 import com.eatzy.restaurant.domain.Restaurant;
+import com.eatzy.restaurant.domain.RestaurantType;
 import com.eatzy.restaurant.dto.res.ResRestaurantDTO;
 import com.eatzy.restaurant.dto.res.ResRestaurantMagazineDTO;
 import com.eatzy.restaurant.kafka.RestaurantEventProducer;
@@ -50,6 +51,7 @@ public class RestaurantService {
     private final DeliveredOrders deliveredOrders;
     private final com.eatzy.restaurant.ops.service.StoreViews storeViews;
     private final com.eatzy.restaurant.repository.RestaurantStaffRepository staff;
+    private final com.eatzy.restaurant.repository.RestaurantTypeRepository types;
     /** The answers to an application, before the store has ever been open. */
     private static final java.util.Set<String> UNDECIDED = java.util.Set.of("PENDING", "REJECTED");
 
@@ -68,7 +70,8 @@ public class RestaurantService {
             RecentSearches recentSearches,
             DeliveredOrders deliveredOrders,
             com.eatzy.restaurant.ops.service.StoreViews storeViews,
-            com.eatzy.restaurant.repository.RestaurantStaffRepository staff) {
+            com.eatzy.restaurant.repository.RestaurantStaffRepository staff,
+            com.eatzy.restaurant.repository.RestaurantTypeRepository types) {
         this.restaurantRepository = restaurantRepository;
         this.mapboxService = mapboxService;
         this.strategyMap = strategyMap;
@@ -84,6 +87,7 @@ public class RestaurantService {
         this.deliveredOrders = deliveredOrders;
         this.storeViews = storeViews;
         this.staff = staff;
+        this.types = types;
     }
 
     // ==================== CRUD ====================
@@ -174,6 +178,9 @@ public class RestaurantService {
             current.setAvatarUrl(pictureAddress(restaurant.getAvatarUrl()));
         if (restaurant.getCoverImageUrl() != null)
             current.setCoverImageUrl(pictureAddress(restaurant.getCoverImageUrl()));
+        // Its owner says it once, with the application: it decides in which lists customers find the store
+        if (restaurant.getRestaurantTypes() != null && CatalogAccess.isAdmin())
+            current.setRestaurantTypes(knownTypes(restaurant.getRestaurantTypes()));
         if ("REJECTED".equals(current.getStatus()) && !CatalogAccess.isAdmin()) {
             // What the administrator asked for was put right: it is looked at again
             if (restaurant.getRestaurantTypes() != null)
@@ -186,6 +193,15 @@ public class RestaurantService {
 
         Restaurant saved = restaurantRepository.save(current);
         return restaurantMapper.convertToDTO(saved);
+    }
+
+    /** Only their ids are taken from the request. An empty list leaves the store without any. */
+    private List<RestaurantType> knownTypes(List<RestaurantType> wanted) throws IdInvalidException {
+        List<Long> ids = wanted.stream().map(RestaurantType::getId).distinct().toList();
+        if (ids.isEmpty()) return new ArrayList<>();
+        List<RestaurantType> found = ids.contains(null) ? List.of() : types.findByIdIn(ids);
+        if (found.size() != ids.size()) throw new IdInvalidException("Restaurant type not found");
+        return new ArrayList<>(found);
     }
 
     private void giveSlug(Restaurant restaurant) {
