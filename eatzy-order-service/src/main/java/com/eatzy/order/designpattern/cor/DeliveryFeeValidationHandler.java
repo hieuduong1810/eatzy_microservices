@@ -85,9 +85,9 @@ public class DeliveryFeeValidationHandler extends OrderValidationHandler {
             BigDecimal serverFee = deliveryFee.setScale(0, RoundingMode.HALF_UP);
             if (clientFee.compareTo(serverFee) != 0) {
                 throw new IdInvalidException(
-                        "Phí giao hàng đã thay đổi. Vui lòng tải lại trang. (Giá cũ: "
+                        "The delivery fee has changed. Please check your order again. (Before: "
                                 + clientFee
-                                + " VND, Giá mới: "
+                                + " VND, now: "
                                 + serverFee
                                 + " VND)");
             }

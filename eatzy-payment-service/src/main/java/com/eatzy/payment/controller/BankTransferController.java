@@ -72,7 +72,7 @@ public class BankTransferController {
     public record Rows(List<Row> items, long total, int page, int size) {}
     public record Decision(boolean toWallet, String note) {}
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_FINANCE')")
     @GetMapping("/transfers")
     public ResponseEntity<Rows> list(@RequestParam(name = "status", required = false) BankTransfer.Status status,
             @RequestParam(name = "page", defaultValue = "1") int page, @RequestParam(name = "size", defaultValue = "20") int size) {
@@ -81,7 +81,7 @@ public class BankTransferController {
         return ResponseEntity.ok(new Rows(found.map(Row::of).getContent(), found.getTotalElements(), page, size));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_FINANCE')")
     @PostMapping("/transfers/{id}/resolve")
     public ResponseEntity<Row> resolve(@PathVariable("id") Long id, @RequestBody Decision decision) {
         return ResponseEntity.ok(Row.of(transfers.resolve(id, decision.toWallet(), decision.note())));

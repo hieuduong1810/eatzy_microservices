@@ -41,7 +41,8 @@ class VoucherAuthorizationHttpTest {
                 if (!List.of("ADMIN", "CUSTOMER", "DRIVER", "RESTAURANT").contains(role)) {
                     exchange.sendResponseHeaders(401, -1); exchange.close(); return;
                 }
-                byte[] body = ("{\"data\":{\"user\":{\"id\":9,\"role\":{\"name\":\"" + role + "\",\"active\":true}}}}")
+                byte[] body = ("{\"data\":{\"user\":{\"id\":9,\"adminAreas\":" + (role.equals("ADMIN") ? "[\"FINANCE\",\"PROMOTIONS\"]" : "null")
+                        + ",\"role\":{\"name\":\"" + role + "\",\"active\":true}}}}")
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);

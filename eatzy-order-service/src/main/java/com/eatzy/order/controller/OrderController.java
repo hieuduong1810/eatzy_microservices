@@ -92,7 +92,7 @@ public class OrderController {
     }
 
     @GetMapping("/orders")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyAuthority('AREA_OVERVIEW', 'AREA_FINANCE')")
     public ResponseEntity<ResultPaginationDTO> getAllOrders(
             @Filter Specification<Order> spec, Pageable pageable) {
         return ResponseEntity.ok(orderService.getAllOrdersDTO(spec, pageable));
@@ -126,7 +126,7 @@ public class OrderController {
     }
 
     @GetMapping("/orders/customer/{customerId}")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#customerId)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.asCustomer(#customerId)")
     public ResponseEntity<ResultPaginationDTO> getOrdersByCustomer(
             @PathVariable("customerId") Long customerId,
             @Filter Specification<Order> spec,
@@ -136,7 +136,7 @@ public class OrderController {
     }
 
     @GetMapping("/orders/driver/{driverId}")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#driverId)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.asDriver(#driverId)")
     public ResponseEntity<ResultPaginationDTO> getOrdersByDriver(
             @PathVariable("driverId") Long driverId,
             @Filter Specification<Order> spec,
@@ -146,7 +146,7 @@ public class OrderController {
     }
 
     @GetMapping("/orders/driver/{driverId}/active")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#driverId)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.asDriver(#driverId)")
     public ResponseEntity<ResOrderDTO> getActiveOrderByDriverId(
             @PathVariable("driverId") Long driverId) {
         ResOrderDTO orderDTO = orderService.getActiveOrderDTOByDriverId(driverId);
@@ -225,20 +225,20 @@ public class OrderController {
     // ==================== ORDER LIFECYCLE (State Pattern) ====================
 
     @PatchMapping("/orders/{id}/restaurant/accept")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.handles(#id)")
     public ResponseEntity<ResOrderDTO> acceptOrderByRestaurant(@PathVariable("id") Long id)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.acceptOrderByRestaurant(id));
     }
 
     @PatchMapping("/orders/{id}/restaurant/reject")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.handles(#id)")
     public ResponseEntity<ResOrderDTO> rejectOrderByRestaurant(
             @PathVariable("id") Long id,
             @RequestParam(
                             name = "reason",
                             required = false,
-                            defaultValue = "Đơn hàng bị từ chối bởi nhà hàng")
+                            defaultValue = "The store declined this order")
                     String reason)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.rejectOrderByRestaurant(id, reason));
@@ -248,21 +248,21 @@ public class OrderController {
     @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.customer(#id)")
     public ResponseEntity<ResOrderDTO> cancelOrder(
             @PathVariable("id") Long id,
-            @RequestParam(name = "reason", required = false, defaultValue = "Đơn hàng bị hủy")
+            @RequestParam(name = "reason", required = false, defaultValue = "This order was cancelled")
                     String reason)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.cancelOrder(id, reason));
     }
 
     @PatchMapping("/orders/{id}/restaurant/ready")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.marksReady(#id)")
     public ResponseEntity<ResOrderDTO> markOrderAsReady(@PathVariable("id") Long id)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.markOrderAsReady(id));
     }
 
     @PatchMapping("/orders/{id}/assign-driver")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.owner(#id)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.handles(#id)")
     public ResponseEntity<ResOrderDTO> assignDriver(@PathVariable("id") Long id)
             throws IdInvalidException {
         return ResponseEntity.ok(orderService.assignDriver(id));

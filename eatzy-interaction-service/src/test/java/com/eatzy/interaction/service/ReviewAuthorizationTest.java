@@ -3,6 +3,8 @@ package com.eatzy.interaction.service;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.eatzy.common.dto.StoreAccess;
+import com.eatzy.common.security.StoreRole;
 import com.eatzy.interaction.designpattern.adapter.*;
 import com.eatzy.interaction.designpattern.event.KafkaProducerService;
 import com.eatzy.interaction.domain.Review;
@@ -82,7 +84,7 @@ class ReviewAuthorizationTest {
     @Test
     void owningRestaurantCanReplyButCannotChangeRating() throws Exception {
         login(4, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(10L, StoreRole.OWNER));
         assertThat(
                         service.updateReview(Review.builder().id(1L).reply("Thank you").build())
                                 .getReply())
@@ -94,7 +96,7 @@ class ReviewAuthorizationTest {
     @Test
     void restaurantReplyRecordsTimeAndDefaultsToManual() throws Exception {
         login(4, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(10L, StoreRole.OWNER));
         service.updateReview(Review.builder().id(1L).reply("Cam on ban").build());
         var saved = rows.findById(1L).orElseThrow();
         assertThat(saved.getReplySource()).isEqualTo("MANUAL");
@@ -105,7 +107,7 @@ class ReviewAuthorizationTest {
     @Test
     void restaurantCanSendAiAssistedReplyLinkedToDraft() throws Exception {
         login(4, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(10L, StoreRole.OWNER));
         service.updateReview(
                 Review.builder().id(1L).reply("Cam on ban").replySource("AI_ASSISTED").aiDraftId(77L).build());
         var saved = rows.findById(1L).orElseThrow();
@@ -116,7 +118,7 @@ class ReviewAuthorizationTest {
     @Test
     void replySourceOutsideKnownValuesIsRejectedWithoutChangingReview() {
         login(4, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 10));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(10L, StoreRole.OWNER));
         assertThatThrownBy(
                         () ->
                                 service.updateReview(
@@ -138,7 +140,7 @@ class ReviewAuthorizationTest {
     @Test
     void anotherRestaurantCannotReply() {
         login(4, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 11));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(11L, StoreRole.OWNER));
         assertThatThrownBy(
                         () ->
                                 service.updateReview(
@@ -154,5 +156,23 @@ class ReviewAuthorizationTest {
                         Review.builder().id(1L).customerId(999L).comment("Updated").build());
         assertThat(output.getComment()).isEqualTo("Updated");
         assertThat(rows.findById(1L).orElseThrow().getCustomerId()).isEqualTo(2L);
+    }
+
+    @Test
+    void ofTheStaffOnlyAManagerAnswersReviews() throws Exception {
+        login(4, "RESTAURANT");
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(10L, StoreRole.MANAGER));
+        assertThat(service.updateReview(Review.builder().id(1L).reply("Thank you").build()).getReply())
+                .isEqualTo("Thank you");
+        for (StoreRole role : java.util.List.of(StoreRole.CASHIER, StoreRole.KITCHEN)) {
+            when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(10L, role));
+            assertThatThrownBy(() -> service.updateReview(Review.builder().id(1L).reply("No").build()))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            assertThatThrownBy(
+                            () ->
+                                    service.getReviewsByMyRestaurant(
+                                            null, org.springframework.data.domain.PageRequest.of(0, 10)))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        }
     }
 }

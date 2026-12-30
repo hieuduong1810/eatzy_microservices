@@ -1,5 +1,7 @@
 package com.eatzy.order.controller;
 
+import com.eatzy.common.dto.StoreAccess;
+import com.eatzy.common.security.StoreRole;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -266,7 +268,7 @@ class OrderAuthorizationHttpTest {
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         new JwtAuthenticationToken(
-                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + actor.role))));
+                                jwt, authorities(actor.role)));
     }
 
     @AfterEach
@@ -332,5 +334,68 @@ class OrderAuthorizationHttpTest {
         mvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "MANAGER,true,true,true",
+        "CASHIER,true,true,false",
+        "KITCHEN,false,true,false"
+    })
+    void staffDoWhatTheirRoleAllowsAtTheirStoreOnly(
+            StoreRole role, boolean handles, boolean marksReady, boolean seesEarnings) throws Exception {
+        as(new Actor("RESTAURANT", 50));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(20L, role));
+        assertThat(statusOf("GET", "/orders/restaurant/20")).isEqualTo(200);
+        assertThat(statusOf("GET", "/orders/10")).isEqualTo(200);
+        for (String step : List.of("restaurant/accept", "restaurant/reject", "assign-driver"))
+            assertThat(statusOf("PATCH", "/orders/10/" + step)).as(step).isEqualTo(handles ? 200 : 403);
+        assertThat(statusOf("PATCH", "/orders/10/restaurant/ready")).isEqualTo(marksReady ? 200 : 403);
+        assertThat(statusOf("GET", "/earnings/restaurant/20/total")).isEqualTo(seesEarnings ? 200 : 403);
+
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(21L, role));
+        assertThat(statusOf("GET", "/orders/restaurant/20")).isEqualTo(403);
+        assertThat(statusOf("PATCH", "/orders/10/restaurant/ready")).isEqualTo(403);
+    }
+
+    @Test
+    void anAdministratorSeesOnlyWhatTheirAreasNeed() throws Exception {
+        asAdminOf(com.eatzy.common.security.AdminArea.PROMOTIONS);
+        for (String path : List.of("/orders", "/orders/10", "/orders/restaurant/20", "/orders/customer/1", "/orders/driver/2"))
+            assertThat(statusOf("GET", path)).as(path).isEqualTo(403);
+        assertThat(statusOf("PATCH", "/orders/10/restaurant/accept")).isEqualTo(403);
+        asAdminOf(com.eatzy.common.security.AdminArea.FINANCE);
+        assertThat(statusOf("GET", "/orders/10")).isEqualTo(200);
+        assertThat(statusOf("PATCH", "/orders/10/customer/cancel")).isEqualTo(403);
+    }
+
+    private void asAdminOf(com.eatzy.common.security.AdminArea area) {
+        as(new Actor("ADMIN", 9));
+        var jwt = ((JwtAuthenticationToken) SecurityContextHolder.getContext().getAuthentication()).getToken();
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new JwtAuthenticationToken(
+                                jwt,
+                                List.of(
+                                        new SimpleGrantedAuthority("ROLE_ADMIN"),
+                                        new SimpleGrantedAuthority(area.authority()))));
+    }
+
+    private int statusOf(String verb, String path) throws Exception {
+        return mvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
+                                org.springframework.http.HttpMethod.valueOf(verb),
+                                java.net.URI.create("/api/v1" + path)))
+                .andReturn()
+                .getResponse()
+                .getStatus();
     }
 }

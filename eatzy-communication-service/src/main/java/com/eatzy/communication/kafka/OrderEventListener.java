@@ -3,6 +3,9 @@ package com.eatzy.communication.kafka;
 import com.eatzy.communication.push.OrderNews;
 import com.eatzy.communication.push.PushApp;
 import com.eatzy.communication.push.PushService;
+import com.eatzy.common.dto.StoreMember;
+import com.eatzy.common.security.StoreRight;
+import com.eatzy.common.security.StoreRole;
 import com.eatzy.common.event.OrderDeliveredEvent;
 import com.eatzy.communication.designpattern.adapter.AuthServiceClient;
 import com.eatzy.communication.designpattern.factory.NotificationFactory;
@@ -75,7 +78,7 @@ public class OrderEventListener {
                 throw new IllegalArgumentException("Order notification identity, recipients and status are required");
 
             String message = record.containsKey("message") ? (String) record.get("message")
-                    : "Đơn hàng của bạn đã có cập nhật mới";
+                    : "There is news about your order";
 
             var recipients = new java.util.HashSet<Long>();
             var failures = new java.util.ArrayList<RuntimeException>();
@@ -99,9 +102,18 @@ public class OrderEventListener {
                     failures.add(e);
                 }
             }
+            java.util.List<StoreMember> staff = java.util.List.of();
+            try {
+                staff = restaurantServiceClient.getTeam(restaurantId).stream()
+                        .filter(member -> member.role() != StoreRole.OWNER && member.role().may(StoreRight.VIEW_ORDERS)).toList();
+                for (StoreMember member : staff)
+                    notifyUser(member.userId(), orderId, status, message, record, deliveryKey, recipients, failures);
+            } catch (RuntimeException e) {
+                failures.add(e);
+            }
             notifyUser(driverId, orderId, status, message, record, deliveryKey, recipients, failures);
             pushed.put(PushApp.DRIVER, driverId);
-            push(pushed, orderId, status, record, restaurant, deliveryKey);
+            push(pushed, staff, orderId, status, record, restaurant, deliveryKey);
             if (!failures.isEmpty()) {
                 var unavailable = new IllegalStateException("One or more notification recipients unavailable");
                 failures.forEach(unavailable::addSuppressed);
@@ -120,7 +132,7 @@ public class OrderEventListener {
     }
 
     /** Never fails the event: at worst a phone stays silent. */
-    private void push(Map<PushApp, Long> users, long orderId, String status, Map<String, Object> record,
+    private void push(Map<PushApp, Long> users, java.util.List<StoreMember> staff, long orderId, String status, Map<String, Object> record,
             Map<String, Object> restaurant, String deliveryKey) {
         try {
             var change = new OrderNews.Change(orderId, text(record, "action"), text(record, "previousStatus"), status,
@@ -129,6 +141,9 @@ public class OrderEventListener {
                     Boolean.TRUE.equals(record.get("paidOnline")));
             push.tell(users.get(PushApp.CUSTOMER), deliveryKey, OrderNews.forCustomer(change));
             push.tell(users.get(PushApp.RESTAURANT), deliveryKey, OrderNews.forRestaurant(change));
+            for (StoreMember member : staff)
+                push.tell(member.userId(), deliveryKey, member.role().may(StoreRight.HANDLE_ORDERS)
+                        ? OrderNews.forRestaurant(change) : OrderNews.forKitchen(change));
             push.tell(users.get(PushApp.DRIVER), deliveryKey, OrderNews.forDriver(change));
         } catch (RuntimeException failure) {
             log.warn("Order push skipped: orderId={}, failure={}", orderId, failure.getClass().getSimpleName());

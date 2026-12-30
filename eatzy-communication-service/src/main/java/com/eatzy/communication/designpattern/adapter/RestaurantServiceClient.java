@@ -13,4 +13,8 @@ import java.util.Map;
 public interface RestaurantServiceClient {
     @GetMapping("/api/v1/restaurants/{id}")
     Map<String, Object> getRestaurantById(@PathVariable("id") Long id);
+
+    /** Everybody who works for the store, the owner first. */
+    @GetMapping("/api/v1/internal/restaurants/{id}/team")
+    java.util.List<com.eatzy.common.dto.StoreMember> getTeam(@PathVariable("id") Long id);
 }

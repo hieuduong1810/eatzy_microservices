@@ -55,7 +55,7 @@ class FcmClientTest {
     @AfterEach void stop() { server.stop(0); }
 
     static PushQueue.Due due(long seconds) {
-        return new PushQueue.Due(1, 2, "device-token", "order-1", "Món đã làm xong", "Body", "eatzy-customer://home?order=1",
+        return new PushQueue.Due(1, 2, "device-token", "order-1", "Food is ready", "Body", "eatzy-customer://home?order=1",
                 Instant.now().plusSeconds(seconds), 0);
     }
 
@@ -66,7 +66,7 @@ class FcmClientTest {
         assertThat(tokens).isOne();
         assertThat(authorization).isEqualTo("Bearer synthetic");
         assertThat(message.path("token").asText()).isEqualTo("device-token");
-        assertThat(message.path("data").path("title").asText()).isEqualTo("Món đã làm xong");
+        assertThat(message.path("data").path("title").asText()).isEqualTo("Food is ready");
         assertThat(message.path("android").path("priority").asText()).isEqualTo("HIGH");
         assertThat(message.has("notification")).isFalse();
     }

@@ -26,19 +26,19 @@ public final class OrderNews {
     }
 
     public static PushNews forCustomer(Change change) {
-        String restaurant = or(change.restaurant(), "Quán");
-        String driver = or(change.driver(), "Tài xế");
+        String restaurant = or(change.restaurant(), "The store");
+        String driver = or(change.driver(), "Your driver");
         if (change.previous() == null && "PENDING".equals(change.status()))
-            return change.isPaidOnline() ? customer(change, "Đã nhận thanh toán", "Đơn đã được gửi tới " + restaurant + ".") : null;
+            return change.isPaidOnline() ? customer(change, "Payment received", "Your order was sent to " + restaurant + ".") : null;
         if (!change.isNewStatus() && !CANCELLED.contains(change.status())) return null;
         return switch (change.status()) {
-            case "PREPARING" -> customer(change, "Quán đã nhận đơn", restaurant + " đang chuẩn bị món cho bạn.");
-            case "DRIVER_ASSIGNED" -> customer(change, "Đã có tài xế", driver + " đang tới " + restaurant + " lấy món.");
-            case "READY" -> customer(change, "Món đã làm xong", restaurant + " đang chờ tài xế lấy món.");
-            case "PICKED_UP" -> customer(change, "Món đang trên đường", driver + " đã lấy món và đang giao đến bạn.");
-            case "ARRIVED" -> customer(change, "Tài xế đã tới nơi", driver + " đang đợi bạn ra nhận món.");
-            case "DELIVERED" -> customer(change, "Giao hàng thành công", "Chúc bạn ngon miệng với món của " + restaurant + "!");
-            case "REJECTED", "CANCELLED" -> customer(change, "Đơn đã bị huỷ", "Đơn ở " + restaurant + " không thực hiện được.");
+            case "PREPARING" -> customer(change, "Order confirmed", restaurant + " is preparing your food.");
+            case "DRIVER_ASSIGNED" -> customer(change, "Driver found", driver + " is on the way to " + restaurant + ".");
+            case "READY" -> customer(change, "Food is ready", restaurant + " is waiting for the driver.");
+            case "PICKED_UP" -> customer(change, "On the way", driver + " has your food and is coming to you.");
+            case "ARRIVED" -> customer(change, "Driver arrived", driver + " is waiting for you.");
+            case "DELIVERED" -> customer(change, "Order delivered", "Enjoy your meal from " + restaurant + "!");
+            case "REJECTED", "CANCELLED" -> customer(change, "Order cancelled", "Your order at " + restaurant + " could not be completed.");
             default -> null;
         };
     }
@@ -52,6 +52,19 @@ public final class OrderNews {
         if ("DRIVER_ASSIGNED".equals(change.status()) && change.isNewStatus())
             return news(app, "order-" + change.orderId(), "Driver found for order #" + change.orderId(),
                     "The driver is on the way to your store.", app.order(change.orderId()), HOUR);
+        return null;
+    }
+
+    /** Those who cook do not confirm orders: they hear of one once it is to be cooked. */
+    public static PushNews forKitchen(Change change) {
+        PushApp app = PushApp.RESTAURANT;
+        if (!change.isNewStatus()) return null;
+        if ("PREPARING".equals(change.status()))
+            return news(app, "order-" + change.orderId(), "Order #" + change.orderId() + " to cook",
+                    "It was confirmed. Mark it ready when it is done.", app.order(change.orderId()), HOUR);
+        if (CANCELLED.contains(change.status()) && change.previous() != null && !"PENDING".equals(change.previous()))
+            return news(app, "order-" + change.orderId(), "Order #" + change.orderId() + " was cancelled",
+                    "You can stop cooking it.", app.order(change.orderId()), HOUR);
         return null;
     }
 
@@ -72,7 +85,7 @@ public final class OrderNews {
 
     /** `sender` is the name of the one who writes. */
     public static PushNews forMessage(PushApp app, long orderId, String sender, String message) {
-        return news(app, "chat-" + orderId, or(sender, app == PushApp.CUSTOMER ? "Tài xế" : "Customer"), message,
+        return news(app, "chat-" + orderId, or(sender, app == PushApp.CUSTOMER ? "Driver" : "Customer"), message,
                 app.chat(orderId), HOUR);
     }
 

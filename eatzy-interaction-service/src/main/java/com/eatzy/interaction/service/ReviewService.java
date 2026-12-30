@@ -2,6 +2,7 @@ package com.eatzy.interaction.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.security.StoreRight;
 import com.eatzy.common.util.SecurityUtils;
 import com.eatzy.interaction.designpattern.adapter.AuthServiceClient;
 import com.eatzy.interaction.designpattern.adapter.OrderServiceClient;
@@ -184,12 +185,7 @@ public class ReviewService {
                     && role("RESTAURANT")
                     && order != null
                     && order.get("restaurant") instanceof Map<?, ?> target) {
-                var own = extractData(restaurantServiceClient.getMyRestaurant());
-                participant =
-                        own != null
-                                && java.util.Objects.equals(
-                                        java.util.Objects.toString(own.get("id"), ""),
-                                        java.util.Objects.toString(target.get("id"), "-1"));
+                participant = readsReviewsOf(java.util.Objects.toString(target.get("id"), ""));
             }
             if (!participant) denied();
         }
@@ -293,12 +289,12 @@ public class ReviewService {
     public ResultPaginationDTO getReviewsByMyRestaurant(
             Specification<Review> spec, Pageable pageable) throws IdInvalidException {
         pageable = boundedPage(pageable, false);
-        // Get current user's restaurant name from restaurant service
-        if (!role("RESTAURANT") && !admin()) denied();
-        Map<String, Object> restaurant = extractData(restaurantServiceClient.getMyRestaurant());
-        if (restaurant == null || restaurant.get("id") == null)
+        if (!role("RESTAURANT")) denied();
+        var access = restaurantServiceClient.getMyAccess();
+        if (access == null || access.restaurantId() == null)
             throw new IdInvalidException("User does not have a restaurant");
-        Long restaurantId = Long.valueOf(restaurant.get("id").toString());
+        Long restaurantId = access.restaurantId();
+        if (!access.may(restaurantId, StoreRight.VIEW_INSIGHTS)) denied();
         Specification<Review> finalSpec =
                 (root, query, cb) ->
                         cb.and(
@@ -527,8 +523,23 @@ public class ReviewService {
                         .anyMatch(x -> x.getAuthority().equals("ROLE_" + role));
     }
 
+    /** Reviews are about the stores and come from the customers. */
     private boolean admin() {
-        return role("ADMIN");
+        return InteractionAccess.authority("AREA_STORES")
+                || InteractionAccess.authority("AREA_CUSTOMERS");
+    }
+
+    private boolean readsReviewsOf(String restaurantId) {
+        com.eatzy.common.dto.StoreAccess access;
+        try {
+            access = restaurantServiceClient.getMyAccess();
+        } catch (FeignException.BadRequest noStore) {
+            return false;
+        }
+        return access != null
+                && access.restaurantId() != null
+                && access.restaurantId().toString().equals(restaurantId)
+                && access.may(access.restaurantId(), StoreRight.VIEW_INSIGHTS);
     }
 
     private void denied() {
@@ -546,10 +557,6 @@ public class ReviewService {
         if (!role("RESTAURANT")
                 || !"restaurant".equals(review.getReviewTarget())
                 || review.getTargetId() == null) return false;
-        var restaurant = extractData(restaurantServiceClient.getMyRestaurant());
-        return restaurant != null
-                && java.util.Objects.equals(
-                        review.getTargetId().toString(),
-                        java.util.Objects.toString(restaurant.get("id"), ""));
+        return readsReviewsOf(review.getTargetId().toString());
     }
 }

@@ -550,7 +550,7 @@ public class OrderSagaService {
                                         // The driver who lost the offer has to hear about it too
                                         isTimeout ? command(claim, "driverId") : order.getDriverId(),
                                         isTimeout
-                                                ? "Tài xế không trả lời, hệ thống đang tìm tài xế khác"
+                                                ? "The driver did not answer. We are looking for another one"
                                                 : "Order operation completed");
                         changed.setAction(op.getAction());
                         events.publishOrderStatusChanged(changed);

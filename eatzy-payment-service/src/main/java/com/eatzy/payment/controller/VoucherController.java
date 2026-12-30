@@ -25,14 +25,14 @@ public class VoucherController {
         this.voucherService = voucherService;
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_PROMOTIONS')")
     @PostMapping
     public ResponseEntity<ResVoucherDTO> createVoucher(@RequestBody ReqVoucherDTO voucher) throws IdInvalidException {
         ResVoucherDTO dto = voucherService.createVoucher(voucher.toVoucher());
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_PROMOTIONS')")
     @PostMapping("/all-restaurants")
     public ResponseEntity<ResVoucherDTO> createVoucherForAllRestaurants(@RequestBody ReqVoucherDTO voucher)
             throws IdInvalidException {
@@ -40,7 +40,7 @@ public class VoucherController {
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_PROMOTIONS')")
     @PutMapping
     public ResponseEntity<ResVoucherDTO> updateVoucher(@RequestBody ReqVoucherDTO voucher) throws IdInvalidException {
         ResVoucherDTO dto = voucherService.updateVoucher(voucher.toVoucher());
@@ -70,7 +70,7 @@ public class VoucherController {
         return ResponseEntity.ok(voucherService.getVouchersByRestaurantId(restaurantId));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_PROMOTIONS')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteVoucher(@PathVariable long id) {
         voucherService.deleteVoucher(id);

@@ -12,7 +12,7 @@ public class PaymentAccess {
     public boolean canReadWallet(Long id) {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated() || id == null) return false;
-        if (authentication.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) return true;
+        if (authentication.getAuthorities().stream().anyMatch(a -> "AREA_FINANCE".equals(a.getAuthority()))) return true;
         try {
             Long caller = SecurityUtils.getCurrentUserId();
             return wallets.findById(id).map(wallet -> caller.equals(wallet.getUserId())).orElse(false);

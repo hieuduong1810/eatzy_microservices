@@ -21,7 +21,7 @@ class OrderNewsTest {
     @Test
     void customerHearsThatTheTransferArrived() {
         var paid = new OrderNews.Change(7, null, null, "PENDING", "Phở Lý", null, BigDecimal.TEN, true);
-        assertThat(OrderNews.forCustomer(paid).title()).isEqualTo("Đã nhận thanh toán");
+        assertThat(OrderNews.forCustomer(paid).title()).isEqualTo("Payment received");
     }
 
     @Test
@@ -44,7 +44,7 @@ class OrderNewsTest {
     @Test
     void cancellationIsToldThoughItsEventHasNoNewStatus() {
         var cancelled = change("CANCEL", "REJECTED", "REJECTED");
-        assertThat(OrderNews.forCustomer(cancelled).title()).isEqualTo("Đơn đã bị huỷ");
+        assertThat(OrderNews.forCustomer(cancelled).title()).isEqualTo("Order cancelled");
         assertThat(OrderNews.forDriver(cancelled).title()).isEqualTo("Order cancelled");
     }
 }

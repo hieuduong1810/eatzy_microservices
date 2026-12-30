@@ -83,8 +83,8 @@ public class RestaurantEventListener {
         try {
             SystemNotification notification = notificationFactory.createSystemNotification(
                     event.getOwnerEmail(),
-                    "🎊 Nhà hàng được duyệt!",
-                    "Nhà hàng " + event.getRestaurantName() + " đã được phê duyệt. Bạn có thể bắt đầu nhận đơn hàng ngay!",
+                    "🎊 Your store is approved!",
+                    event.getRestaurantName() + " is approved. You can start taking orders now!",
                     "SUCCESS"
             );
             webSocketService.pushNotification(notification, deliveryKey, event.getOwnerId());

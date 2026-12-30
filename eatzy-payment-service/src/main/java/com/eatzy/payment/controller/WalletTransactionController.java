@@ -46,7 +46,7 @@ public class WalletTransactionController {
                 walletTransactionService.withdrawFromWallet(walletId, amount, description, TransactionType.WITHDRAWAL));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_FINANCE')")
     @GetMapping
     public ResponseEntity<ResultPaginationDTO> getAllTransactions(
             @Filter Specification<WalletTransaction> spec, Pageable pageable,

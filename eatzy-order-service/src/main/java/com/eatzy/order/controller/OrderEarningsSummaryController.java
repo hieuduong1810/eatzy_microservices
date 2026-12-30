@@ -33,7 +33,7 @@ public class OrderEarningsSummaryController {
     }
 
     @GetMapping("/earnings/driver/{driverId}/total")
-    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.self(#driverId)")
+    @org.springframework.security.access.prepost.PreAuthorize("@orderAccess.asDriver(#driverId)")
     public ResponseEntity<Map<String, BigDecimal>> getDriverTotalEarnings(
             @PathVariable Long driverId) {
         BigDecimal total = earningsSummaryService.getDriverTotalEarnings(driverId);
@@ -42,7 +42,7 @@ public class OrderEarningsSummaryController {
 
     @GetMapping("/earnings/restaurant/{restaurantId}/total")
     @org.springframework.security.access.prepost.PreAuthorize(
-            "@orderAccess.restaurant(#restaurantId)")
+            "@orderAccess.insights(#restaurantId)")
     public ResponseEntity<Map<String, BigDecimal>> getRestaurantTotalEarnings(
             @PathVariable Long restaurantId) {
         BigDecimal total = earningsSummaryService.getRestaurantTotalEarnings(restaurantId);

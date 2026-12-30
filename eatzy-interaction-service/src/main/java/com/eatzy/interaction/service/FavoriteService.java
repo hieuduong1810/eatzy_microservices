@@ -147,7 +147,7 @@ public class FavoriteService {
 
     public ResultPaginationDTO getAllFavourites(Specification<Favorite> spec, Pageable pageable) {
         if (pageable.getPageSize() > 100) throw new IllegalArgumentException("Page size exceeds 100");
-        if (!InteractionAccess.authority("ROLE_ADMIN")) {
+        if (!InteractionAccess.authority("AREA_CUSTOMERS")) {
             Long actorId = InteractionAccess.actor();
             Specification<Favorite> owner = (r, q, cb) -> cb.equal(r.get("customerId"), actorId);
             spec = spec == null ? owner : owner.and(spec);

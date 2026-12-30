@@ -15,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,6 +32,7 @@ public class SystemConfigurationController {
         this.systemConfigurationService = systemConfigurationService;
     }
 
+    @PreAuthorize("hasAuthority('AREA_SETTINGS')")
     @PostMapping("/system-configurations")
     @ApiMessage("Create system configuration")
     public ResponseEntity<SystemConfiguration> createSystemConfiguration(@RequestBody SystemConfiguration systemConfiguration) throws IdInvalidException {
@@ -38,6 +40,7 @@ public class SystemConfigurationController {
         return ResponseEntity.status(HttpStatus.CREATED).body(createdConfig);
     }
 
+    @PreAuthorize("hasAuthority('AREA_SETTINGS')")
     @PutMapping("/system-configurations")
     @ApiMessage("Update system configuration")
     public ResponseEntity<SystemConfiguration> updateSystemConfiguration(@RequestBody SystemConfiguration systemConfiguration) throws IdInvalidException {
@@ -73,6 +76,7 @@ public class SystemConfigurationController {
         return ResponseEntity.ok(config);
     }
 
+    @PreAuthorize("hasAuthority('AREA_SETTINGS')")
     @DeleteMapping("/system-configurations/{id}")
     @ApiMessage("Delete system configuration by id")
     public ResponseEntity<Void> deleteSystemConfiguration(@PathVariable("id") Long id) throws IdInvalidException {

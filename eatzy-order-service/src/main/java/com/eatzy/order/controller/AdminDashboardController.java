@@ -11,6 +11,6 @@ public class AdminDashboardController {
     public AdminDashboardController(AdminDashboardReader reader) {this.reader=reader;}
 
     @GetMapping("/api/v1/orders/dashboard")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_OVERVIEW')")
     public AdminDashboardReader.Dashboard read() {return reader.read();}
 }

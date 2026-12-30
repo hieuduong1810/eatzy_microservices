@@ -86,7 +86,7 @@ class SecurityConfigTest {
                 .andRespond(
                         org.springframework.test.web.client.response.MockRestResponseCreators
                                 .withSuccess(
-                                        "{\"data\":{\"user\":{\"id\":1,\"role\":{\"name\":\"ADMIN\",\"active\":true}}}}",
+                                        "{\"data\":{\"user\":{\"id\":1,\"adminAreas\":[\"SETTINGS\"],\"role\":{\"name\":\"ADMIN\",\"active\":true}}}}",
                                         org.springframework.http.MediaType.APPLICATION_JSON));
         when(jwtDecoder.decode("valid-token"))
                 .thenReturn(
@@ -166,7 +166,7 @@ class SecurityConfigTest {
                     .andRespond(
                             org.springframework.test.web.client.response.MockRestResponseCreators
                                     .withSuccess(
-                                            "{\"data\":{\"user\":{\"id\":1,\"role\":{\"name\":\"ADMIN\",\"active\":true}}}}",
+                                            "{\"data\":{\"user\":{\"id\":1,\"adminAreas\":[\"SETTINGS\"],\"role\":{\"name\":\"ADMIN\",\"active\":true}}}}",
                                             org.springframework.http.MediaType.APPLICATION_JSON));
         String path = "/api/v1/system-configurations" + (method.equals("DELETE") ? "/1" : "");
         mvc.perform(
@@ -174,6 +174,20 @@ class SecurityConfigTest {
                                 .header("Authorization", "Bearer " + bearer))
                 .andExpect(status().is(expected));
         auth.verify();
+    }
+
+    @Test
+    void onlyAnAdministratorOfTheSettingsChangesThem() throws Exception {
+        for (var method : com.eatzy.systemconfig.controller.SystemConfigurationController.class.getDeclaredMethods()) {
+            boolean isWrite =
+                    method.isAnnotationPresent(org.springframework.web.bind.annotation.PostMapping.class)
+                            || method.isAnnotationPresent(org.springframework.web.bind.annotation.PutMapping.class)
+                            || method.isAnnotationPresent(org.springframework.web.bind.annotation.DeleteMapping.class);
+            var rule = method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+            org.assertj.core.api.Assertions.assertThat(rule == null ? null : rule.value())
+                    .as(method.getName())
+                    .isEqualTo(isWrite ? "hasAuthority('AREA_SETTINGS')" : null);
+        }
     }
 
     @Configuration

@@ -29,6 +29,10 @@ public interface RestaurantServiceClient {
     @GetMapping("/api/v1/menu-options/{menuOptionId}")
     Map<String, Object> getMenuOptionById(@PathVariable("menuOptionId") Long menuOptionId);
 
+    /** What the caller can do at the store they work for. */
+    @GetMapping("/api/v1/restaurants/my/access")
+    com.eatzy.common.dto.StoreAccess getMyAccess();
+
     @GetMapping("/api/v1/restaurants/my-restaurant")
     Map<String, Object> getMyRestaurant();
 }

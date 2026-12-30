@@ -18,7 +18,7 @@ public final class InteractionAccess {
         catch (IdInvalidException e) { throw new AccessDeniedException("Authenticated customer required"); }
     }
     public static void owner(Long customerId) {
-        if (!authority("ROLE_ADMIN") && !Objects.equals(actor(), customerId))
+        if (!authority("AREA_CUSTOMERS") && !Objects.equals(actor(), customerId))
             throw new AccessDeniedException("This resource belongs to another customer");
     }
 }

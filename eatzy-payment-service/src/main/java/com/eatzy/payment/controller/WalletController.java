@@ -25,7 +25,7 @@ public class WalletController {
         return ResponseEntity.ok(walletService.getMyWallet());
     }
 
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyAuthority('AREA_FINANCE', 'AREA_STORES')")
     @GetMapping("/user/{userId}")
     public ResponseEntity<ResWalletDTO> getWalletForUser(@PathVariable Long userId) {
         if (userId == null || userId <= 0) throw new IllegalArgumentException("Valid user ID is required");

@@ -29,15 +29,15 @@ public class OrderFulfillmentCommands {
     }
 
     public void ready(Long id) throws IdInvalidException {
-        transition(id, "READY", null, "Đơn hàng đã sẵn sàng");
+        transition(id, "READY", null, "Your food is ready");
     }
 
     public void pickUp(Long id, Long driver) throws IdInvalidException {
-        transition(id, "PICKED_UP", driver, "Tài xế đã nhận đơn hàng và đang giao");
+        transition(id, "PICKED_UP", driver, "Your driver has the food and is coming to you");
     }
 
     public void arrive(Long id, Long driver) throws IdInvalidException {
-        transition(id, "ARRIVED", driver, "Tài xế đã đến nơi giao hàng!");
+        transition(id, "ARRIVED", driver, "Your driver has arrived!");
     }
 
     private void transition(Long id, String target, Long driver, String message)

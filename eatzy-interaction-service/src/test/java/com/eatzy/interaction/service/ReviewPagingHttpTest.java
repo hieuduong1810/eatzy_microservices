@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.eatzy.common.dto.StoreAccess;
+import com.eatzy.common.security.StoreRole;
 import com.eatzy.interaction.controller.ReviewController;
 import com.eatzy.interaction.designpattern.adapter.*;
 import com.eatzy.interaction.designpattern.event.KafkaProducerService;
@@ -106,7 +108,7 @@ class ReviewPagingHttpTest {
     void eachOrderParticipantMayReadItsOrderPage(String role, long actor) throws Exception {
         as(actor, role);
         order();
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 9L));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(9L, StoreRole.OWNER));
         when(rows.findPageByOrderId(7L, page(0, 100)))
                 .thenReturn(new PageImpl<>(data(2), page(0, 100), 2));
         mvc.perform(get("/api/v1/reviews/order/7/paginated").param("size", "500"))
@@ -120,7 +122,7 @@ class ReviewPagingHttpTest {
             String role, long actor, long ownRestaurant) throws Exception {
         as(actor, role);
         order();
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", ownRestaurant));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(ownRestaurant, StoreRole.OWNER));
         mvc.perform(get("/api/v1/reviews/order/7/paginated")).andExpect(status().isForbidden());
         verifyNoInteractions(rows, auth);
     }
@@ -191,7 +193,7 @@ class ReviewPagingHttpTest {
                 .thenAnswer(call -> new PageImpl<>(List.of(), call.getArgument(1), 0));
         service.getAllReviews(null, PageRequest.of(0, 500));
         as(3, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 9L));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(9L, StoreRole.OWNER));
         service.getReviewsByMyRestaurant(null, PageRequest.of(0, 500));
         var pages = org.mockito.ArgumentCaptor.forClass(Pageable.class);
         verify(rows, times(2))
@@ -243,6 +245,14 @@ class ReviewPagingHttpTest {
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         new JwtAuthenticationToken(
-                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                jwt, authorities(role)));
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
     }
 }

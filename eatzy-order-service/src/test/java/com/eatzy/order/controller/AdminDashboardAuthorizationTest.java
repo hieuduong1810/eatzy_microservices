@@ -34,7 +34,7 @@ class AdminDashboardAuthorizationTest {
     @AfterEach void cleanup(){SecurityContextHolder.clearContext();context.close();}
     void role(String role){
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                "synthetic","unused",List.of(new SimpleGrantedAuthority("ROLE_"+role))));
+                "synthetic","unused",authorities(role)));
     }
     @ParameterizedTest @ValueSource(strings={"CUSTOMER","DRIVER","RESTAURANT","INTERNAL_ORDER"})
     void otherRolesCannotReadSystemTotals(String role){
@@ -47,4 +47,12 @@ class AdminDashboardAuthorizationTest {
         verifyNoInteractions(reader);
     }
     @Test void adminCanRead(){role("ADMIN");controller.read();verify(reader).read();}
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
+    }
 }

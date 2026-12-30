@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.eatzy.common.dto.StoreAccess;
+import com.eatzy.common.security.StoreRole;
 import com.eatzy.common.dto.UserDisplay;
 import com.eatzy.interaction.designpattern.adapter.*;
 import com.eatzy.interaction.designpattern.event.KafkaProducerService;
@@ -228,7 +230,7 @@ class ReviewPagingIntegrationTest {
     @Test
     void ownerRestaurantPageUsesItsStableIdAndCapsRequestedSize() throws Exception {
         ReviewPagingHttpTest.as(3, "RESTAURANT");
-        when(restaurants.getMyRestaurant()).thenReturn(Map.of("id", 7L));
+        when(restaurants.getMyAccess()).thenReturn(StoreAccess.of(7L, StoreRole.OWNER));
         var result = service.getReviewsByMyRestaurant(null, PageRequest.of(0, 999));
         assertThat(result.getMeta().getPageSize()).isEqualTo(100);
         assertThat(result.getMeta().getTotal()).isEqualTo(120);
