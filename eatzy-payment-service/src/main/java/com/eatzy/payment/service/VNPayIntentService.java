@@ -52,33 +52,33 @@ public class VNPayIntentService {
         Map<String, String> fields = new TreeMap<>(input);
         String received = fields.remove("vnp_SecureHash");
         fields.remove("vnp_SecureHashType");
-        if (received == null || !received.matches("[a-fA-F0-9]{128}")) bad("Invalid provider signature");
+        if (received == null || !received.matches("[a-fA-F0-9]{128}")) bad(VNPayRejection.WRONG_SIGNATURE, "Invalid provider signature");
         String expected = VNPayUtil.hmacSHA512(config.getHashSecret(), canonical(fields));
         if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII), received.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
-            bad("Invalid provider signature");
+            bad(VNPayRejection.WRONG_SIGNATURE, "Invalid provider signature");
         }
-        if (!config.getTmnCode().equals(fields.get("vnp_TmnCode"))) bad("Provider merchant does not match");
-        if (fields.containsKey("vnp_CurrCode") && !"VND".equals(fields.get("vnp_CurrCode"))) bad("Provider currency does not match");
-        if (fields.get("vnp_TxnRef") == null || fields.get("vnp_Amount") == null) bad("Missing provider reference or amount");
+        if (!config.getTmnCode().equals(fields.get("vnp_TmnCode"))) bad(VNPayRejection.OTHER, "Provider merchant does not match");
+        if (fields.containsKey("vnp_CurrCode") && !"VND".equals(fields.get("vnp_CurrCode"))) bad(VNPayRejection.OTHER, "Provider currency does not match");
+        if (fields.get("vnp_TxnRef") == null || fields.get("vnp_Amount") == null) bad(VNPayRejection.OTHER, "Missing provider reference or amount");
         return fields;
     }
 
     public void reconcile(OrderPayment payment, Map<String, String> fields) {
         if (!"VNPAY".equals(payment.getMethod()) || !amount(payment.getAmount()).equals(fields.get("vnp_Amount"))) {
-            bad("Provider amount or method does not match the payment intent");
+            bad(VNPayRejection.WRONG_AMOUNT, "Provider amount or method does not match the payment intent");
         }
         if ("00".equals(fields.get("vnp_ResponseCode")) && "00".equals(fields.get("vnp_TransactionStatus"))) {
             String transaction = fields.get("vnp_TransactionNo");
-            if (transaction == null || transaction.isBlank() || "0".equals(transaction)) bad("Missing provider transaction number");
+            if (transaction == null || transaction.isBlank() || "0".equals(transaction)) bad(VNPayRejection.OTHER, "Missing provider transaction number");
             if (payment.getProviderTransaction() != null && !payment.getProviderTransaction().equals(transaction)) {
-                bad("Provider transaction conflicts with the settled intent");
+                bad(VNPayRejection.OTHER, "Provider transaction conflicts with the settled intent");
             }
             try {
                 Instant paidAt = LocalDateTime.parse(fields.get("vnp_PayDate"), FORMAT).atZone(ZONE).toInstant();
                 if (paidAt.isBefore(payment.getCreatedAt().minusSeconds(300))
-                        || paidAt.isAfter(payment.getExpiresAt().plusSeconds(60))) bad("Provider payment time is outside the intent window");
+                        || paidAt.isAfter(payment.getExpiresAt().plusSeconds(60))) bad(VNPayRejection.OTHER, "Provider payment time is outside the intent window");
             } catch (DateTimeException | NullPointerException ex) {
-                bad("Invalid provider payment time");
+                bad(VNPayRejection.OTHER, "Invalid provider payment time");
             }
         }
     }
@@ -103,5 +103,5 @@ public class VNPayIntentService {
         }
     }
 
-    private void bad(String message) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
+    private void bad(String code, String message) { throw new VNPayRejection(code, message); }
 }

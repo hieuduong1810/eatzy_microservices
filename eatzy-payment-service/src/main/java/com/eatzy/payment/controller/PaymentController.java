@@ -5,7 +5,10 @@ import com.eatzy.payment.dto.request.ReqPaymentInitiateDTO;
 import com.eatzy.payment.repository.WalletRepository;
 import com.eatzy.payment.service.PaymentService;
 import com.eatzy.payment.service.PaymentParticipantService;
+import com.eatzy.payment.service.VNPayRejection;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,6 +16,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/v1/payment")
 public class PaymentController {
@@ -33,10 +37,25 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.initiatePayment(req));
     }
 
+    /**
+     * The result of a payment, signed by VNPay: sent by its server (IPN), and by the web or the app when the customer
+     * comes back with it. A text, as VNPay reads RspCode at the top level and objects are wrapped in the envelope of the
+     * API. Without an answer it knows, VNPay sends the same result again and again.
+     */
     @GetMapping("/vnpay/callback")
-    public ResponseEntity<Map<String, Object>> vnpayCallback(@RequestParam Map<String, String> params)
-            throws Exception {
-        return ResponseEntity.ok(participant.providerCallback(params));
+    public ResponseEntity<String> vnpayCallback(@RequestParam Map<String, String> params) {
+        try {
+            participant.providerCallback(params);
+            return vnpayAnswer("00", "Confirm Success");
+        } catch (VNPayRejection rejection) {
+            log.warn("VNPAY result refused: code={}, reason={}", rejection.getCode(), rejection.getReason());
+            return vnpayAnswer(rejection.getCode(), rejection.getReason());
+        }
+    }
+
+    private static ResponseEntity<String> vnpayAnswer(String code, String message) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .body("{\"RspCode\":\"" + code + "\",\"Message\":\"" + message + "\"}");
     }
 
     @PreAuthorize("denyAll()")

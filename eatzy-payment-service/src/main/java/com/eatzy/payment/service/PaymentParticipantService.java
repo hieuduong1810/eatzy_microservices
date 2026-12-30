@@ -325,7 +325,7 @@ public class PaymentParticipantService {
         Map<String, String> verified = vnpay.verify(parameters);
         return transaction.execute(tx -> {
             OrderPayment payment = payments.findLockedByProviderReference(verified.get("vnp_TxnRef"))
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown provider reference"));
+                    .orElseThrow(() -> new VNPayRejection(VNPayRejection.UNKNOWN_ORDER, "Unknown provider reference"));
             vnpay.reconcile(payment, verified);
             if (payment.getProviderTransaction() != null) return result(payment);
             if (!"00".equals(verified.get("vnp_ResponseCode")) || !"00".equals(verified.get("vnp_TransactionStatus"))) {
