@@ -37,7 +37,7 @@ public class CustomerProfileController {
         this.customerProfileMapper = customerProfileMapper;
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_CUSTOMERS')")
     @PostMapping("/customer-profiles")
     @ApiMessage("Create customer profile")
     public ResponseEntity<ResCustomerProfileDTO> createCustomerProfile(@RequestBody CustomerProfile customerProfile)
@@ -46,7 +46,7 @@ public class CustomerProfileController {
         return ResponseEntity.status(HttpStatus.CREATED).body(customerProfileMapper.convertToDTO(createdProfile));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_CUSTOMERS')")
     @PutMapping("/customer-profiles")
     @ApiMessage("Update customer profile")
     public ResponseEntity<ResCustomerProfileDTO> updateCustomerProfile(@RequestBody CustomerProfile customerProfile)
@@ -55,7 +55,7 @@ public class CustomerProfileController {
         return ResponseEntity.ok(customerProfileMapper.convertToDTO(updatedProfile));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_CUSTOMERS')")
     @GetMapping("/customer-profiles")
     @ApiMessage("Get all customer profiles")
     public ResponseEntity<ResultPaginationDTO> getAllCustomerProfiles(
@@ -64,7 +64,7 @@ public class CustomerProfileController {
         return ResponseEntity.ok(result);
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_CUSTOMERS')")
     @GetMapping("/customer-profiles/{id}")
     @ApiMessage("Get customer profile by id")
     public ResponseEntity<ResCustomerProfileDTO> getCustomerProfileById(@PathVariable("id") Long id)
@@ -76,7 +76,7 @@ public class CustomerProfileController {
         return ResponseEntity.ok(customerProfileMapper.convertToDTO(profile));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_CUSTOMERS')")
     @GetMapping("/customer-profiles/user/{userId}")
     @ApiMessage("Get customer profile by user id")
     public ResponseEntity<ResCustomerProfileDTO> getCustomerProfileByUserId(@PathVariable("userId") Long userId)
@@ -88,7 +88,7 @@ public class CustomerProfileController {
         return ResponseEntity.ok(customerProfileMapper.convertToDTO(profile));
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_CUSTOMERS')")
     @DeleteMapping("/customer-profiles/{id}")
     @ApiMessage("Delete customer profile by id")
     public ResponseEntity<Void> deleteCustomerProfile(@PathVariable("id") Long id) throws IdInvalidException {

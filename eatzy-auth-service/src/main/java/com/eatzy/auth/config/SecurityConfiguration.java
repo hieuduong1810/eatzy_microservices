@@ -119,7 +119,7 @@ public class SecurityConfiguration {
                                         .hasRole("ADMIN")
                                         .requestMatchers(
                                                 "/api/v1/roles/**", "/api/v1/permissions/**")
-                                        .hasRole("ADMIN")
+                                        .hasAuthority("AREA_ADMINS")
                                         .anyRequest()
                                         .authenticated())
                 .addFilterBefore(
@@ -189,7 +189,8 @@ public class SecurityConfiguration {
                                                                                     .validateAccount(
                                                                                             decoded,
                                                                                             user);
-                                                                            return decoded;
+                                                                            return withAreas(
+                                                                                    decoded, user);
                                                                         })
                                                                 .jwtAuthenticationConverter(
                                                                         jwtAuthenticationConverter()))
@@ -205,6 +206,26 @@ public class SecurityConfiguration {
         return http.build();
     }
 
+    private static final String AREAS = "admin_areas";
+
+    /** What an administrator looks after comes from the account and never from the token. */
+    private static org.springframework.security.oauth2.jwt.Jwt withAreas(
+            org.springframework.security.oauth2.jwt.Jwt token,
+            com.eatzy.auth.domain.res.auth.AccountState account) {
+        var areas =
+                com.eatzy.auth.util.AdminAreas.of(account.roleName(), account.adminAreas()).stream()
+                        .map(com.eatzy.common.security.AdminArea::authority)
+                        .toList();
+        return org.springframework.security.oauth2.jwt.Jwt.withTokenValue(token.getTokenValue())
+                .headers(headers -> headers.putAll(token.getHeaders()))
+                .claims(
+                        claims -> {
+                            claims.putAll(token.getClaims());
+                            claims.put(AREAS, areas);
+                        })
+                .build();
+    }
+
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter grantedAuthoritiesConverter =
@@ -213,7 +234,19 @@ public class SecurityConfiguration {
         grantedAuthoritiesConverter.setAuthoritiesClaimName("permission");
 
         JwtAuthenticationConverter jwtAuthenticationConverter = new JwtAuthenticationConverter();
-        jwtAuthenticationConverter.setJwtGrantedAuthoritiesConverter(grantedAuthoritiesConverter);
+        jwtAuthenticationConverter.setJwtGrantedAuthoritiesConverter(
+                token -> {
+                    var authorities =
+                            new java.util.ArrayList<org.springframework.security.core.GrantedAuthority>(
+                                    grantedAuthoritiesConverter.convert(token));
+                    var areas = token.getClaimAsStringList(AREAS);
+                    if (areas != null)
+                        for (String area : areas)
+                            authorities.add(
+                                    new org.springframework.security.core.authority
+                                            .SimpleGrantedAuthority(area));
+                    return authorities;
+                });
         return jwtAuthenticationConverter;
     }
 

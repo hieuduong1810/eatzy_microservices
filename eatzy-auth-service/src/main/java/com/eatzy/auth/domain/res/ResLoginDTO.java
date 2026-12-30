@@ -24,6 +24,14 @@ public class ResLoginDTO {
         private String email;
         private String name;
         private Role role;
+        /** Only for an administrator. */
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        private java.util.Set<com.eatzy.common.security.AdminArea> adminAreas;
+
+        public UserLogin(long id, String email, String name, Role role) {
+            this(id, email, name, role, null);
+        }
     }
 
     @Getter

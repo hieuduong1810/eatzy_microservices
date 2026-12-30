@@ -63,7 +63,7 @@ class UserRoleAssignmentIntegrationTest {
                                 .UsernamePasswordAuthenticationToken(
                                 "synthetic-actor",
                                 "unused",
-                                List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                authorities(role)));
     }
 
     @AfterEach
@@ -178,5 +178,13 @@ class UserRoleAssignmentIntegrationTest {
                         });
         originalIsUnchanged();
         assertThat(roles.findById(customer.getId()).orElseThrow().isActive()).isTrue();
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
     }
 }

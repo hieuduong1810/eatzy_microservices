@@ -340,7 +340,7 @@ public class DriverKycRevisionService {
     }
 
     private boolean isAdmin() {
-        return hasRole("ROLE_ADMIN");
+        return hasRole("AREA_DRIVERS");
     }
 
     private Long actor() throws IdInvalidException {

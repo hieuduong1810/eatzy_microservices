@@ -23,7 +23,7 @@ import lombok.Setter;
 
 @RestController
 @RequestMapping("/api/v1/email")
-@Tag(name = "Email Verification", description = "API xác thực email người dùng")
+@Tag(name = "Email Verification", description = "Checks the email address of an account")
 public class EmailVerificationController {
 
     private final EmailVerificationService emailVerificationService;
@@ -36,10 +36,10 @@ public class EmailVerificationController {
     }
 
     @PostMapping("/verify-otp")
-    @ApiMessage("Xác thực email qua OTP")
-    @Operation(summary = "Xác thực email với OTP", description = "Xác thực email người dùng thông qua mã OTP 6 số được gửi qua email. "
+    @ApiMessage("Verify an email address with a code")
+    @Operation(summary = "Verify an email address with a code", description = "Verifies the email address with the 6-digit code that was sent to it. "
             +
-            "Sau khi xác thực thành công, tài khoản sẽ được kích hoạt (isActive = true).")
+            "After that the account is active (isActive = true).")
     public ResponseEntity<VerificationResponse> verifyEmailWithOtp(
             @Valid @RequestBody VerifyOtpRequest request)
             throws IdInvalidException {
@@ -49,7 +49,7 @@ public class EmailVerificationController {
 
         VerificationResponse response = new VerificationResponse();
         response.setSuccess(true);
-        response.setMessage("Xác thực email thành công! Tài khoản của bạn đã được kích hoạt.");
+        response.setMessage("Your email address is verified, and your account is active!");
         response.setEmail(user.getEmail());
         response.setUserName(user.getName());
 
@@ -57,22 +57,22 @@ public class EmailVerificationController {
     }
 
     @PostMapping("/resend")
-    @ApiMessage("Gửi lại email xác thực")
-    @Operation(summary = "Gửi lại email xác thực", description = "Gửi lại email xác thực với mã OTP mới cho tài khoản chưa được kích hoạt. "
+    @ApiMessage("Send the code again")
+    @Operation(summary = "Send the code again", description = "Sends a new code to an account that is not active yet. "
             +
-            "Chỉ có thể gửi lại sau ít nhất 1 phút kể từ lần gửi trước.")
+            "It can be sent again after 1 minute.")
     public ResponseEntity<String> resendVerification(@Valid @RequestBody ResendRequest request)
             throws IdInvalidException {
 
         admission.requireIdentity(com.eatzy.auth.service.AuthAdmissionService.Action.RESEND,request.getEmail());
         emailVerificationService.resendVerificationEmail(request.getEmail());
 
-        return ResponseEntity.ok("Yêu cầu gửi mã OTP đã được tiếp nhận. Vui lòng kiểm tra hộp thư của bạn.");
+        return ResponseEntity.ok("The code is on its way. Please check your mailbox.");
     }
 
     @GetMapping("/check")
-    @ApiMessage("Kiểm tra trạng thái xác thực email")
-    @Operation(summary = "Kiểm tra xác thực", description = "Kiểm tra xem email đã được xác thực hay chưa.")
+    @ApiMessage("Check whether an email address is verified")
+    @Operation(summary = "Check the verification", description = "Tells whether the email address is verified.")
     public ResponseEntity<CheckResponse> checkVerification(
             @RequestParam(name = "email", required = false) String email) {
 
@@ -82,7 +82,7 @@ public class EmailVerificationController {
         CheckResponse response = new CheckResponse();
         response.setEmail(email);
         response.setVerified(isVerified);
-        response.setMessage(isVerified ? "Email đã được xác thực" : "Email chưa được xác thực");
+        response.setMessage(isVerified ? "This email address is verified" : "This email address is not verified yet");
 
         return ResponseEntity.ok(response);
     }
@@ -90,11 +90,11 @@ public class EmailVerificationController {
     @Getter
     @Setter
     public static class VerifyOtpRequest {
-        @Email(message = "Email không hợp lệ")
-        @NotBlank(message = "Email không được để trống")
+        @Email(message = "Enter a valid email address")
+        @NotBlank(message = "Enter an email address")
         private String email;
 
-        @NotBlank(message = "Mã OTP không được để trống")
+        @NotBlank(message = "Enter the code")
         @jakarta.validation.constraints.Pattern(regexp = "[0-9]{6}")
         private String otpCode;
     }
@@ -102,8 +102,8 @@ public class EmailVerificationController {
     @Getter
     @Setter
     public static class ResendRequest {
-        @Email(message = "Email không hợp lệ")
-        @NotBlank(message = "Email không được để trống")
+        @Email(message = "Enter a valid email address")
+        @NotBlank(message = "Enter an email address")
         private String email;
     }
 

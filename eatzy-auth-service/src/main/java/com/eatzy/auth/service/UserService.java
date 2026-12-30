@@ -99,9 +99,14 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public ResultPaginationDTO getAllUsers(Specification<User> spec, Pageable pageable) {
+    public ResultPaginationDTO getAllUsers(
+            Specification<User> spec, java.util.Set<String> roles, Pageable pageable) {
+        Specification<User> among =
+                // A main administrator also sees the accounts without a role
+                (root, query, cb) ->
+                        roles.contains("ADMIN") ? null : root.get("role").get("name").in(roles);
         Page<com.eatzy.auth.domain.res.user.UserPageView> page = this.userRepository.findBy(
-                spec == null ? (root, query, cb) -> null : spec,
+                spec == null ? among : among.and(spec),
                 query -> query.as(com.eatzy.auth.domain.res.user.UserPageView.class).page(pageable));
         ResultPaginationDTO result = new ResultPaginationDTO();
         ResultPaginationDTO.Meta meta = new ResultPaginationDTO.Meta();
@@ -131,14 +136,17 @@ public class UserService {
             boolean admin =
                     authentication != null
                             && authentication.getAuthorities().stream()
-                                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                                    .anyMatch(a -> "AREA_ADMINS".equals(a.getAuthority()));
             if (!admin)
                 throw new org.springframework.security.access.AccessDeniedException(
-                        "Only administrators can change user roles");
+                        "Only main administrators can change user roles");
             if (user.getRole().getId() == null || user.getRole().getId() <= 0)
                 throw new IllegalArgumentException("Role ID is required");
             requestedRole = roleService.getRoleById(user.getRole().getId());
             if (requestedRole == null) throw new IllegalArgumentException("Role does not exist");
+            // What an administrator looks after is chosen with the role, and the last one must stay: see AdminService
+            if (isAdmin(requestedRole) != isAdmin(currentUser.getRole()))
+                throw new IllegalArgumentException("Administrators are added and changed on their own page");
         }
         currentUser.setName(user.getName());
         currentUser.setAddress(user.getAddress());
@@ -154,6 +162,11 @@ public class UserService {
             currentUser.setRole(requestedRole);
         }
         return userRepository.save(currentUser);
+    }
+
+    private static boolean isAdmin(Role role) {
+        return role != null
+                && com.eatzy.auth.util.SecurityUtil.authorities(role.getName(), true).contains("ROLE_ADMIN");
     }
 
     /** Whitelisted self-profile edits; ownership and credentials never come from the request. */
@@ -190,7 +203,7 @@ public class UserService {
     }
 
     public User getUserByRoleName(String roleName) {
-        return this.userRepository.findFirstByRoleName(roleName);
+        return this.userRepository.findFirstByRoleNameOrderByIdAsc(roleName);
     }
 
     public boolean checkEmailExists(String email) {

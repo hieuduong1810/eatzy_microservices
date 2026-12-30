@@ -41,7 +41,7 @@ public class EmailVerificationService {
     @Transactional(rollbackFor = Exception.class)
     public void sendVerificationEmail(User user) throws IdInvalidException {
         if (user == null) {
-            throw new IdInvalidException("User không được để trống");
+            throw new IdInvalidException("The account is missing");
         }
 
         user = userRepository.findLockedByEmail(user.getEmail()).orElseThrow(() -> new IdInvalidException("Invalid verification request"));
@@ -49,7 +49,7 @@ public class EmailVerificationService {
             throw new IdInvalidException("Account cannot be activated through email verification");
         }
         if (user.getIsActive() != null && user.getIsActive()) {
-            throw new IdInvalidException("Tài khoản đã được kích hoạt");
+            throw new IdInvalidException("This account is already active");
         }
 
         Optional<EmailVerification> pending = emailVerificationRepository.findByUserAndIsVerifiedFalse(user);
@@ -72,11 +72,11 @@ public class EmailVerificationService {
         User user = userRepository.findByEmail(email);
 
         if (user == null) {
-            throw new IdInvalidException("Không tìm thấy tài khoản với email: " + email);
+            throw new IdInvalidException("There is no account with the email address " + email);
         }
 
         if (user.getIsActive() != null && user.getIsActive()) {
-            throw new IdInvalidException("Tài khoản đã được kích hoạt");
+            throw new IdInvalidException("This account is already active");
         }
 
         Optional<EmailVerification> existingOpt = emailVerificationRepository
@@ -87,7 +87,7 @@ public class EmailVerificationService {
 
             if (existing.getCreatedAt().isAfter(Instant.now().minus(1, ChronoUnit.MINUTES))) {
                 throw new IdInvalidException(
-                        "Vui lòng đợi ít nhất 1 phút trước khi gửi lại email xác thực");
+                        "Please wait a minute before you ask for another code");
             }
         }
 

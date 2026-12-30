@@ -9,4 +9,18 @@ public record AccountState(
         @com.fasterxml.jackson.annotation.JsonIgnore String sessionId,
         Long roleId,
         String roleName,
-        Boolean roleActive) {}
+        Boolean roleActive,
+        String adminAreas) {
+    public AccountState(
+            Long id,
+            String email,
+            String name,
+            Boolean active,
+            Boolean blocked,
+            String sessionId,
+            Long roleId,
+            String roleName,
+            Boolean roleActive) {
+        this(id, email, name, active, blocked, sessionId, roleId, roleName, roleActive, null);
+    }
+}

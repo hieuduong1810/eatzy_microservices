@@ -23,7 +23,8 @@ public final class SessionAccessValidator {
                                 user.getSessionId(),
                                 role == null ? null : role.getId(),
                                 role == null ? null : role.getName(),
-                                role == null ? null : role.isActive()));
+                                role == null ? null : role.isActive(),
+                                user.getAdminAreas()));
     }
 
     public static void validateAccount(Jwt token, AccountState account) {

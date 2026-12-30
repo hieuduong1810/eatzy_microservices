@@ -22,7 +22,7 @@ public class DriverKycRevisionController {
     }
 
     @PostMapping("/driver-profiles/{profileId}/kyc-revisions")
-    @PreAuthorize("hasAnyRole('DRIVER','ADMIN') and @authAccess.driverProfile(#profileId)")
+    @PreAuthorize("(hasRole('DRIVER') or hasAuthority('AREA_DRIVERS')) and @authAccess.driverProfile(#profileId)")
     public ResDriverProfileDTO submit(
             @PathVariable Long profileId, @RequestBody DriverKycRevisionService.Submit request)
             throws IdInvalidException {
@@ -38,13 +38,13 @@ public class DriverKycRevisionController {
     }
 
     @GetMapping("/driver-kyc-revisions/pending")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_DRIVERS')")
     public ResultPaginationDTO pending(Pageable pageable) {
         return revisions.pending(pageable);
     }
 
     @PostMapping("/driver-profiles/{profileId}/kyc-revisions/{revisionId}/review")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_DRIVERS')")
     public ResDriverProfileDTO review(
             @PathVariable Long profileId,
             @PathVariable Long revisionId,

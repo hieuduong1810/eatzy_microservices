@@ -403,7 +403,7 @@ class DriverGeoProjectionIntegrationTest {
                                 (org.springframework.security.oauth2.jwt.Jwt) auth.getPrincipal(),
                                 List.of(
                                         new org.springframework.security.core.authority
-                                                .SimpleGrantedAuthority("ROLE_ADMIN"))));
+                                                .SimpleGrantedAuthority("AREA_DRIVERS"))));
         var version = row().getProjectionVersion();
         assertThatThrownBy(
                         () ->

@@ -223,4 +223,39 @@ class CurrentAccountAuthenticationFilterTest {
         assertThat(request().getContentAsString()).isEqualTo("allowed");
         server.verify();
     }
+
+    private String admin(String areas) {
+        return "{\"data\":{\"user\":{\"id\":1,\"adminAreas\":" + areas
+                + ",\"role\":{\"name\":\"ADMIN\",\"active\":true}}}}";
+    }
+
+    private List<String> grantedTo(String role, String account) throws Exception {
+        server.expect(requestTo(uri)).andRespond(withSuccess(account, MediaType.APPLICATION_JSON));
+        login(1, role);
+        var granted = new java.util.ArrayList<String>();
+        filter.doFilter(
+                new org.springframework.mock.web.MockHttpServletRequest(),
+                new org.springframework.mock.web.MockHttpServletResponse(),
+                (request, response) ->
+                        SecurityContextHolder.getContext().getAuthentication().getAuthorities()
+                                .forEach(authority -> granted.add(authority.getAuthority())));
+        return granted;
+    }
+
+    @Test
+    void anAdministratorGetsOnlyTheAreasOfTheAccountAndNoneThatAreUnknown() throws Exception {
+        assertThat(grantedTo("ADMIN", admin("[\"FINANCE\",\"DRIVERS\",\"SOMETHING_NEW\"]")))
+                .containsExactlyInAnyOrder("ROLE_ADMIN", "AREA_FINANCE", "AREA_DRIVERS");
+    }
+
+    @Test
+    void anAdministratorWithoutAreasCanDoNothing() throws Exception {
+        assertThat(grantedTo("ADMIN", body(1, "ADMIN", true))).containsExactly("ROLE_ADMIN");
+    }
+
+    @Test
+    void areasOfAnybodyElseAreIgnored() throws Exception {
+        assertThat(grantedTo("CUSTOMER", admin("[\"FINANCE\"]").replace("ADMIN", "CUSTOMER")))
+                .containsExactly("ROLE_CUSTOMER");
+    }
 }

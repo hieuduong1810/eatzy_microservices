@@ -52,26 +52,26 @@ public class EmailFactory {
                     <div class="container">
                         <div class="header">
                             <h1>🍔 Eatzy</h1>
-                            <p>Xác thực tài khoản của bạn</p>
+                            <p>Verify your account</p>
                         </div>
                         <div class="content">
-                            <h2>Xin chào %s!</h2>
-                            <p>Cảm ơn bạn đã đăng ký tài khoản tại Eatzy.</p>
-                            <p>Để hoàn tất quá trình đăng ký, vui lòng nhập mã OTP sau:</p>
+                            <h2>Hi %s!</h2>
+                            <p>Thank you for signing up with Eatzy.</p>
+                            <p>Enter this code to finish signing up:</p>
                             <div class="otp-box">
-                                <p style="margin: 0; font-size: 14px; color: #666;">Mã xác thực của bạn</p>
+                                <p style="margin: 0; font-size: 14px; color: #666;">Your code</p>
                                 <div class="otp-code">%s</div>
                             </div>
                             <div class="warning">
-                                <strong>⏰ Lưu ý:</strong> Mã OTP này có hiệu lực trong <strong>15 phút</strong>.
+                                <strong>⏰ Please note:</strong> This code works for <strong>15 minutes</strong>.
                             </div>
-                            <p>Nếu bạn không tạo tài khoản này, vui lòng bỏ qua email này.</p>
+                            <p>If you did not create this account, you can ignore this email.</p>
                             <hr style="border: none; border-top: 1px solid #ddd; margin: 30px 0;">
-                            <p>Email này được gửi đến <strong>%s</strong> vì địa chỉ email này được dùng để đăng ký Eatzy.</p>
+                            <p>This email was sent to <strong>%s</strong> because this address was used to sign up with Eatzy.</p>
                         </div>
                         <div class="footer">
                             <p>© 2025 Eatzy. All rights reserved.</p>
-                            <p>Email này được gửi tự động, vui lòng không trả lời.</p>
+                            <p>This email was sent automatically. Please do not reply.</p>
                         </div>
                     </div>
                 </body>
@@ -80,7 +80,7 @@ public class EmailFactory {
 
         return Email.builder()
                 .to(to)
-                .subject("Xác thực tài khoản Eatzy")
+                .subject("Verify your Eatzy account")
                 .htmlBody(htmlBody)
                 .build();
     }
@@ -118,22 +118,22 @@ public class EmailFactory {
                     <div class="container">
                         <div class="header">
                             <h1>🍔 Eatzy</h1>
-                            <p>Đặt lại mật khẩu</p>
+                            <p>Reset your password</p>
                         </div>
                         <div class="content">
-                            <h2>Xin chào %s!</h2>
-                            <p>Bạn vừa yêu cầu đặt lại mật khẩu cho tài khoản Eatzy. Nhập mã sau để tạo mật khẩu mới:</p>
+                            <h2>Hi %s!</h2>
+                            <p>You asked to reset the password of your Eatzy account. Enter this code to choose a new one:</p>
                             <div class="otp-box">
-                                <p style="margin: 0; font-size: 14px; color: #666;">Mã đặt lại mật khẩu</p>
+                                <p style="margin: 0; font-size: 14px; color: #666;">Your code</p>
                                 <div class="otp-code">%s</div>
                             </div>
                             <div class="warning">
-                                <strong>⏰ Lưu ý:</strong> Mã này có hiệu lực trong <strong>15 phút</strong>. Đừng đưa mã cho bất kỳ ai, kể cả người tự nhận là nhân viên Eatzy.
+                                <strong>⏰ Please note:</strong> This code works for <strong>15 minutes</strong>. Do not give it to anyone, not even to someone who says they work for Eatzy.
                             </div>
-                            <p>Nếu bạn không yêu cầu, hãy bỏ qua email này. Mật khẩu của bạn vẫn giữ nguyên.</p>
+                            <p>If you did not ask for it, you can ignore this email. Your password stays the same.</p>
                         </div>
                         <div class="footer">
-                            <p>Email này được gửi tự động, vui lòng không trả lời.</p>
+                            <p>This email was sent automatically. Please do not reply.</p>
                         </div>
                     </div>
                 </body>
@@ -142,7 +142,7 @@ public class EmailFactory {
 
         return Email.builder()
                 .to(to)
-                .subject("Mã đặt lại mật khẩu Eatzy")
+                .subject("Your code for a new Eatzy password")
                 .htmlBody(htmlBody)
                 .build();
     }
@@ -182,27 +182,27 @@ public class EmailFactory {
                 <body>
                     <div class="container">
                         <div class="header">
-                            <h1>🎉 Chào mừng!</h1>
+                            <h1>🎉 Welcome!</h1>
                         </div>
                         <div class="content">
-                            <h2>Xin chào %s!</h2>
-                            <p>Tài khoản của bạn đã được xác thực thành công! 🎊</p>
-                            <p>Bây giờ bạn có thể sử dụng đầy đủ các tính năng của Eatzy:</p>
+                            <h2>Hi %s!</h2>
+                            <p>Your account is verified! 🎊</p>
+                            <p>You can now use everything Eatzy has:</p>
                             <div style="text-align: center; margin: 30px 0;">
                                 <div class="feature">
                                     <div class="feature-icon">🍕</div>
-                                    <p>Đặt món từ hàng trăm nhà hàng</p>
+                                    <p>Order from hundreds of stores</p>
                                 </div>
                                 <div class="feature">
                                     <div class="feature-icon">⚡</div>
-                                    <p>Giao hàng nhanh chóng</p>
+                                    <p>Fast delivery</p>
                                 </div>
                                 <div class="feature">
                                     <div class="feature-icon">💳</div>
-                                    <p>Thanh toán tiện lợi</p>
+                                    <p>Easy payment</p>
                                 </div>
                             </div>
-                            <p>Chúc bạn có trải nghiệm tuyệt vời với dịch vụ của chúng tôi!</p>
+                            <p>We hope you enjoy it!</p>
                         </div>
                         <div class="footer">
                             <p>© 2025 Eatzy. All rights reserved.</p>
@@ -210,11 +210,11 @@ public class EmailFactory {
                     </div>
                 </body>
                 </html>
-                """, userName);
+                """, escape(userName));
 
         return Email.builder()
                 .to(to)
-                .subject("Chào mừng bạn đến với Eatzy! 🎉")
+                .subject("Welcome to Eatzy! 🎉")
                 .htmlBody(htmlBody)
                 .build();
     }
@@ -250,35 +250,35 @@ public class EmailFactory {
                 <body>
                     <div class="container">
                         <div class="header">
-                            <h1>🎊 Chúc mừng!</h1>
-                            <p>Nhà hàng của bạn đã được duyệt</p>
+                            <h1>🎊 Congratulations!</h1>
+                            <p>Your store is approved</p>
                         </div>
                         <div class="content">
                             <div class="badge">
-                                <strong>✅ Nhà hàng "%s" đã được phê duyệt thành công!</strong>
+                                <strong>✅ Your store "%s" is approved!</strong>
                             </div>
-                            <p>Xin chào,</p>
-                            <p>Chúng tôi rất vui mừng thông báo rằng nhà hàng <strong>%s</strong>
-                            của bạn đã được đội ngũ Eatzy xem xét và phê duyệt.</p>
-                            <p>Từ bây giờ, nhà hàng của bạn sẽ được hiển thị trên nền tảng Eatzy
-                            và bạn có thể bắt đầu nhận đơn hàng từ khách hàng ngay lập tức.</p>
+                            <p>Hello,</p>
+                            <p>We are happy to tell you that the Eatzy team has checked
+                            and approved your store <strong>%s</strong>.</p>
+                            <p>From now on customers can find your store on Eatzy,
+                            and you can take orders right away.</p>
                             <div class="cta">
-                                <p>🍽️ Hãy đăng nhập vào hệ thống và bắt đầu quản lý menu của bạn!</p>
+                                <p>🍽️ Log in and start with your menu!</p>
                             </div>
-                            <p>Nếu bạn có bất kỳ câu hỏi nào, vui lòng liên hệ đội ngũ hỗ trợ của chúng tôi.</p>
+                            <p>If you have any questions, please contact our support team.</p>
                         </div>
                         <div class="footer">
                             <p>© 2025 Eatzy. All rights reserved.</p>
-                            <p>Email này được gửi tự động, vui lòng không trả lời.</p>
+                            <p>This email was sent automatically. Please do not reply.</p>
                         </div>
                     </div>
                 </body>
                 </html>
-                """, restaurantName, restaurantName);
+                """, escape(restaurantName), escape(restaurantName));
 
         return Email.builder()
                 .to(to)
-                .subject("🎊 Nhà hàng " + restaurantName + " đã được duyệt trên Eatzy!")
+                .subject("🎊 " + restaurantName + " is approved on Eatzy!")
                 .htmlBody(htmlBody)
                 .build();
     }

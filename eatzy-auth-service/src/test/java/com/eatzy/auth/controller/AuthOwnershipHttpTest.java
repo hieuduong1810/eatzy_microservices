@@ -69,6 +69,11 @@ class AuthOwnershipHttpTest {
     })
     static class Config {
         @Bean
+        com.eatzy.auth.repository.UserRepository userRows() {
+            return mock(com.eatzy.auth.repository.UserRepository.class);
+        }
+
+        @Bean
         DriverGeoProjectionService geoProjection() {
             return mock(DriverGeoProjectionService.class);
         }
@@ -578,7 +583,7 @@ class AuthOwnershipHttpTest {
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         new JwtAuthenticationToken(
-                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                jwt, authorities(role)));
     }
 
     static Stream<Arguments> adminCreateIds() {
@@ -601,5 +606,60 @@ class AuthOwnershipHttpTest {
         verify(addresses, never()).save(any());
         verify(customers, never()).save(any());
         verify(drivers, never()).save(any());
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
+    }
+
+    @Autowired com.eatzy.auth.repository.UserRepository userRows;
+
+    private void asAdminOf(com.eatzy.common.security.AdminArea area) {
+        as("ADMIN");
+        var jwt = ((JwtAuthenticationToken) SecurityContextHolder.getContext().getAuthentication()).getToken();
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new JwtAuthenticationToken(
+                                jwt,
+                                List.of(
+                                        new SimpleGrantedAuthority("ROLE_ADMIN"),
+                                        new SimpleGrantedAuthority(area.authority()))));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"STORES,RESTAURANT", "DRIVERS,DRIVER", "CUSTOMERS,CUSTOMER"})
+    void anAdministratorLocksOnlyTheAccountsTheyLookAfter(
+            com.eatzy.common.security.AdminArea area, String own) throws Exception {
+        asAdminOf(area);
+        for (String role : List.of("RESTAURANT", "DRIVER", "CUSTOMER", "ADMIN")) {
+            when(userRows.findRoleNameById(2L)).thenReturn(Optional.of(role));
+            int expected = role.equals(own) ? 200 : 403;
+            mvc.perform(put("/api/v1/users/2/active?isActive=false")).andExpect(status().is(expected));
+            mvc.perform(remove("/api/v1/users/2")).andExpect(status().is(expected));
+            mvc.perform(get("/api/v1/users/2")).andExpect(status().is(expected));
+        }
+    }
+
+    @Test
+    void evenAMainAdministratorLocksAdministratorsOnlyOnTheirOwnPage() throws Exception {
+        as("ADMIN");
+        when(userRows.findRoleNameById(2L)).thenReturn(Optional.of("ADMIN"));
+        mvc.perform(put("/api/v1/users/2/active?isActive=false")).andExpect(status().isForbidden());
+        mvc.perform(remove("/api/v1/users/2")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void anotherAreaDoesNotOpenDriversOrAddresses() throws Exception {
+        asAdminOf(com.eatzy.common.security.AdminArea.FINANCE);
+        for (String path : List.of("/driver-profiles", "/driver-profiles/44", "/driver-kyc-revisions/pending", "/addresses/11"))
+            mvc.perform(get("/api/v1" + path)).andExpect(status().isForbidden());
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder remove(String path) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path);
     }
 }

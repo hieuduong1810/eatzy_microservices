@@ -67,7 +67,7 @@ public class PasswordService {
                 new OtpDeliveryStore.Payload(
                         user.getEmail(),
                         user.getName() == null || user.getName().isBlank()
-                                ? "bạn"
+                                ? "there"
                                 : user.getName(),
                         code,
                         ""));

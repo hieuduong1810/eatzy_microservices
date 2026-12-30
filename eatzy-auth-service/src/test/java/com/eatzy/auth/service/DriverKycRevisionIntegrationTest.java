@@ -117,7 +117,7 @@ class DriverKycRevisionIntegrationTest {
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         new JwtAuthenticationToken(
-                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                jwt, authorities(role)));
     }
 
     ObjectNode patch(String field, String value) {
@@ -580,5 +580,13 @@ class DriverKycRevisionIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
     }
 }

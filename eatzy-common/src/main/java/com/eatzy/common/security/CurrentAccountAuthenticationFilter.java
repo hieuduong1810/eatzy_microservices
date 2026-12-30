@@ -19,9 +19,12 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 
-/** Rechecks account identity/role with Auth, with at most two seconds of local staleness. */
+/**
+ * Rechecks account identity/role with Auth, with at most two seconds of local staleness. An administrator gets the areas
+ * they look after ({@link AdminArea}) for the request; the token does not carry them, so a change counts at once.
+ */
 public final class CurrentAccountAuthenticationFilter extends OncePerRequestFilter {
-    private record Account(long id, String role, Instant until) {}
+    private record Account(long id, String role, Set<AdminArea> areas, Instant until) {}
 
     private final RestTemplate http;
     private final URI endpoint;
@@ -88,6 +91,19 @@ public final class CurrentAccountAuthenticationFilter extends OncePerRequestFilt
                             .collect(java.util.stream.Collectors.toSet());
             if (account.id() != userId || !roles.equals(Set.of(account.role())))
                 throw new Unauthorized();
+            if (!account.areas().isEmpty()) {
+                var authorities =
+                        new ArrayList<org.springframework.security.core.GrantedAuthority>(
+                                token.getAuthorities());
+                for (AdminArea area : account.areas())
+                    authorities.add(
+                            new org.springframework.security.core.authority
+                                    .SimpleGrantedAuthority(area.authority()));
+                var context = SecurityContextHolder.createEmptyContext();
+                context.setAuthentication(
+                        new JwtAuthenticationToken(jwt, authorities, token.getName()));
+                SecurityContextHolder.setContext(context);
+            }
         } catch (Unauthorized | ArithmeticException | NumberFormatException denied) {
             SecurityContextHolder.clearContext();
             error(response, 401, "Account or role is no longer authorized");
@@ -144,7 +160,13 @@ public final class CurrentAccountAuthenticationFilter extends OncePerRequestFilt
                                 || id <= 0
                                 || !Set.of("ADMIN", "RESTAURANT", "DRIVER", "CUSTOMER")
                                         .contains(name)) throw new Unauthorized();
-                        return new Account(id, "ROLE_" + name, clock.instant().plusSeconds(2));
+                        return new Account(
+                                id,
+                                "ROLE_" + name,
+                                "ADMIN".equals(name)
+                                        ? areas(user.path("adminAreas"))
+                                        : Set.of(),
+                                clock.instant().plusSeconds(2));
                     });
         } catch (HttpClientErrorException.Unauthorized
                 | HttpClientErrorException.Forbidden denied) {
@@ -152,6 +174,14 @@ public final class CurrentAccountAuthenticationFilter extends OncePerRequestFilt
         } finally {
             lookups.release();
         }
+    }
+
+    /** A name this service does not know yet gives nothing. */
+    private static Set<AdminArea> areas(JsonNode names) {
+        var areas = EnumSet.noneOf(AdminArea.class);
+        for (AdminArea area : AdminArea.values())
+            for (JsonNode name : names) if (area.name().equals(name.asText())) areas.add(area);
+        return areas;
     }
 
     private void error(HttpServletResponse response, int code, String message) throws IOException {

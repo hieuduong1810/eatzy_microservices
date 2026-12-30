@@ -16,7 +16,7 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
     @Query(
             "select new"
-                + " com.eatzy.auth.domain.res.auth.AccountState(u.id,u.email,u.name,u.isActive,u.accountBlocked,u.sessionId,r.id,r.name,r.active)"
+                + " com.eatzy.auth.domain.res.auth.AccountState(u.id,u.email,u.name,u.isActive,u.accountBlocked,u.sessionId,r.id,r.name,r.active,u.adminAreas)"
                 + " from User u left join u.role r where u.email=:email")
     Optional<com.eatzy.auth.domain.res.auth.AccountState> accountState(
             @Param("email") String email);
@@ -72,7 +72,19 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 
     Optional<User> findByName(String name);
 
-    User findFirstByRoleName(String roleName);
+    /** The first one there was: the wallet of the platform belongs to the first administrator. */
+    User findFirstByRoleNameOrderByIdAsc(String roleName);
+
+    @Query("select r.name from User u join u.role r where u.id = :id")
+    Optional<String> findRoleNameById(@Param("id") Long id);
+
+    @Query("select u from User u join fetch u.role r where upper(r.name) in ('ADMIN','ROLE_ADMIN') order by u.id")
+    java.util.List<User> findAdmins();
+
+    @org.springframework.data.jpa.repository.Lock(
+            jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.adminAreas = 'ALL' order by u.id")
+    java.util.List<User> lockMainAdmins();
 
     @Modifying(flushAutomatically = true)
     @Query(

@@ -98,7 +98,7 @@ public class AuthController {
         if (currentUserDB != null) {
             if (currentUserDB.getIsActive() == null || !currentUserDB.getIsActive()) {
                 throw new IdInvalidException(
-                        "Tài khoản chưa được kích hoạt. Vui lòng kiểm tra email để xác thực.");
+                        "This account is not active yet. Please check your email for the code.");
             }
 
             ResLoginDTO.UserLogin userLogin = responses.create(currentUserDB);
@@ -153,7 +153,7 @@ public class AuthController {
 
         User currentUser = this.userService.handleGetUserByUsername(email);
         if (currentUser == null) {
-            throw new IdInvalidException("User không tồn tại");
+            throw new IdInvalidException("This account does not exist");
         }
 
         if (!Boolean.TRUE.equals(currentUser.getIsActive())
@@ -165,7 +165,7 @@ public class AuthController {
 
         if (currentUser.getRefreshToken() == null
                 || !currentUser.getRefreshToken().equals(refresh_token)) {
-            throw new IdInvalidException("Refresh token không hợp lệ");
+            throw new IdInvalidException("Please log in again");
         }
 
         ResLoginDTO resLoginDTO = new ResLoginDTO();
@@ -208,7 +208,7 @@ public class AuthController {
                         ? SecurityUtils.getCurrentUserLogin().get()
                         : "";
         if (email.equals("")) {
-            throw new IdInvalidException("Access Token không hợp lệ");
+            throw new IdInvalidException("Please log in again");
         }
 
         var authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -216,7 +216,7 @@ public class AuthController {
                 instanceof
                 org.springframework.security.oauth2.server.resource.authentication
                         .JwtAuthenticationToken
-                jwt)) throw new IdInvalidException("Access Token không hợp lệ");
+                jwt)) throw new IdInvalidException("Please log in again");
         sessions.revoke(email, jwt.getToken().getClaimAsString("session_id"));
 
         ResponseCookie deleteSpringCookie =

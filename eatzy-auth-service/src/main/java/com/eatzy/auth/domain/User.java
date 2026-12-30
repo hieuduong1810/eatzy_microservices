@@ -33,10 +33,10 @@ public class User {
 
     private String name;
 
-    @NotBlank(message = "Password không được để trống")
+    @NotBlank(message = "Enter a password")
     private String password;
 
-    @NotBlank(message = "Email không được để trống")
+    @NotBlank(message = "Enter an email address")
     @jakarta.validation.constraints.Email
     @Column(unique = true, nullable = false)
     private String email;
@@ -62,6 +62,11 @@ public class User {
     private Instant updatedAt;
     private String createdBy;
     private String updatedBy;
+
+    /** Only for an administrator, see AdminAreas. */
+    @JsonIgnore
+    @Column(name = "admin_areas")
+    private String adminAreas;
 
     // Role relationship
     @ManyToOne

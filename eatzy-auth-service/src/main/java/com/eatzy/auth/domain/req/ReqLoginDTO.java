@@ -3,10 +3,10 @@ package com.eatzy.auth.domain.req;
 import jakarta.validation.constraints.NotBlank;
 
 public class ReqLoginDTO {
-    @NotBlank(message = "username không được để trống")
+    @NotBlank(message = "Enter your email")
     private String username;
 
-    @NotBlank(message = "password không được để trống")
+    @NotBlank(message = "Enter your password")
     private String password;
 
     public ReqLoginDTO() {}

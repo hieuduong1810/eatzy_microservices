@@ -41,7 +41,7 @@ public class DriverProfileController {
 
     @PostMapping("/driver-profiles")
     @ApiMessage("Create driver profile")
-    @PreAuthorize("hasAnyRole('ADMIN', 'DRIVER')")
+    @PreAuthorize("hasRole('DRIVER') or hasAuthority('AREA_DRIVERS')")
     public ResponseEntity<ResDriverProfileDTO> createDriverProfile(@RequestBody DriverProfile driverProfile)
             throws IdInvalidException {
         ResDriverProfileDTO createdProfile = driverProfileService.createDriverProfile(driverProfile);
@@ -59,7 +59,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles")
     @ApiMessage("Get all driver profiles")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_DRIVERS')")
     public ResponseEntity<ResultPaginationDTO> getAllDriverProfiles(
             @Filter Specification<DriverProfile> spec, Pageable pageable) {
         ResultPaginationDTO result = driverProfileService.getAllDriverProfiles(spec, pageable);
@@ -80,7 +80,7 @@ public class DriverProfileController {
 
     @GetMapping("/driver-profiles/user/{userId}")
     @ApiMessage("Get driver profile by user id")
-    @PreAuthorize("hasRole('ADMIN') or @authAccess.self(#userId)")
+    @PreAuthorize("hasAuthority('AREA_DRIVERS') or @authAccess.self(#userId)")
     public ResponseEntity<ResDriverProfileDTO> getDriverProfileByUserId(@PathVariable("userId") Long userId)
             throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.getDriverProfileByUserId(userId);
@@ -92,7 +92,7 @@ public class DriverProfileController {
 
     @DeleteMapping("/driver-profiles/{id}")
     @ApiMessage("Delete driver profile by id")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAuthority('AREA_DRIVERS')")
     public ResponseEntity<Void> deleteDriverProfile(@PathVariable("id") Long id) throws IdInvalidException {
         ResDriverProfileDTO profile = driverProfileService.getDriverProfileById(id);
         if (profile == null) {
@@ -161,7 +161,7 @@ public class DriverProfileController {
 
     @GetMapping({"/driver-profiles/count", "/driver-profiles/internal/count"})
     @ApiMessage("Count drivers by status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INTERNAL_ORDER')")
+    @PreAuthorize("hasRole('INTERNAL_ORDER') or hasAnyAuthority('AREA_DRIVERS', 'AREA_OVERVIEW')")
     public ResponseEntity<Long> countDrivers(@RequestParam("status") String status) {
         return ResponseEntity.ok(driverProfileService.countDriversByStatus(status));
     }

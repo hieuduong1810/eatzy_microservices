@@ -180,7 +180,8 @@ class RbacAdministrationHttpTest {
                                             user.getSessionId(),
                                             role.getId(),
                                             role.getName(),
-                                            role.isActive())));
+                                            role.isActive(),
+                                            actor.equals("ADMIN") ? "ALL" : null)));
             when(decoder.decode("synthetic-access"))
                     .thenReturn(
                             Jwt.withTokenValue("synthetic")

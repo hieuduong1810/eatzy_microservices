@@ -516,7 +516,7 @@ class ProfileOwnershipIntegrationTest {
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         new JwtAuthenticationToken(
-                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                jwt, authorities(role)));
     }
 
     private static void await(CountDownLatch latch) {
@@ -527,5 +527,13 @@ class ProfileOwnershipIntegrationTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(ex);
         }
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
     }
 }

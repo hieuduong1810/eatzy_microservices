@@ -23,7 +23,7 @@ public class UserDetailsCustom implements UserDetailsService {
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         com.eatzy.auth.domain.User user = this.userService.handleGetUserByUsername(username);
         if (user == null) {
-            throw new UsernameNotFoundException("Username/password không đúng");
+            throw new UsernameNotFoundException("Wrong email or password");
         }
 
         return new org.springframework.security.core.userdetails.User(

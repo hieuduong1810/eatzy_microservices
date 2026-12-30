@@ -40,7 +40,7 @@ class UserPageQueryIntegrationTest {
 
     @Test
     void fullPageDoesNotHydrateUserProfilesOrRefreshTokens() {
-        var result = service.getAllUsers(null, PageRequest.of(0, 20, Sort.by("id")));
+        var result = service.getAllUsers(null, java.util.Set.of("ADMIN"), PageRequest.of(0, 20, Sort.by("id")));
         assertThat(result.getMeta().getTotal()).isEqualTo(25);
         assertThat(result.getMeta().getPage()).isOne();
         assertThat((java.util.List<?>) result.getResult()).hasSize(20);
@@ -51,7 +51,7 @@ class UserPageQueryIntegrationTest {
 
     @Test
     void filteredSortedSecondPageKeepsRolelessAccountsAndTheDtoShape() {
-        var result = service.getAllUsers((root, query, cb) -> cb.like(root.get("email"), "page-%"),
+        var result = service.getAllUsers((root, query, cb) -> cb.like(root.get("email"), "page-%"), java.util.Set.of("ADMIN"),
                 PageRequest.of(1, 20, Sort.by("id")));
         assertThat(result.getMeta().getTotal()).isEqualTo(25);
         assertThat(result.getMeta().getPage()).isEqualTo(2);

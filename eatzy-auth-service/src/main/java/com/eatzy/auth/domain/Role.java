@@ -26,7 +26,7 @@ public class Role {
 
     @Version @JsonIgnore private Long version;
 
-    @NotBlank(message = "Tên vai trò không được để trống")
+    @NotBlank(message = "The role needs a name")
     private String name;
 
     private String description;

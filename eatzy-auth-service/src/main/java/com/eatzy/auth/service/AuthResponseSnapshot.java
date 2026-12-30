@@ -31,7 +31,7 @@ public class AuthResponseSnapshot {
     @Transactional(readOnly = true)
     public ResLoginDTO.UserLogin create(User user) {
         return new ResLoginDTO().new UserLogin(user.getId(), user.getEmail(), user.getName(),
-                snapshotRole(user.getRole().getId()));
+                snapshotRole(user.getRole().getId()), areas(user.getRole().getName(), user.getAdminAreas()));
     }
 
     /** One database snapshot for account identity and grants; never hydrate credentials or profiles. */
@@ -48,7 +48,14 @@ public class AuthResponseSnapshot {
         } catch (JwtException invalidSession) {
             throw unauthorizedAccount();
         }
-        return new ResLoginDTO().new UserLogin(account.id(), account.email(), account.name(), snapshotRole(account.roleId()));
+        return new ResLoginDTO().new UserLogin(account.id(), account.email(), account.name(), snapshotRole(account.roleId()),
+                areas(account.roleName(), account.adminAreas()));
+    }
+
+    private static java.util.Set<com.eatzy.common.security.AdminArea> areas(String roleName, String stored) {
+        return com.eatzy.auth.util.SecurityUtil.authorities(roleName, true).contains("ROLE_ADMIN")
+                ? com.eatzy.auth.util.AdminAreas.of(roleName, stored)
+                : null;
     }
 
     private ResponseStatusException unauthorizedAccount() {

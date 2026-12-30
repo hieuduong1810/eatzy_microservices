@@ -585,7 +585,7 @@ public class DriverProfileService {
                         .getAuthentication();
         return auth != null
                 && auth.getAuthorities().stream()
-                        .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                        .anyMatch(a -> "AREA_DRIVERS".equals(a.getAuthority()));
     }
 
     private ResDriverProfileDTO privateDTO(DriverProfile profile) {

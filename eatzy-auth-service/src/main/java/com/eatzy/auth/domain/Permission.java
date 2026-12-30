@@ -30,17 +30,17 @@ public class Permission {
 
     @Version @JsonIgnore private Long version;
 
-    @NotBlank(message = "Tên quyền không được để trống")
+    @NotBlank(message = "The permission needs a name")
     private String name;
 
-    @NotBlank(message = "Đường dẫn API không được để trống")
+    @NotBlank(message = "The permission needs an API path")
     @Column(name = "api_path")
     private String apiPath;
 
-    @NotBlank(message = "Phương thức không được để trống")
+    @NotBlank(message = "The permission needs a method")
     private String method;
 
-    @NotBlank(message = "Module không được để trống")
+    @NotBlank(message = "The permission needs a module")
     private String module;
 
     private Instant createdAt;
