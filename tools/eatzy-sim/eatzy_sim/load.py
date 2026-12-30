@@ -121,6 +121,8 @@ def seed_world(conn, sim, end):
     for c in sim.customers:
         c["uid"] = add_user(c["name"], f"khach{c['idx'] + 1:04d}@eatzy.test", "CUSTOMER", c["age"], c["male"])
     db.insert(conn, AUTH, "users", users)
+    if "admin_areas" in db.columns(conn, AUTH, "users"):  # để trống thì quản trị viên không thấy trang nào
+        db.run(conn, f"update {AUTH}.users set admin_areas='ALL' where role_id=%s", (ROLE["ADMIN"],))
     db.insert(conn, AUTH, "customer_profiles", [dict(id=c["idx"] + 1, user_id=c["uid"], hometown="TP.HCM", date_of_birth=date(2026 - c["age"], 6, 15)) for c in sim.customers])
     phone = {x["id"]: x["phone_number"] for x in users}
     for c in sim.customers:
