@@ -41,6 +41,9 @@ class SecurityConfigurationTest {
     @MockitoBean
     private JwtDecoder jwtDecoder;
 
+    @MockitoBean
+    private com.eatzy.restaurant.repository.RestaurantStaffRepository staff;
+
     private MockMvc mvc;
 
     @BeforeEach

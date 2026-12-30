@@ -34,6 +34,6 @@ public class OrderStatusStockListener {
             qty.merge(((Number) it.get("dishId")).longValue(), ((Number) it.get("qty")).intValue(), Integer::sum);
         Instant ts = event.get("ts") != null ? Instant.parse(event.get("ts").toString()) : Instant.now();
         int n = ops.consumeForOrder(restaurantId, orderId, qty, ts);
-        if (n > 0) log.info("Trừ kho {} nguyên liệu cho đơn {}", n, orderId);
+        if (n > 0) log.info("Took {} ingredients out of the stock for order {}", n, orderId);
     }
 }

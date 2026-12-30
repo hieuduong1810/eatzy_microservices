@@ -2,6 +2,7 @@ package com.eatzy.restaurant.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.security.StoreRight;
 import com.eatzy.restaurant.domain.MenuOption;
 import com.eatzy.restaurant.domain.MenuOptionGroup;
 import com.eatzy.restaurant.repository.MenuOptionGroupRepository;
@@ -55,7 +56,7 @@ public class MenuOptionService {
                                 + menuOption.getMenuOptionGroup().getId());
             }
             menuOption.setMenuOptionGroup(group);
-            CatalogAccess.owner(group.getDish().getRestaurant());
+            CatalogAccess.require(group.getDish().getRestaurant(), StoreRight.EDIT_MENU);
         } else {
             throw new IdInvalidException("Menu option group is required");
         }
@@ -72,7 +73,7 @@ public class MenuOptionService {
             throw new IdInvalidException("Menu option not found with id: " + menuOption.getId());
         }
 
-        CatalogAccess.owner(currentMenuOption.getMenuOptionGroup().getDish().getRestaurant());
+        CatalogAccess.require(currentMenuOption.getMenuOptionGroup().getDish().getRestaurant(), StoreRight.EDIT_MENU);
         menuOption.setPriceAdjustment(validatePrice(menuOption.getPriceAdjustment()));
         if (menuOption.getName() != null) {
             currentMenuOption.setName(menuOption.getName());
@@ -94,7 +95,7 @@ public class MenuOptionService {
                                 + menuOption.getMenuOptionGroup().getId());
             }
             currentMenuOption.setMenuOptionGroup(group);
-            CatalogAccess.owner(group.getDish().getRestaurant());
+            CatalogAccess.require(group.getDish().getRestaurant(), StoreRight.EDIT_MENU);
         }
 
         return menuOptionRepository.save(currentMenuOption);
@@ -116,8 +117,8 @@ public class MenuOptionService {
 
     public void deleteMenuOption(Long id) {
         MenuOption option = getMenuOptionById(id);
-        CatalogAccess.owner(
-                option == null ? null : option.getMenuOptionGroup().getDish().getRestaurant());
+        CatalogAccess.require(
+                option == null ? null : option.getMenuOptionGroup().getDish().getRestaurant(), StoreRight.EDIT_MENU);
         this.menuOptionRepository.deleteById(id);
     }
 

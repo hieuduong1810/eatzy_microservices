@@ -2,6 +2,7 @@ package com.eatzy.restaurant.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.security.StoreRight;
 import com.eatzy.restaurant.domain.DishCategory;
 import com.eatzy.restaurant.domain.Restaurant;
 import com.eatzy.restaurant.repository.DishCategoryRepository;
@@ -58,7 +59,7 @@ public class DishCategoryService {
             }
 
             dishCategory.setRestaurant(restaurant);
-            CatalogAccess.owner(restaurant);
+            CatalogAccess.require(restaurant, StoreRight.EDIT_MENU);
         } else {
             throw new IdInvalidException("Restaurant is required");
         }
@@ -76,7 +77,7 @@ public class DishCategoryService {
         }
 
         // update fields
-        CatalogAccess.owner(currentCategory.getRestaurant());
+        CatalogAccess.require(currentCategory.getRestaurant(), StoreRight.EDIT_MENU);
         if (dishCategory.getName() != null) {
             // check duplicate name if name is changed
             if (!currentCategory.getName().equals(dishCategory.getName())) {
@@ -112,7 +113,7 @@ public class DishCategoryService {
 
     public void deleteDishCategory(Long id) {
         DishCategory category = getDishCategoryById(id);
-        CatalogAccess.owner(category == null ? null : category.getRestaurant());
+        CatalogAccess.require(category == null ? null : category.getRestaurant(), StoreRight.EDIT_MENU);
         this.dishCategoryRepository.deleteById(id);
     }
 }

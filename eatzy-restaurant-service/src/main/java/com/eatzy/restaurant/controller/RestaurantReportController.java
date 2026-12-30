@@ -26,10 +26,11 @@ public class RestaurantReportController {
 
     private Long getMyRestaurantId() throws IdInvalidException {
         Long ownerId = SecurityUtils.getCurrentUserId();
-        com.eatzy.restaurant.domain.Restaurant res = restaurantService.getRestaurantByOwnerId(ownerId);
+        com.eatzy.restaurant.domain.Restaurant res = restaurantService.getRestaurantOf(ownerId);
         if (res == null) {
             throw new IdInvalidException("You don't own any restaurant");
         }
+        com.eatzy.restaurant.service.CatalogAccess.require(res, com.eatzy.common.security.StoreRight.VIEW_INSIGHTS);
         return res.getId();
     }
 

@@ -95,7 +95,7 @@ class CatalogWriteAtomicityIntegrationTest {
         foreignGroup = group(foreign, "Other");
         ownOption = option(ownGroup, "Regular");
         foreignOption = option(foreignGroup, "Foreign");
-        when(restaurantLookup.getRestaurantByOwnerId(1L))
+        when(restaurantLookup.getRestaurantOf(1L))
                 .thenAnswer(c -> restaurants.findById(own.getRestaurant().getId()).orElse(null));
         var jwt =
                 Jwt.withTokenValue("synthetic")

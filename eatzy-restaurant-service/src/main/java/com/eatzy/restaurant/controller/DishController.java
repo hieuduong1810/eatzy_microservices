@@ -70,6 +70,15 @@ public class DishController {
         return ResponseEntity.ok(view(List.of(updatedDish)).get(0));
     }
 
+    public record Availability(int quantity) {}
+
+    @PutMapping("/dishes/{id}/availability")
+    @ApiMessage("Set how many portions are left")
+    public ResponseEntity<ResDishDTO> setAvailability(@PathVariable("id") Long id, @RequestBody Availability body)
+            throws IdInvalidException {
+        return ResponseEntity.ok(view(List.of(dishService.setAvailability(id, body.quantity()))).get(0));
+    }
+
     @GetMapping("/dishes")
     @ApiMessage("Get all dishes")
     public ResponseEntity<ResultPaginationDTO> getAllDishes(

@@ -1,6 +1,8 @@
 package com.eatzy.restaurant.ops.service;
 
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.security.StoreRight;
+import com.eatzy.restaurant.service.CatalogAccess;
 import com.eatzy.common.util.SecurityUtils;
 import com.eatzy.restaurant.domain.Dish;
 import com.eatzy.restaurant.domain.Restaurant;
@@ -41,20 +43,22 @@ public class OpsService {
         this.shifts = shifts; this.soldOut = soldOut; this.portions = portions;
     }
 
-    /** Quán của chủ quán đang đăng nhập; không bao giờ nhận restaurantId từ client. */
-    public Restaurant myRestaurant() throws IdInvalidException {
-        Long ownerId = SecurityUtils.getCurrentUserId();
-        return restaurants.findByOwnerId(ownerId).orElseThrow(() -> new IdInvalidException("Không tìm thấy quán của bạn"));
+    /** Quán của người đang đăng nhập (chủ hoặc nhân viên có quyền này); không bao giờ nhận restaurantId từ client. */
+    public Restaurant myRestaurant(StoreRight right) throws IdInvalidException {
+        Restaurant restaurant = restaurants.findByMember(SecurityUtils.getCurrentUserId())
+                .orElseThrow(() -> new IdInvalidException("Your store was not found"));
+        CatalogAccess.require(restaurant, right);
+        return restaurant;
     }
 
     private Dish myDish(Long dishId, Long restaurantId) throws IdInvalidException {
-        Dish d = dishes.findById(dishId).orElseThrow(() -> new IdInvalidException("Không có món " + dishId));
+        Dish d = dishes.findById(dishId).orElseThrow(() -> new IdInvalidException("This dish does not exist"));
         if (d.getRestaurant() == null || !d.getRestaurant().getId().equals(restaurantId))
-            throw new IdInvalidException("Món không thuộc quán của bạn");
+            throw new IdInvalidException("This dish is not on your menu");
         return d;
     }
 
-    // ---------- Chi phí và vận hành của món ----------
+    // ---------- Costs of a dish ----------
     public record DishOps(Long dishId, String name, BigDecimal price, BigDecimal costPrice, String perishability,
             BigDecimal salvageRate, Integer batchSize, Integer maxDailyQty, Integer prepTimeMinutes, String dishType,
             Boolean active, Integer availabilityQuantity, Integer cookableQuantity) {}
@@ -92,8 +96,8 @@ public class OpsService {
     @Transactional
     public Ingredient saveIngredient(Long rid, Ingredient i) throws IdInvalidException {
         if (i.getId() != null) {
-            Ingredient old = ingredients.findById(i.getId()).orElseThrow(() -> new IdInvalidException("Không có nguyên liệu"));
-            if (!old.getRestaurantId().equals(rid)) throw new IdInvalidException("Nguyên liệu không thuộc quán của bạn");
+            Ingredient old = ingredients.findById(i.getId()).orElseThrow(() -> new IdInvalidException("This ingredient does not exist"));
+            if (!old.getRestaurantId().equals(rid)) throw new IdInvalidException("This ingredient is not in your stock");
         }
         i.setRestaurantId(rid);
         if (i.getActive() == null) i.setActive(true);
@@ -117,8 +121,8 @@ public class OpsService {
         bom.flush(); // xóa xuống DB trước khi chèn lại, tránh trùng khóa (dishId, ingredientId)
         List<DishIngredient> out = new ArrayList<>();
         for (DishIngredient l : lines) {
-            Ingredient ing = ingredients.findById(l.getIngredientId()).orElseThrow(() -> new IdInvalidException("Nguyên liệu không tồn tại"));
-            if (!ing.getRestaurantId().equals(rid)) throw new IdInvalidException("Nguyên liệu không thuộc quán của bạn");
+            Ingredient ing = ingredients.findById(l.getIngredientId()).orElseThrow(() -> new IdInvalidException("This ingredient does not exist"));
+            if (!ing.getRestaurantId().equals(rid)) throw new IdInvalidException("This ingredient is not in your stock");
             l.setId(null); l.setDishId(dishId);
             if (l.getWastePct() == null) l.setWastePct(BigDecimal.ZERO);
             out.add(bom.save(l));
@@ -131,8 +135,8 @@ public class OpsService {
     // ---------- Giao dịch kho ----------
     @Transactional
     public StockTransaction record(Long rid, StockTransaction t) throws IdInvalidException {
-        Ingredient ing = ingredients.findById(t.getIngredientId()).orElseThrow(() -> new IdInvalidException("Nguyên liệu không tồn tại"));
-        if (!ing.getRestaurantId().equals(rid)) throw new IdInvalidException("Nguyên liệu không thuộc quán của bạn");
+        Ingredient ing = ingredients.findById(t.getIngredientId()).orElseThrow(() -> new IdInvalidException("This ingredient does not exist"));
+        if (!ing.getRestaurantId().equals(rid)) throw new IdInvalidException("This ingredient is not in your stock");
         t.setId(null); t.setRestaurantId(rid);
         if (t.getTs() == null) t.setTs(Instant.now());
         if (t.getUnitCost() == null && ing.getUnitCost() != null) t.setUnitCost(ing.getUnitCost());
@@ -247,7 +251,7 @@ public class OpsService {
     // ---------- Ca nhân viên ----------
     public void removeClosure(Long rid, Long id) throws IdInvalidException {
         RestaurantClosure c = closures.findById(id).filter(x -> x.getRestaurantId().equals(rid))
-                .orElseThrow(() -> new IdInvalidException("Không có ngày nghỉ này"));
+                .orElseThrow(() -> new IdInvalidException("This day off does not exist"));
         closures.delete(c);
     }
 

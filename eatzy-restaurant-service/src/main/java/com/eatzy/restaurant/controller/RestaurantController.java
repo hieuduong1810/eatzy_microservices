@@ -174,7 +174,7 @@ public class RestaurantController {
     @ApiMessage("Get my restaurant")
     public ResponseEntity<ResRestaurantDTO> getMyRestaurant() throws IdInvalidException {
         Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(restaurantService.getCurrentOwnerRestaurant(ownerId));
+        return ResponseEntity.ok(restaurantService.getMyRestaurant(ownerId));
     }
 
     @PutMapping("/restaurants/my-restaurant")
@@ -182,7 +182,7 @@ public class RestaurantController {
     public ResponseEntity<ResRestaurantDTO> updateMyRestaurant(@RequestBody Restaurant restaurantData)
             throws IdInvalidException {
         Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
-        Restaurant myRestaurant = restaurantService.getRestaurantByOwnerId(ownerId);
+        Restaurant myRestaurant = restaurantService.getRestaurantOf(ownerId);
         if (myRestaurant == null) {
             throw new IdInvalidException("Owner does not have a restaurant");
         }
@@ -195,7 +195,7 @@ public class RestaurantController {
     public ResponseEntity<ResRestaurantMenuDTO> getMyRestaurantMenu()
             throws IdInvalidException {
         Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
-        Restaurant myRestaurant = restaurantService.getRestaurantByOwnerId(ownerId);
+        Restaurant myRestaurant = restaurantService.getRestaurantOf(ownerId);
         if (myRestaurant == null) {
             throw new IdInvalidException("Owner does not have a restaurant");
         }
@@ -211,7 +211,7 @@ public class RestaurantController {
     @ApiMessage("Get my restaurant status")
     public ResponseEntity<java.util.Map<String, String>> getMyRestaurantStatus() throws IdInvalidException {
         Long ownerId = com.eatzy.common.util.SecurityUtils.getCurrentUserId();
-        Restaurant myRestaurant = restaurantService.getRestaurantByOwnerId(ownerId);
+        Restaurant myRestaurant = restaurantService.getRestaurantOf(ownerId);
         if (myRestaurant == null) {
             throw new IdInvalidException("Owner does not have a restaurant");
         }

@@ -138,7 +138,7 @@ class NestedCatalogHttpIntegrationTest {
         sameDishOption = option(sameDishGroup, "Extra");
         siblingOption = option(siblingGroup, "Sibling");
         foreignOption = option(foreignGroup, "Foreign");
-        when(restaurantLookup.getRestaurantByOwnerId(anyLong()))
+        when(restaurantLookup.getRestaurantOf(anyLong()))
                 .thenAnswer(c -> restaurants.findByOwnerId(c.getArgument(0)).orElse(null));
         when(restaurantLookup.getRestaurantById(anyLong()))
                 .thenAnswer(c -> restaurants.findById(c.getArgument(0)).orElse(null));
@@ -235,7 +235,7 @@ class NestedCatalogHttpIntegrationTest {
         SecurityContextHolder.getContext()
                 .setAuthentication(
                         new JwtAuthenticationToken(
-                                jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                jwt, authorities(role)));
     }
 
     ObjectNode groupBody(long id) {
@@ -686,5 +686,13 @@ class NestedCatalogHttpIntegrationTest {
         assertThat(tree.path("data").path("id").asLong()).isPositive();
         assertThat(depth(tree)).isLessThanOrEqualTo(14);
         assertThat(response).doesNotContain("hibernateLazyInitializer", "ByteBuddy");
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
     }
 }

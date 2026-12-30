@@ -146,7 +146,7 @@ class RestaurantTypeWriteIntegrationTest {
                         new UsernamePasswordAuthenticationToken(
                                 "synthetic-admin",
                                 "unused",
-                                List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                                authorities(role)));
     }
 
     private RestaurantType seed(String slug, int order) {
@@ -429,5 +429,13 @@ class RestaurantTypeWriteIntegrationTest {
         } finally {
             SecurityContextHolder.clearContext();
         }
+    }
+
+    /** A main administrator has every area. */
+    private static List<SimpleGrantedAuthority> authorities(String role) {
+        var names = new java.util.ArrayList<>(List.of("ROLE_" + role));
+        if (role.equals("ADMIN"))
+            for (var area : com.eatzy.common.security.AdminArea.values()) names.add(area.authority());
+        return names.stream().map(SimpleGrantedAuthority::new).toList();
     }
 }

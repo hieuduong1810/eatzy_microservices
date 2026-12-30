@@ -142,7 +142,7 @@ public class RestaurantReportService {
             item.setDishId(dish.getId());
             item.setDishName(dish.getName());
             item.setCategoryId(dish.getCategory() != null ? dish.getCategory().getId() : null);
-            item.setCategoryName(dish.getCategory() != null ? dish.getCategory().getName() : "Không phân loại");
+            item.setCategoryName(dish.getCategory() != null ? dish.getCategory().getName() : "No category");
             item.setImageUrl(dish.getImageUrl());
             item.setPrice(dish.getPrice());
 

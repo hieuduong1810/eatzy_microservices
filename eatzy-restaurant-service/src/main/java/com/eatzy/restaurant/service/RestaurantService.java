@@ -2,6 +2,7 @@ package com.eatzy.restaurant.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.security.StoreRight;
 import com.eatzy.common.service.MapboxService;
 import com.eatzy.common.util.SecurityUtils;
 import com.eatzy.restaurant.client.InteractionServiceClient;
@@ -48,6 +49,7 @@ public class RestaurantService {
     private final RecentSearches recentSearches;
     private final DeliveredOrders deliveredOrders;
     private final com.eatzy.restaurant.ops.service.StoreViews storeViews;
+    private final com.eatzy.restaurant.repository.RestaurantStaffRepository staff;
 
     public RestaurantService(
             RestaurantRepository restaurantRepository,
@@ -63,7 +65,8 @@ public class RestaurantService {
             RankingRadius rankingRadius,
             RecentSearches recentSearches,
             DeliveredOrders deliveredOrders,
-            com.eatzy.restaurant.ops.service.StoreViews storeViews) {
+            com.eatzy.restaurant.ops.service.StoreViews storeViews,
+            com.eatzy.restaurant.repository.RestaurantStaffRepository staff) {
         this.restaurantRepository = restaurantRepository;
         this.mapboxService = mapboxService;
         this.strategyMap = strategyMap;
@@ -78,6 +81,7 @@ public class RestaurantService {
         this.recentSearches = recentSearches;
         this.deliveredOrders = deliveredOrders;
         this.storeViews = storeViews;
+        this.staff = staff;
     }
 
     // ==================== CRUD ====================
@@ -89,7 +93,7 @@ public class RestaurantService {
     /** Tao nha hang moi. Su dung Builder Pattern (#1) de tao DTO tra ve. */
     public ResRestaurantDTO createRestaurant(Restaurant restaurant) throws IdInvalidException {
         CatalogAccess.createId(restaurant.getId());
-        if (!CatalogAccess.hasRole("ADMIN")) {
+        if (!CatalogAccess.isAdmin()) {
             if (!CatalogAccess.hasRole("RESTAURANT"))
                 throw new org.springframework.security.access.AccessDeniedException(
                         "Restaurant role required");
@@ -106,6 +110,8 @@ public class RestaurantService {
         if (restaurant.getOwnerId() == null) throw new IdInvalidException("Owner is required");
         if (restaurantRepository.findByOwnerId(restaurant.getOwnerId()).isPresent())
             throw new IdInvalidException("Owner already has a restaurant");
+        if (staff.existsByUserId(restaurant.getOwnerId()))
+            throw new IdInvalidException("This account works for another store");
         if (restaurantRepository.existsByName(restaurant.getName())) {
             throw new IdInvalidException("Restaurant name already exists: " + restaurant.getName());
         }
@@ -139,7 +145,7 @@ public class RestaurantService {
             throw new IdInvalidException("Restaurant not found with id: " + restaurant.getId());
         }
 
-        CatalogAccess.owner(current);
+        CatalogAccess.require(current, StoreRight.MANAGE_STORE);
         if (restaurant.getName() != null) current.setName(restaurant.getName());
         if (restaurant.getAddress() != null) current.setAddress(restaurant.getAddress());
         if (restaurant.getDescription() != null)
@@ -194,15 +200,16 @@ public class RestaurantService {
         restaurantRepository.deleteById(id);
     }
 
-    public ResRestaurantDTO getCurrentOwnerRestaurant(Long ownerId) {
+    public ResRestaurantDTO getMyRestaurant(Long userId) {
         return restaurantRepository
-                .findByOwnerId(ownerId)
+                .findByMember(userId)
                 .map(restaurantMapper::convertToDTO)
                 .orElse(null);
     }
 
-    public Restaurant getRestaurantByOwnerId(Long ownerId) {
-        return restaurantRepository.findByOwnerId(ownerId).orElse(null);
+    /** The store somebody owns or works for. */
+    public Restaurant getRestaurantOf(Long userId) {
+        return restaurantRepository.findByMember(userId).orElse(null);
     }
 
     // ==================== DESIGN PATTERN ENDPOINTS ====================
@@ -418,7 +425,7 @@ public class RestaurantService {
             for (var dish : byRestaurant.getOrDefault(restaurant.getId(), List.of())) {
                 var category = categories.computeIfAbsent(dish.getCategoryId(), id ->
                         new ResRestaurantMagazineDTO.Category(id,
-                                dish.getCategoryName() == null ? "Món khác" : dish.getCategoryName(),
+                                dish.getCategoryName() == null ? "Other dishes" : dish.getCategoryName(),
                                 new ArrayList<>()));
                 category.getDishes().add(new ResRestaurantMagazineDTO.Category.Dish(
                         dish.getId(), dish.getName(), dish.getDescription(), dish.getPrice(), dish.getImageUrl()));
@@ -475,12 +482,12 @@ public class RestaurantService {
     public void openCurrentRestaurant(Long ownerId) throws IdInvalidException {
         Restaurant restaurant =
                 restaurantRepository
-                        .findByOwnerId(ownerId)
+                        .findByMember(ownerId)
                         .orElseThrow(
                                 () ->
                                         new IdInvalidException(
                                                 "Owner does not have a restaurant: " + ownerId));
-        CatalogAccess.owner(restaurant);
+        CatalogAccess.require(restaurant, StoreRight.MANAGE_STORE);
         if (!java.util.Set.of("APPROVED", "ACTIVE", "OPEN", "CLOSED")
                 .contains(java.util.Objects.toString(restaurant.getStatus(), "")))
             throw new IdInvalidException("Restaurant must be approved before opening");
@@ -491,12 +498,12 @@ public class RestaurantService {
     public void closeCurrentRestaurant(Long ownerId) throws IdInvalidException {
         Restaurant restaurant =
                 restaurantRepository
-                        .findByOwnerId(ownerId)
+                        .findByMember(ownerId)
                         .orElseThrow(
                                 () ->
                                         new IdInvalidException(
                                                 "Owner does not have a restaurant: " + ownerId));
-        CatalogAccess.owner(restaurant);
+        CatalogAccess.require(restaurant, StoreRight.MANAGE_STORE);
         if (!java.util.Set.of("APPROVED", "ACTIVE", "OPEN", "CLOSED")
                 .contains(java.util.Objects.toString(restaurant.getStatus(), "")))
             throw new IdInvalidException("Restaurant has not been approved");

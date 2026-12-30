@@ -2,6 +2,7 @@ package com.eatzy.restaurant.service;
 
 import com.eatzy.common.dto.ResultPaginationDTO;
 import com.eatzy.common.exception.IdInvalidException;
+import com.eatzy.common.security.StoreRight;
 import com.eatzy.restaurant.domain.Dish;
 import com.eatzy.restaurant.domain.MenuOptionGroup;
 import com.eatzy.restaurant.repository.DishRepository;
@@ -50,7 +51,7 @@ public class MenuOptionGroupService {
                         "Dish not found with id: " + menuOptionGroup.getDish().getId());
             }
             menuOptionGroup.setDish(dish);
-            CatalogAccess.owner(dish.getRestaurant());
+            CatalogAccess.require(dish.getRestaurant(), StoreRight.EDIT_MENU);
         } else {
             throw new IdInvalidException("Dish is required");
         }
@@ -69,7 +70,7 @@ public class MenuOptionGroupService {
                     "Menu option group not found with id: " + menuOptionGroup.getId());
         }
 
-        CatalogAccess.owner(currentMenuOptionGroup.getDish().getRestaurant());
+        CatalogAccess.require(currentMenuOptionGroup.getDish().getRestaurant(), StoreRight.EDIT_MENU);
         validateChoices(
                 menuOptionGroup.getMinChoices() == null
                         ? currentMenuOptionGroup.getMinChoices()
@@ -94,7 +95,7 @@ public class MenuOptionGroupService {
                         "Dish not found with id: " + menuOptionGroup.getDish().getId());
             }
             currentMenuOptionGroup.setDish(dish);
-            CatalogAccess.owner(dish.getRestaurant());
+            CatalogAccess.require(dish.getRestaurant(), StoreRight.EDIT_MENU);
         }
 
         return menuOptionGroupRepository.save(currentMenuOptionGroup);
@@ -116,7 +117,7 @@ public class MenuOptionGroupService {
 
     public void deleteMenuOptionGroup(Long id) {
         MenuOptionGroup group = getMenuOptionGroupById(id);
-        CatalogAccess.owner(group == null ? null : group.getDish().getRestaurant());
+        CatalogAccess.require(group == null ? null : group.getDish().getRestaurant(), StoreRight.EDIT_MENU);
         this.menuOptionGroupRepository.deleteById(id);
     }
 

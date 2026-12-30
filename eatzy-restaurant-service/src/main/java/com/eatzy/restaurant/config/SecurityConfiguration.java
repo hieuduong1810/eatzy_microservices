@@ -35,11 +35,14 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, org.springframework.core.env.Environment environment) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, org.springframework.core.env.Environment environment,
+            com.eatzy.restaurant.repository.RestaurantStaffRepository staff) throws Exception {
         String[] publicReads = { "/", "/api/v1/restaurants/**",
                 "/api/v1/dishes/**", "/api/v1/menu-options/**" };
         http.addFilterAfter(new com.eatzy.common.security.CurrentAccountAuthenticationFilter(environment),
                 org.springframework.security.web.access.intercept.AuthorizationFilter.class);
+        http.addFilterAfter(new com.eatzy.restaurant.staff.StoreStaffFilter(staff),
+                com.eatzy.common.security.CurrentAccountAuthenticationFilter.class);
         http.addFilterBefore(new com.eatzy.common.security.InternalServiceAuthenticationFilter(environment),
                 org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class);
         http

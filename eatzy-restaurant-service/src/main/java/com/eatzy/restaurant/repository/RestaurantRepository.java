@@ -60,5 +60,12 @@ public interface RestaurantRepository
 
     Optional<Restaurant> findByOwnerId(Long ownerId);
 
+    /** The store somebody owns or works for. */
+    @org.springframework.data.jpa.repository.Query(
+            "select r from Restaurant r where r.ownerId=:userId or r.id in (select s.restaurantId from"
+                    + " RestaurantStaff s where s.userId=:userId and s.active=true)")
+    Optional<Restaurant> findByMember(
+            @org.springframework.data.repository.query.Param("userId") Long userId);
+
     Optional<Restaurant> findByName(String name);
 }
