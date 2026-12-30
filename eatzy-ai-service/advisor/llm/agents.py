@@ -8,7 +8,7 @@ import json
 import logging
 
 from .. import chat as rule_chat
-from .. import data, reviews
+from .. import data, english, reviews
 from . import critic, tools
 from .client import LLMClient, LLMError
 
@@ -69,8 +69,8 @@ def _evidence(results: dict) -> str:
 class Run:
     """Một lượt hỏi đáp: giữ vết (trace), kết quả công cụ và số lần phản biện sửa."""
 
-    def __init__(self, client: LLMClient, rid: int, message: str, executor=None):
-        self.client, self.rid, self.message = client, rid, message
+    def __init__(self, client: LLMClient, rid: int, message: str, executor=None, lang: str = "vi"):
+        self.client, self.rid, self.message, self.lang = client, rid, message, lang
         self.today = today_text()
         self.results: dict = {}
         self.trace: list[dict] = []
@@ -109,7 +109,10 @@ class Run:
             return calls
         except (LLMError, ValueError, KeyError, TypeError):
             self.trace.append(dict(step="select_fallback", agent=agent or "single"))
-            return [c for c in keyword_tools(self.message) if agent is None or tools.TOOLS[c["tool"]].agent == agent]
+            return [c for c in self.keyword_tools() if agent is None or tools.TOOLS[c["tool"]].agent == agent]
+
+    def keyword_tools(self) -> list[dict]:
+        return keyword_tools(english.question(self.message) if self.lang == "en" else self.message)
 
     def sources(self) -> set[str]:
         return {k.split("#")[0] for k in self.results}
@@ -125,7 +128,7 @@ class Run:
             user += f"\nPHÁT HIỆN CỦA CÁC CHUYÊN GIA:\n{findings}\n"
         if previous and feedback:
             user += f"\nBẢN NHÁP TRƯỚC:\n{previous}\n\nPHẢN BIỆN: {feedback}\nHãy viết lại, bỏ hoặc sửa các số sai theo kết quả công cụ."
-        return self.client.generate(WRITER_SYS, user, temperature=0.2, max_tokens=1200, tag="writer" if not feedback else "fix").text.strip()
+        return self.client.generate(WRITER_SYS + (english.WRITER if self.lang == "en" else ""), user, temperature=0.2, max_tokens=1200, tag="writer" if not feedback else "fix").text.strip()
 
     def review(self, answer: str, use_critic: bool) -> tuple[str, dict]:
         info = dict(enabled=use_critic, rounds=0, corrected=False, redacted=0, initial_unsupported=[], final_ok=None)
@@ -146,7 +149,7 @@ class Run:
             v = self.verify(answer)
             info["corrected"] = True
         if not v["ok"]:
-            answer, info["redacted"] = critic.redact(answer, v["unsupported"], v["bad_citations"])
+            answer, info["redacted"] = critic.redact(answer, v["unsupported"], v["bad_citations"], *([english.REDACTED] if self.lang == "en" else []))
             v = self.verify(answer)
             info["corrected"] = True
         info["final_ok"] = v["ok"]
@@ -163,13 +166,13 @@ def _finish(run: Run, mode: str, use_critic: bool, answer: str, route: list[str]
 
 def _rule_fallback(run: Run, mode: str, use_critic: bool, name: str) -> dict:
     """LLM hỏng giữa chừng: trả lời bằng bộ quy tắc sẵn có (advisor/chat.py) thay vì lỗi."""
-    r = rule_chat.answer(run.rid, name, run.message)
+    r = rule_chat.answer(run.rid, name, run.message, run.lang)
     return dict(answer=r["answer"], mode=mode, critic=dict(enabled=use_critic), agents=[], tools=[], tool_results={}, violations=run.violations, trace=run.trace,
                 usage=run.client.report(), fallback=True, intent=r["intent"])
 
 
-def run_single(client: LLMClient, rid: int, message: str, use_critic: bool = False, name: str = "", executor=None) -> dict:
-    run = Run(client, rid, message, executor)
+def run_single(client: LLMClient, rid: int, message: str, use_critic: bool = False, name: str = "", executor=None, lang: str = "vi") -> dict:
+    run = Run(client, rid, message, executor, lang)
     try:
         run.call_tools(None, run.select(None))
         return _finish(run, "single", use_critic, run.write(), [])
@@ -178,8 +181,8 @@ def run_single(client: LLMClient, rid: int, message: str, use_critic: bool = Fal
         return _rule_fallback(run, "single", use_critic, name)
 
 
-def run_multi(client: LLMClient, rid: int, message: str, use_critic: bool = True, name: str = "", executor=None) -> dict:
-    run = Run(client, rid, message, executor)
+def run_multi(client: LLMClient, rid: int, message: str, use_critic: bool = True, name: str = "", executor=None, lang: str = "vi") -> dict:
+    run = Run(client, rid, message, executor, lang)
     try:
         try:
             r = client.generate("Bạn là điều phối viên. Chọn các chuyên gia cần hỏi để trả lời câu hỏi của chủ quán:\n" + "\n".join(f"- {k}: {v}" for k, v in tools.AGENTS.items())
@@ -188,7 +191,7 @@ def run_multi(client: LLMClient, rid: int, message: str, use_critic: bool = True
         except (LLMError, ValueError, KeyError, TypeError):
             route = []
         if not route:  # dự phòng: suy ra chuyên gia từ từ khóa
-            route = sorted({tools.TOOLS[c["tool"]].agent for c in keyword_tools(message)})
+            route = sorted({tools.TOOLS[c["tool"]].agent for c in run.keyword_tools()})
             run.trace.append(dict(step="route_fallback", agents=route))
         route = list(dict.fromkeys(route))[:3]
         run.trace.append(dict(step="route", agents=route))

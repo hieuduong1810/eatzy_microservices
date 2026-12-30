@@ -1,7 +1,7 @@
 """Hỏi đáp: định tuyến theo ý định, trả lời từ số liệu có nguồn. Không sinh SQL tự do: mọi truy vấn là mẫu cố định (metrics)."""
 from datetime import timedelta
 
-from . import briefing, data, db, forecast, hours, inventory, menu, pricing, reviews
+from . import briefing, data, db, english, forecast, hours, inventory, menu, pricing, reviews
 from .reviews import norm
 
 DOW = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"]
@@ -27,7 +27,9 @@ def metric(name: str, rid: int, days: int):
     return label, row, f"{a} đến {b}"
 
 
-def answer(rid: int, name: str, message: str) -> dict:
+def answer(rid: int, name: str, message: str, lang: str = "vi") -> dict:
+    if lang == "en":
+        return english.answer(answer(rid, name, english.question(message)))
     t = norm(message)
     days = 7 if "tuan" in t else (30 if "thang" in t else (1 if ("hom qua" in t or "hom nay" in t) else 7))
     src = []
@@ -65,7 +67,7 @@ def answer(rid: int, name: str, message: str) -> dict:
         lab, row, rng = metric("revenue", rid, days)
         lab2, row2, _ = metric("orders", rid, days)
         text = f"{rng}: doanh thu {_n(row['v'])}đ từ {_n(row['n'])} đơn đã giao; tổng {_n(row2['v'])} đơn, {_n(row2['rejected'] or 0)} bị từ chối/hủy."
-        return dict(answer=text, intent="metrics", data=dict(revenue=row, orders=row2), sources=["orders"])
+        return dict(answer=text, intent="metrics", data=dict(revenue=row, orders=row2, period=rng.split(" đến ")), sources=["orders"])
     b = briefing.build(rid, name)
     text = "\n".join([b["headline"] + "."] + [f"- {a['title']}: {a['detail']}" for a in b["actions"][:3]])
     return dict(answer=text, intent="briefing", data=dict(actions=b["actions"][:5]), sources=["briefing"])

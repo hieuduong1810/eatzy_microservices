@@ -4,12 +4,13 @@ import logging
 from fastapi import APIRouter, Body, Depends, HTTPException
 
 from . import auth, db
+from .english import Lang
 from .llm import Budget, LLMError, LLMUnavailable, agents, extract, get_client
 from .llm.tools import clean
 
 log = logging.getLogger("advisor.llm")
 router = APIRouter(prefix="/api/v1/ai/advisor", tags=["advisor-llm"])
-NO_KEY = "Chức năng LLM chưa bật: chưa cấu hình GOOGLE_API_KEY (hoặc GEMINI_API_KEY) cho eatzy-ai-service."
+NO_KEY = "The advisor has no language model: set GOOGLE_API_KEY (or GEMINI_API_KEY) for eatzy-ai-service."
 
 
 def llm_client():
@@ -21,22 +22,22 @@ def llm_client():
 
 
 @router.post("/chat/llm")
-def chat_llm(body: dict = Body(...), me=Depends(auth.current_restaurant), client=Depends(llm_client)):
+def chat_llm(body: dict = Body(...), lang: Lang = "vi", me=Depends(auth.current_restaurant), client=Depends(llm_client)):
     msg = (body.get("message") or "").strip()
     if not msg:
-        raise HTTPException(400, "Thiếu câu hỏi")
+        raise HTTPException(400, "Write a question")
     if len(msg) > 1000:
-        raise HTTPException(400, "Câu hỏi quá dài (tối đa 1000 ký tự)")
+        raise HTTPException(400, "This question is too long (at most 1000 characters)")
     mode = body.get("mode", "single")  # CH4: một tác tử đúng ngang đa tác tử mà tốn nửa số token và nhanh gần ba lần (docs/ai-advisor/20, mục 6.4)
     if mode not in ("multi", "single"):
-        raise HTTPException(400, "mode phải là multi hoặc single")
+        raise HTTPException(400, "mode must be multi or single")
     use_critic = bool(body.get("critic", True))
     fn = agents.run_multi if mode == "multi" else agents.run_single
     try:
-        out = fn(client, me["restaurant_id"], msg, use_critic, me["restaurant_name"])
+        out = fn(client, me["restaurant_id"], msg, use_critic, me["restaurant_name"], lang=lang)
     except LLMError as e:
         log.warning("chat/llm lỗi: %s", type(e).__name__)
-        raise HTTPException(502, "Nhà cung cấp LLM tạm thời lỗi, thử lại sau") from None
+        raise HTTPException(502, "The language model does not answer right now. Please try again later") from None
     out["critic"].pop("initial_answer", None)  # bản nháp có thể chứa số sai: không gửi cho máy khách
     out.pop("tool_results", None)  # kết quả công cụ có thể dài; đã nằm trong trace/tools
     return clean(out)

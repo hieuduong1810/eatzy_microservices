@@ -100,11 +100,13 @@ def unwrap(value):
         return value.get("data")
     return value
 
-async def fetch(client, method, url, *, headers=None, payload=None, auth_request=False):
+async def fetch(client, method, url, *, headers=None, payload=None, auth_request=False, may_refuse=False):
     try:
         async with client.stream(method, url, headers=headers, json=payload) as response:
             if auth_request and response.status_code in (401, 403):
                 raise HTTPException(status_code=401, detail="An active authenticated account is required")
+            if may_refuse and response.status_code in (400, 401, 403):
+                raise HTTPException(status_code=403, detail="Not allowed")
             if response.status_code == 404:
                 raise HTTPException(status_code=404, detail="Requested resource was not found")
             if response.status_code < 200 or response.status_code >= 300:
@@ -132,7 +134,18 @@ async def identity(request, client):
     name = str(role.get("name", "")).upper().removeprefix("ROLE_")
     if role.get("active") is False or name not in ("ADMIN", "RESTAURANT"):
         raise HTTPException(status_code=403, detail="Restaurant owner or administrator access is required")
-    return user["id"], name, {"Authorization": bearer}
+    areas = user.get("adminAreas") if name == "ADMIN" else None
+    return user["id"], set(areas) if isinstance(areas, list) else set(), {"Authorization": bearer}
+
+async def manages(client, headers, restaurant_id):
+    """Whether the caller works for this store and may see its reviews; the owner is known without asking."""
+    try:
+        access = unwrap(await fetch(client, "GET", f"{GATEWAY}/api/v1/restaurants/my/access", headers=headers, may_refuse=True))
+    except HTTPException as refused:
+        if refused.status_code != 403:
+            raise
+        return False
+    return isinstance(access, dict) and access.get("restaurantId") == restaurant_id and "VIEW_INSIGHTS" in (access.get("rights") or [])
 
 async def budget(redis, user_id, restaurant_id):
     try:
@@ -181,8 +194,8 @@ async def readiness(redis=Depends(store)):
 @app.get("/api/v1/ai/models")
 async def list_models(request: Request, client=Depends(http_client), redis=Depends(store)):
     async with asyncio.timeout(15):
-        user, role, _ = await identity(request, client)
-        if role != "ADMIN":
+        user, areas, _ = await identity(request, client)
+        if "SETTINGS" not in areas:
             raise HTTPException(status_code=403, detail="Administrator access is required")
         await budget(redis, user, 0)
         if not os.getenv("GEMINI_API_KEY"):
@@ -198,9 +211,12 @@ async def get_restaurant_insights(request: Request, restaurant_id: int = Path(gt
     async with SLOTS:
         try:
             async with asyncio.timeout(25):
-                user, role, headers = await identity(request, client)
+                user, areas, headers = await identity(request, client)
                 restaurant = unwrap(await fetch(client, "GET", f"{GATEWAY}/api/v1/restaurants/{restaurant_id}", headers=headers))
-                if not isinstance(restaurant, dict) or role != "ADMIN" and restaurant.get("ownerId") != user:
+                allowed = isinstance(restaurant, dict) and ("STORES" in areas or restaurant.get("ownerId") == user)
+                if isinstance(restaurant, dict) and not allowed:
+                    allowed = await manages(client, headers, restaurant_id)
+                if not allowed:
                     raise HTTPException(status_code=403, detail="You may only analyze your own restaurant")
                 data = unwrap(await fetch(client, "GET", f"{GATEWAY}/api/v1/reviews/target-id?reviewTarget=restaurant&targetId={restaurant_id}&page=1&size=50", headers=headers))
                 reviews = review_input(data.get("result", []) if isinstance(data, dict) else data)

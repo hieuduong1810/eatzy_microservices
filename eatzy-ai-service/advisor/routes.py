@@ -5,10 +5,12 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from . import auth, briefing, chat, config, data, db, forecast, hours, inventory, menu, pricing, reviews, trends
+from . import auth, briefing, chat, config, data, db, english, forecast, hours, inventory, menu, pricing, reviews, trends
+from .english import Lang
 
 router = APIRouter(prefix="/api/v1/ai/advisor", tags=["advisor"])
 _cache: dict = {}
+_narrations: dict = {}  # (quán, ngày, ngôn ngữ) -> lời mở đầu
 
 
 def _clean(o):
@@ -27,15 +29,19 @@ def init_advisor():
 
 
 @router.get("/briefing")
-def get_briefing(refresh: bool = False, me=Depends(auth.current_restaurant)):
+def get_briefing(refresh: bool = False, lang: Lang = "vi", me=Depends(auth.current_restaurant)):
     key = (me["restaurant_id"], str(data.today()))
     if refresh or key not in _cache:
-        b = briefing.build(me["restaurant_id"], me["restaurant_name"])
+        b = briefing.build(me["restaurant_id"], me["restaurant_name"], narrated=lang == "vi")
         _cache[key] = _clean(b)
+        _narrations.pop((*key, "en"), None)
         briefing.persist(b)
     else:  # nháp phản hồi luôn đọc lại: đánh giá vừa được trả lời không hiện thành nháp nữa
         _cache[key]["reviews"]["drafts"] = _clean(reviews.draft_replies(me["restaurant_id"], 5))
-    return _cache[key]
+    b = _cache[key] if lang == "vi" else english.briefing(_cache[key])
+    if (*key, lang) not in _narrations or refresh:
+        _narrations[(*key, lang)] = (lang == "vi" and b["narration"]) or briefing.narrate(b, lang=lang)
+    return dict(b, narration=_narrations[(*key, lang)])
 
 
 @router.get("/forecast")
@@ -102,20 +108,20 @@ def get_actions(status: str | None = None, me=Depends(auth.current_restaurant)):
 def decide(action_id: int, body: dict = Body(...), me=Depends(auth.current_restaurant)):
     st = body.get("status")
     if st not in ("ACCEPTED", "REJECTED", "APPLIED"):
-        raise HTTPException(400, "status phải là ACCEPTED, REJECTED hoặc APPLIED")
+        raise HTTPException(400, "status must be ACCEPTED, REJECTED or APPLIED")
     row = db.q(f"select id from {config.AI_SCHEMA}.action_audit where id=:i and restaurant_id=:r", i=action_id, r=me["restaurant_id"])
     if row.empty:
-        raise HTTPException(404, "Không có hành động này")
+        raise HTTPException(404, "This advice does not exist")
     db.run(f"update {config.AI_SCHEMA}.action_audit set status=:s, decided_at=now(), decided_by=:u, note=:n where id=:i", s=st, u=me["user_id"], n=body.get("note"), i=action_id)
     return dict(id=action_id, status=st)
 
 
 @router.post("/chat")
-def post_chat(body: dict = Body(...), me=Depends(auth.current_restaurant)):
+def post_chat(body: dict = Body(...), lang: Lang = "vi", me=Depends(auth.current_restaurant)):
     msg = (body.get("message") or "").strip()
     if not msg:
-        raise HTTPException(400, "Thiếu câu hỏi")
-    return _clean(chat.answer(me["restaurant_id"], me["restaurant_name"], msg))
+        raise HTTPException(400, "Write a question")
+    return _clean(chat.answer(me["restaurant_id"], me["restaurant_name"], msg, lang))
 
 
 @router.get("/status")

@@ -5,7 +5,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import config, data, db, forecast, hours, inventory, menu, pricing, reviews
+from . import config, data, db, english, forecast, hours, inventory, menu, pricing, reviews
 from .llm import Budget, GeminiClient, LLMError, critic
 
 log = logging.getLogger("advisor.briefing")
@@ -19,7 +19,8 @@ def _fmt_money(v):
     return f"{int(round(v)):,}".replace(",", ".") + "đ"
 
 
-def build(rid: int, name: str) -> dict:
+def build(rid: int, name: str, narrated: bool = True) -> dict:
+    """`narrated=False`: chưa viết lời mở đầu, để nơi gọi viết theo ngôn ngữ của người đọc."""
     asof = data.today()
     fc = forecast.predict(rid, horizon=3)
     today_fc = fc[fc["date"] == asof] if not fc.empty else fc
@@ -37,12 +38,14 @@ def build(rid: int, name: str) -> dict:
     for a in al:
         actions.append(dict(key=f"review:{a['code']}", category="REVIEW", priority=100 + a["z"], title=f"{a['label']} đang tăng trong đánh giá",
                             detail=f"{a['n_mentions']}/{a['n_recent']} đánh giá 14 ngày gần nhất nhắc vấn đề này ({a['recent_rate']:.0%}, trước đó {a['baseline_rate']:.0%}), bắt đầu từ {a['first_seen']}.",
-                            suggestions=a["actions"], checks=a["check"], evidence=dict(z=a["z"], first_seen=a["first_seen"])))
+                            suggestions=a["actions"], checks=a["check"], evidence=dict(z=a["z"], first_seen=a["first_seen"]),
+                            facts={k: a[k] for k in ("n_mentions", "n_recent", "recent_rate", "baseline_rate", "first_seen")}))
     for v in var:
         if v["flagged"]:
             actions.append(dict(key=f"variance:{v['ingredient_id']}", category="INVENTORY", priority=95, title=f"Hao hụt bất thường: {v['name']}",
                                 detail=f"Kiểm kê 2 tuần gần nhất thấp hơn tồn lý thuyết khoảng {v['avg_rate_last2']:.0%} lượng tiêu hao (trước đó thường chỉ {v['baseline_rate']:.0%}). Kiểm tra định mức, hao hụt chế biến, nhập kho.",
-                                suggestions=["Cân lại định lượng một mẻ", "Đối chiếu phiếu nhập và hóa đơn", "Kiểm kê đột xuất cuối ca"], evidence=v["series"][-3:]))
+                                suggestions=["Cân lại định lượng một mẻ", "Đối chiếu phiếu nhập và hóa đơn", "Kiểm kê đột xuất cuối ca"], evidence=v["series"][-3:],
+                                facts={k: v[k] for k in ("name", "avg_rate_last2", "baseline_rate")}))
     for it in plan["items"]:
         if it["urgent"] and it["suggest_order_qty"] > 0:
             actions.append(dict(key=f"order:{it['ingredient_id']}", category="PURCHASING", priority=90, title=f"Đặt thêm {it['name']}",
@@ -62,7 +65,7 @@ def build(rid: int, name: str) -> dict:
         if s["cls"] == "Plowhorse" and s["mix"] > 0.1:
             actions.append(dict(key=f"menu:{s['dish_id']}", category="MENU", priority=40, title=f"{s['name']}: bán chạy nhưng lãi mỏng",
                                 detail=f"Bán {_n(s['qty'])} phần trong 28 ngày, lãi gộp {_fmt_money(s['contribution_margin'])}/phần (trung bình thực đơn {_fmt_money(mm['thresholds']['avg_cm'])}).",
-                                suggestions=["Giảm giá vốn, hoặc tăng giá nhẹ nếu khách không nhạy với giá"], evidence=s))
+                                suggestions=["Giảm giá vốn, hoặc tăng giá nhẹ nếu khách không nhạy với giá"], evidence=s, facts=dict(s, avg_cm=mm["thresholds"]["avg_cm"])))
             break
     actions.sort(key=lambda a: -a["priority"])
 
@@ -72,22 +75,23 @@ def build(rid: int, name: str) -> dict:
                          recommended_qty=None if r["recommended_qty"] is None or (isinstance(r["recommended_qty"], float) and np.isnan(r["recommended_qty"])) else int(r["recommended_qty"]),
                          baseline_qty=None if r["baseline_qty"] is None or (isinstance(r["baseline_qty"], float) and np.isnan(r["baseline_qty"])) else float(r["baseline_qty"]),
                          exp_profit_gain=None if r["exp_profit_gain"] is None or (isinstance(r["exp_profit_gain"], float) and np.isnan(r["exp_profit_gain"])) else round(float(r["exp_profit_gain"]))))
-    weather_note = None
+    weather_note, weather_facts = None, None
     if not today_fc.empty:
         w = today_fc.iloc[0]
+        weather_facts = dict(tmax=float(w["tmax"]), rain_mm=float(w["rain_mm"]))
         weather_note = f"Dự báo hôm nay: tối đa {w['tmax']:.0f}°C, mưa {w['rain_mm']:.1f} mm."
     headline = f"{len(actions)} việc cần xem" + (f", ưu tiên: {actions[0]['title']}" if actions else "")
-    out = dict(restaurant_id=rid, restaurant_name=name, as_of=str(asof), generated_at=datetime.utcnow().isoformat() + "Z", headline=headline, weather=weather_note,
+    out = dict(restaurant_id=rid, restaurant_name=name, as_of=str(asof), generated_at=datetime.utcnow().isoformat() + "Z", headline=headline, weather=weather_note, weather_facts=weather_facts,
                prep=sorted(prep, key=lambda p: -p["q50"]), actions=actions, purchasing=plan["items"][:12], reviews=dict(summary=rsum, alerts=al, drafts=drafts),
                pricing=ideas, menu=mm, combos=cb, hours=hr, variance=[v for v in var if v["flagged"]], data_notes=[
                    "Dữ liệu là mô phỏng có thời tiết thật (Open-Meteo); văn bản đánh giá sinh bằng mẫu.",
                    "Bộ trích xuất đánh giá là từ điển, chưa đo trên văn bản người thật.",
                    "Dự báo nhiều ngày dùng đặc trưng trượt tại thời điểm hiện tại, không đệ quy."])
-    out["narration"] = narrate(out)
+    out["narration"] = narrate(out) if narrated else ""
     return out
 
 
-def narrate(b: dict, client=None) -> str:
+def narrate(b: dict, client=None, lang: str = "vi") -> str:
     """Lời mở đầu bản tin. Có khóa LLM thì nhờ LLM diễn đạt, nhưng mọi con số phải khớp dữ kiện đưa vào (cùng bộ phản biện với hỏi đáp);
     thiếu khóa, lỗi nhà cung cấp hoặc có số không căn cứ thì dùng câu tóm tắt dựng sẵn."""
     template = f"{b['headline']}."
@@ -96,7 +100,7 @@ def narrate(b: dict, client=None) -> str:
     facts = dict(headline=b["headline"], weather=b["weather"], actions=[dict(title=a["title"], detail=a["detail"]) for a in b["actions"][:3]])
     try:
         client = client or GeminiClient(budget=Budget(max_calls=1, max_total_tokens=8_000), timeout=20, max_retries=1)  # không để bản tin chờ lâu
-        text = client.generate("Bạn là cố vấn vận hành quán ăn. Viết 3-5 câu tiếng Việt, giọng thân thiện, xưng 'mình', gọi chủ quán là 'bạn'. Chỉ dùng số liệu trong JSON, không bịa, không tự tính thêm. "
+        text = client.generate(english.NARRATOR if lang == "en" else "Bạn là cố vấn vận hành quán ăn. Viết 3-5 câu tiếng Việt, giọng thân thiện, xưng 'mình', gọi chủ quán là 'bạn'. Chỉ dùng số liệu trong JSON, không bịa, không tự tính thêm. "
                                "Nêu các việc đầu tiên nên làm. Viết văn xuôi, không gạch đầu dòng, không ký hiệu markdown.", json.dumps(facts, ensure_ascii=False), temperature=0.3, max_tokens=500, tag="briefing").text.strip()
     except LLMError as e:
         log.warning("Bản tin dùng câu dựng sẵn vì LLM lỗi: %s", type(e).__name__)

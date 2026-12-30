@@ -20,6 +20,7 @@ class Store:
 class InsightsTests(unittest.TestCase):
     def setUp(self):
         self.role, self.owner, self.calls = "RESTAURANT", 1, 0
+        self.areas, self.access = None, None
         self.reviews = [{"id": 9, "comment": "Good food", "rating": 5}]
         self.analysis = {"summary": "Tốt", "strengths": ["Món ăn ngon"], "improvements": [], "actions": []}
         self.store = Store()
@@ -35,7 +36,10 @@ class InsightsTests(unittest.TestCase):
     def upstream(self, request):
         path = request.url.path
         if path.endswith("/auth/account"):
-            return httpx.Response(200, json={"statusCode": 200, "data": {"user": {"id": 1, "role": {"name": self.role, "active": True}}}})
+            return httpx.Response(200, json={"statusCode": 200, "data": {"user": {"id": 1, "adminAreas": self.areas, "role": {"name": self.role, "active": True}}}})
+        if path.endswith("/restaurants/my/access"):
+            if self.access is None: return httpx.Response(400, json={"statusCode": 400, "message": "Your store was not found"})
+            return httpx.Response(200, json={"statusCode": 200, "data": self.access})
         if path.endswith("/restaurants/7"):
             return httpx.Response(200, json={"statusCode": 200, "data": {"id": 7, "name": "Test", "ownerId": self.owner}})
         if path.endswith("/reviews/target-id"):
@@ -57,6 +61,15 @@ class InsightsTests(unittest.TestCase):
     def test_customer_and_wrong_owner_are_forbidden(self):
         self.role = "CUSTOMER"; self.assertEqual(self.analyze().status_code, 403)
         self.role, self.owner = "RESTAURANT", 2; self.assertEqual(self.analyze().status_code, 403); self.assertEqual(self.calls, 0)
+    def test_of_the_staff_only_a_manager_of_this_store_may_analyze(self):
+        self.owner = 2
+        for store, rights, status in [(7, ["VIEW_ORDERS"], 403), (8, ["VIEW_INSIGHTS"], 403), (7, ["VIEW_INSIGHTS"], 200)]:
+            self.access = {"restaurantId": store, "role": "MANAGER", "rights": rights}
+            self.assertEqual(self.analyze().status_code, status)
+    def test_an_administrator_needs_the_area_of_the_stores(self):
+        self.role, self.owner = "ADMIN", 2
+        for areas, status in [(None, 403), (["FINANCE"], 403), (["STORES"], 200)]:
+            self.areas = areas; self.assertEqual(self.analyze().status_code, status)
     def test_authorized_result_is_structured_bounded_and_cached(self):
         first, second = self.analyze(), self.analyze()
         self.assertEqual(first.status_code, 200); self.assertEqual(second.status_code, 200)

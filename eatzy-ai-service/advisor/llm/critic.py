@@ -16,7 +16,7 @@ QUANTILE = re.compile(r"\b[qp]\d{1,2}\b", re.I)  # nhãn phân vị (q50, P90) l
 DATE = re.compile(r"(?<![\d.,/-])(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?)(?![\d/-])")
 WEEKDAY = re.compile(r"\bthứ\s+[2-7]\b", re.I)  # "thứ 7" là tên ngày
 CLOCK = re.compile(r"\b(\d{1,2})(?::|h)(\d{2})\b")
-UNITS = [(re.compile(r"\s*(?:%|phần trăm)", re.I), (1.0, 100.0)), (re.compile(r"\s*(?:nghìn|ngàn|k)\b", re.I), (1.0, 1e-3)), (re.compile(r"\s*(?:triệu|tr)\b", re.I), (1.0, 1e-6))]
+UNITS = [(re.compile(r"\s*(?:%|phần trăm|percent\b)", re.I), (1.0, 100.0)), (re.compile(r"\s*(?:nghìn|ngàn|k|thousand)\b", re.I), (1.0, 1e-3)), (re.compile(r"\s*(?:triệu|tr|million)\b", re.I), (1.0, 1e-6))]
 DATE_WORD = re.compile(r"(ngày|tháng|năm)\s*$", re.I)
 
 
@@ -176,7 +176,10 @@ def verify(answer: str, tool_results: dict, question: str = "", executed: set[st
     return dict(ok=not bad and not bad_cites, unsupported=sorted(set(bad), key=bad.index), bad_citations=bad_cites, checked=checked)
 
 
-def redact(answer: str, wrong: list[str], bad_citations: list[str]) -> tuple[str, int]:
+REDACTED = "(Đã lược một số ý có số liệu chưa được xác minh bằng công cụ.)"
+
+
+def redact(answer: str, wrong: list[str], bad_citations: list[str], note: str = REDACTED) -> tuple[str, int]:
     """Phương án cuối khi LLM sửa không được: bỏ các câu/dòng chứa số không có căn cứ; bỏ trích dẫn sai."""
     for c in bad_citations:
         answer = answer.replace(f"[{c}]", "")
@@ -194,5 +197,5 @@ def redact(answer: str, wrong: list[str], bad_citations: list[str]) -> tuple[str
             kept.append(" ".join(ok_parts))
     text = "\n".join(kept).strip()
     if removed:
-        text += "\n\n(Đã lược một số ý có số liệu chưa được xác minh bằng công cụ.)"
+        text += "\n\n" + note
     return text, removed

@@ -59,6 +59,13 @@ class TenantIsolation(unittest.TestCase):
             self.assertEqual(7, auth.current_restaurant("Bearer x")["restaurant_id"])
         self.assertEqual({"u": 42}, q.call_args.kwargs)
 
+    def test_quan_ly_dung_co_van_cua_quan_minh(self):
+        rows = pd.DataFrame([dict(id=7, name="Quán A")])
+        with mock.patch.object(auth, "current_user", return_value={"user": {"id": 42}}), \
+                mock.patch.object(auth.db, "q", side_effect=[pd.DataFrame(), rows]) as q:
+            self.assertEqual(7, auth.current_restaurant("Bearer x")["restaurant_id"])
+        self.assertIn("s.active=1 and s.role='MANAGER'", q.call_args.args[0])
+
     def test_khong_so_huu_quan(self):
         with mock.patch.object(auth, "current_user", return_value={"user": {"id": 1}}), \
                 mock.patch.object(auth.db, "q", return_value=pd.DataFrame()):
