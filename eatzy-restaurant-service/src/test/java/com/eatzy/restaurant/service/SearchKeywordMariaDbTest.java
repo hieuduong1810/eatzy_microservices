@@ -79,8 +79,8 @@ class SearchKeywordMariaDbTest {
         var search = SearchKeyword.of("pho bo");
         var id = restaurants.findByName("Quán Hai Lúa").orElseThrow().getId();
         assertThat(dishes.magazineDishes(List.of(id), search.loose(), search.exact()))
-                .extracting(DishRepository.MagazineDish::getName).containsExactly("Phở bò tái", "Other dishes");
+                .extracting(DishRepository.MagazineDish::getName).containsExactly("Phở bò tái", "Món khác");
         assertThat(dishes.magazineDishes(List.of(id), "%", "%"))
-                .extracting(DishRepository.MagazineDish::getName).containsExactly("Other dishes", "Phở bò tái");
+                .extracting(DishRepository.MagazineDish::getName).containsExactly("Món khác", "Phở bò tái");
     }
 }
