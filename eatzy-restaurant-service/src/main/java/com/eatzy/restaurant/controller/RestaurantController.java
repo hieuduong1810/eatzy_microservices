@@ -100,6 +100,15 @@ public class RestaurantController {
         return ResponseEntity.ok(approved);
     }
 
+    public record Refusal(String reason) {}
+
+    @PostMapping("/restaurants/{id}/reject")
+    @ApiMessage("Reject restaurant")
+    public ResponseEntity<ResRestaurantDTO> rejectRestaurant(@PathVariable("id") Long id, @RequestBody Refusal refusal)
+            throws IdInvalidException {
+        return ResponseEntity.ok(restaurantService.rejectRestaurant(id, refusal.reason()));
+    }
+
     /**
      * ★ STRATEGY PATTERN: Tinh hoa hong dua tren hang muc nha hang.
      * VD: /api/v1/restaurants/1/commission?revenue=1000000&tier=standardCommission

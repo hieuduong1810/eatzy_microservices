@@ -250,7 +250,8 @@ public class AuthController {
                 .body(this.userMapper.convertToResCreateUserDTO(savedUser));
     }
 
-    public record DriverRegistration(
+    /** Of somebody who wants to work with Eatzy: the rest follows after signing in. */
+    public record PartnerRegistration(
             @jakarta.validation.constraints.NotBlank(message = "Enter your email address")
                     @jakarta.validation.constraints.Email(message = "Enter a valid email address")
                     String email,
@@ -261,7 +262,23 @@ public class AuthController {
     @PostMapping("/auth/register/driver")
     @ApiMessage("Driver registration")
     public ResponseEntity<ResCreateUserDTO> registerDriver(
-            @Valid @RequestBody DriverRegistration request) throws IdInvalidException {
+            @Valid @RequestBody PartnerRegistration request) throws IdInvalidException {
+        return created(this.registration.registerDriver(newPartner(request)));
+    }
+
+    @PostMapping("/auth/register/restaurant")
+    @ApiMessage("Restaurant owner registration")
+    public ResponseEntity<ResCreateUserDTO> registerRestaurantOwner(
+            @Valid @RequestBody PartnerRegistration request) throws IdInvalidException {
+        return created(this.registration.registerRestaurantOwner(newPartner(request)));
+    }
+
+    private ResponseEntity<ResCreateUserDTO> created(User user) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(this.userMapper.convertToResCreateUserDTO(user));
+    }
+
+    private User newPartner(PartnerRegistration request) throws IdInvalidException {
         String email = request.email().trim();
         admission.requireIdentity(
                 com.eatzy.auth.service.AuthAdmissionService.Action.REGISTER, email);
@@ -269,17 +286,12 @@ public class AuthController {
         if (this.userService.checkEmailExists(email))
             throw new IdInvalidException("Email already exists: " + email);
         String name = request.name() == null ? "" : request.name().trim();
-        User user =
-                User.builder()
-                        .email(email)
-                        // The application asks for the full name later on
-                        .name(name.isEmpty() ? email.substring(0, email.indexOf('@')) : name)
-                        .phoneNumber(request.phoneNumber())
-                        .password(this.passwordEncoder.encode(request.password()))
-                        .build();
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(
-                        this.userMapper.convertToResCreateUserDTO(
-                                this.registration.registerDriver(user)));
+        return User.builder()
+                .email(email)
+                // The application asks for the full name later on
+                .name(name.isEmpty() ? email.substring(0, email.indexOf('@')) : name)
+                .phoneNumber(request.phoneNumber())
+                .password(this.passwordEncoder.encode(request.password()))
+                .build();
     }
 }

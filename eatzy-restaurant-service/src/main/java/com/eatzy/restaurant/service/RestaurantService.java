@@ -50,6 +50,8 @@ public class RestaurantService {
     private final DeliveredOrders deliveredOrders;
     private final com.eatzy.restaurant.ops.service.StoreViews storeViews;
     private final com.eatzy.restaurant.repository.RestaurantStaffRepository staff;
+    /** The answers to an application, before the store has ever been open. */
+    private static final java.util.Set<String> UNDECIDED = java.util.Set.of("PENDING", "REJECTED");
 
     public RestaurantService(
             RestaurantRepository restaurantRepository,
@@ -100,7 +102,14 @@ public class RestaurantService {
             restaurant.setOwnerId(CatalogAccess.actorId());
             restaurant.setStatus("PENDING");
             restaurant.setCommissionRate(null);
+            restaurant.setSlug(null);
+            StoreApplication.check(restaurant);
+            if (restaurant.getAvatarUrl() != null)
+                restaurant.setAvatarUrl(pictureAddress(restaurant.getAvatarUrl()));
+            if (restaurant.getCoverImageUrl() != null)
+                restaurant.setCoverImageUrl(pictureAddress(restaurant.getCoverImageUrl()));
         }
+        restaurant.setRejectionReason(null);
         restaurant.setAverageRating(BigDecimal.ZERO);
         restaurant.setOneStarCount(0);
         restaurant.setTwoStarCount(0);
@@ -115,6 +124,7 @@ public class RestaurantService {
         if (restaurantRepository.existsByName(restaurant.getName())) {
             throw new IdInvalidException("Restaurant name already exists: " + restaurant.getName());
         }
+        giveSlug(restaurant);
 
         Restaurant saved = restaurantRepository.save(restaurant);
         log.info("✅ Created restaurant: {} (ID: {})", saved.getName(), saved.getId());
@@ -157,15 +167,30 @@ public class RestaurantService {
         if (restaurant.getStatus() != null && !restaurant.getStatus().equals(current.getStatus())) {
             CatalogAccess.admin();
             current.setStatus(restaurant.getStatus());
+            current.setRejectionReason(null);
         }
         if (restaurant.getSchedule() != null) current.setSchedule(restaurant.getSchedule());
         if (restaurant.getAvatarUrl() != null)
             current.setAvatarUrl(pictureAddress(restaurant.getAvatarUrl()));
         if (restaurant.getCoverImageUrl() != null)
             current.setCoverImageUrl(pictureAddress(restaurant.getCoverImageUrl()));
+        if ("REJECTED".equals(current.getStatus()) && !CatalogAccess.isAdmin()) {
+            // What the administrator asked for was put right: it is looked at again
+            if (restaurant.getRestaurantTypes() != null)
+                current.setRestaurantTypes(restaurant.getRestaurantTypes());
+            StoreApplication.check(current);
+            current.setStatus("PENDING");
+            current.setRejectionReason(null);
+        }
+        giveSlug(current);
 
         Restaurant saved = restaurantRepository.save(current);
         return restaurantMapper.convertToDTO(saved);
+    }
+
+    private void giveSlug(Restaurant restaurant) {
+        if (restaurant.getSlug() == null || restaurant.getSlug().isBlank())
+            restaurant.setSlug(StoreSlug.of(restaurant.getName(), restaurantRepository::existsBySlug));
     }
 
     /** A web address that fits the column; an empty one takes the picture away. */
@@ -203,7 +228,12 @@ public class RestaurantService {
     public ResRestaurantDTO getMyRestaurant(Long userId) {
         return restaurantRepository
                 .findByMember(userId)
-                .map(restaurantMapper::convertToDTO)
+                .map(
+                        restaurant -> {
+                            ResRestaurantDTO mine = restaurantMapper.convertToDTO(restaurant);
+                            if (mine != null) mine.setRejectionReason(restaurant.getRejectionReason());
+                            return mine;
+                        })
                 .orElse(null);
     }
 
@@ -227,7 +257,11 @@ public class RestaurantService {
             throw new IdInvalidException("Restaurant not found with id: " + id);
         }
 
+        requireUndecided(restaurant);
+
         restaurant.setStatus("APPROVED");
+        restaurant.setRejectionReason(null);
+        giveSlug(restaurant);
         Restaurant saved = restaurantRepository.save(restaurant);
         log.info("✅ Restaurant approved: {} (ID: {})", saved.getName(), saved.getId());
 
@@ -235,6 +269,29 @@ public class RestaurantService {
         restaurantEventProducer.publishRestaurantApproved(saved);
 
         return restaurantMapper.convertToDTO(saved);
+    }
+
+    /** Refuses the store somebody applied with. The owner hears why, and can apply again. */
+    @org.springframework.transaction.annotation.Transactional
+    public ResRestaurantDTO rejectRestaurant(Long id, String reason) throws IdInvalidException {
+        CatalogAccess.admin();
+        Restaurant restaurant = getRestaurantById(id);
+        if (restaurant == null) throw new IdInvalidException("Restaurant not found with id: " + id);
+        requireUndecided(restaurant);
+        String text = reason == null ? "" : reason.strip();
+        if (text.isEmpty() || text.length() > 500)
+            throw new IdInvalidException("Say in up to 500 characters why the store is refused");
+
+        restaurant.setStatus("REJECTED");
+        restaurant.setRejectionReason(text);
+        Restaurant saved = restaurantRepository.save(restaurant);
+        restaurantEventProducer.publishRestaurantRejected(saved);
+        return restaurantMapper.convertToDTO(saved);
+    }
+
+    private static void requireUndecided(Restaurant restaurant) throws IdInvalidException {
+        if (!UNDECIDED.contains(java.util.Objects.toString(restaurant.getStatus(), "")))
+            throw new IdInvalidException("This store was already approved");
     }
 
     /**

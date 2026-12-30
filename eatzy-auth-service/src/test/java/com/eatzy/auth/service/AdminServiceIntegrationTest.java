@@ -157,7 +157,9 @@ class AdminServiceIntegrationTest {
     void twoWhoLockEachOtherAtOnceLeaveOneMainAdministrator() throws Exception {
         var other = user(admin, "ALL");
         var start = new CountDownLatch(1);
-        try (var pool = Executors.newFixedThreadPool(2)) {
+        // Closing a pool by itself takes Java 19
+        var pool = Executors.newFixedThreadPool(2);
+        try {
             var results = new ArrayList<Future<?>>();
             for (var pair : List.of(List.of(main, other), List.of(other, main)))
                 results.add(pool.submit(() -> {
@@ -174,6 +176,8 @@ class AdminServiceIntegrationTest {
                     refused++;
                 }
             assertThat(refused).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
         }
         assertThat(users.findAll().stream().filter(PasswordService::canSignIn).count()).isOne();
     }

@@ -282,4 +282,41 @@ public class EmailFactory {
                 .htmlBody(htmlBody)
                 .build();
     }
+
+    /** Tells the owner why their store was refused, and that they can apply again. */
+    public static Email createRestaurantRejectedEmail(String to, String restaurantName, String reason) {
+        String htmlBody = String.format("""
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="UTF-8">
+                    <style>
+                        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+                        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+                        .header { background: #1a1a1a; color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
+                        .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
+                        .reason { background: #fff7ed; border-left: 4px solid #f97316; padding: 15px; margin: 20px 0; border-radius: 0 8px 8px 0; }
+                        .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
+                    </style>
+                </head>
+                <body>
+                    <div class="container">
+                        <div class="header"><h1>Almost there</h1></div>
+                        <div class="content">
+                            <p>Hello,</p>
+                            <p>We have looked at your store <strong>%s</strong> and cannot approve it yet:</p>
+                            <div class="reason">%s</div>
+                            <p>Please log in to the Eatzy app for restaurants, change what is needed and send it again.</p>
+                        </div>
+                        <div class="footer"><p>This email was sent automatically. Please do not reply.</p></div>
+                    </div>
+                </body>
+                </html>
+                """, escape(restaurantName), escape(reason));
+        return Email.builder()
+                .to(to)
+                .subject("Your store on Eatzy needs a change")
+                .htmlBody(htmlBody)
+                .build();
+    }
 }

@@ -13,7 +13,7 @@ class AnonymousAuthBodyLimitFilterTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/api/v1/auth/login", "/api/v1/auth/register",
-            "/api/v1/auth/register/driver", "/api/v1/auth/password/forgot",
+            "/api/v1/auth/register/driver", "/api/v1/auth/register/restaurant", "/api/v1/auth/password/forgot",
             "/api/v1/auth/password/check", "/api/v1/auth/password/reset", "/api/v1/auth/password/change",
             "/api/v1/email/verify-otp", "/api/v1/email/resend"})
     void publicCommandsRejectOversizeBeforeTheirHandler(String path) throws Exception {

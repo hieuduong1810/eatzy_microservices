@@ -54,7 +54,7 @@ public final class AnonymousAuthAdmissionFilter extends OncePerRequestFilter {
         if ("POST".equals(request.getMethod()))
             return switch (path) {
                 case "/api/v1/auth/login" -> Action.LOGIN;
-                case "/api/v1/auth/register", "/api/v1/auth/register/driver" -> Action.REGISTER;
+                case "/api/v1/auth/register", "/api/v1/auth/register/driver", "/api/v1/auth/register/restaurant" -> Action.REGISTER;
                 case "/api/v1/auth/password/forgot" -> Action.FORGOT;
                 case "/api/v1/auth/password/check", "/api/v1/auth/password/reset" -> Action.RESET;
                 case "/api/v1/email/verify-otp" -> Action.VERIFY;

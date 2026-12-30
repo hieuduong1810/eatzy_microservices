@@ -32,4 +32,12 @@ public class RegistrationService {
         verification.sendVerificationEmail(saved);
         return saved;
     }
+
+    /** The same for the owner of a store, which they describe after signing in. */
+    @Transactional(rollbackFor = Exception.class)
+    public User registerRestaurantOwner(User input) throws IdInvalidException {
+        User saved = users.handleCreateRestaurantOwner(input);
+        verification.sendVerificationEmail(saved);
+        return saved;
+    }
 }

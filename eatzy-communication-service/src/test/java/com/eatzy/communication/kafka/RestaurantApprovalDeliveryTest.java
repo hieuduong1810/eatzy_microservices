@@ -47,6 +47,18 @@ class RestaurantApprovalDeliveryTest {
     }
 
     @Test
+    void refusalTellsTheOwnerWhy() {
+        when(auth.getUserById(7L)).thenReturn(Map.of("id", 7L, "email", "owner@invalid.test"));
+        var refused = new HashMap<String, Object>(event());
+        refused.put("rejectionReason", "The photo is <blurred>");
+        listener.handleRestaurantEvents(delivery(refused));
+        var captured = org.mockito.ArgumentCaptor.forClass(Email.class);
+        verify(mail).send(captured.capture());
+        assertThat(captured.getValue().getSubject()).contains("needs a change");
+        assertThat(captured.getValue().getHtmlBody()).contains("The photo is &lt;blurred&gt;");
+    }
+
+    @Test
     void mailFailureEscapesListenerSoKafkaCanRetryOrRecoverToDlt() {
         when(auth.getUserById(7L)).thenReturn(Map.of("id", 7L, "email", "owner@invalid.test"));
         doThrow(new IllegalStateException("synthetic SMTP failure")).when(mail).send(any());

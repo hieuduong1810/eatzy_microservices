@@ -3,7 +3,8 @@ package com.eatzy.common.event;
 import java.io.Serializable;
 
 /**
- * Kafka event DTO published by restaurant-service when a restaurant is approved.
+ * Kafka event DTO published by restaurant-service when an administrator has decided about a restaurant.
+ * It is approved, unless there is a rejection reason.
  * Consumed by communication-service to send email and WebSocket notification to owner.
  *
  * Follows the same pattern as UserStatusChangedEvent.
@@ -18,6 +19,16 @@ public class RestaurantApprovedEvent implements Serializable {
     private String restaurantName;
     private String ownerEmail;
     private String ownerName;
+    private String rejectionReason;
+
+    /** Why it was refused; {@code null} when it was approved. */
+    public String getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public void setRejectionReason(String rejectionReason) {
+        this.rejectionReason = rejectionReason;
+    }
 
     public RestaurantApprovedEvent() {
     }

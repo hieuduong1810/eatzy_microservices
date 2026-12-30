@@ -58,9 +58,22 @@ public class UserService {
      */
     @Transactional
     public User handleCreateDriver(User user) {
-        Role role = this.roleService.getRoleByName("DRIVER");
+        return createPartner(user, "DRIVER");
+    }
+
+    /**
+     * An account for somebody who wants to sell on Eatzy. The role alone lets them describe their
+     * store; it only opens after an administrator approved it.
+     */
+    @Transactional
+    public User handleCreateRestaurantOwner(User user) {
+        return createPartner(user, "RESTAURANT");
+    }
+
+    private User createPartner(User user, String roleName) {
+        Role role = this.roleService.getRoleByName(roleName);
         if (role == null || !role.isActive())
-            throw new IllegalStateException("Driver registration requires the active DRIVER role");
+            throw new IllegalStateException("This registration requires the active " + roleName + " role");
         return createInactive(user, role);
     }
 

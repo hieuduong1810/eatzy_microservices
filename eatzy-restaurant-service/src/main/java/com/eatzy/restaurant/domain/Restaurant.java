@@ -44,6 +44,10 @@ public class Restaurant {
     private String contactPhone;
     private String status;
 
+    /** Of a store that was refused, for its owner. */
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
     @Column(precision = 5, scale = 2)
     private BigDecimal commissionRate;
 

@@ -52,6 +52,14 @@ public class RestaurantEventProducer {
      * restaurant-service does NOT know about communication-service — loose coupling.
      */
     public void publishRestaurantApproved(Restaurant restaurant) {
+        publishDecision(restaurant, null);
+    }
+
+    public void publishRestaurantRejected(Restaurant restaurant) {
+        publishDecision(restaurant, restaurant.getRejectionReason());
+    }
+
+    private void publishDecision(Restaurant restaurant, String rejectionReason) {
         if (restaurant == null) return;
 
         RestaurantApprovedEvent event = new RestaurantApprovedEvent(
@@ -61,9 +69,10 @@ public class RestaurantEventProducer {
                 "Owner"
         );
         event.setOwnerId(restaurant.getOwnerId());
+        event.setRejectionReason(rejectionReason);
 
-        log.info("📤 Publishing RestaurantApprovedEvent for restaurant {} (ID: {})",
-                restaurant.getName(), restaurant.getId());
+        log.info("📤 Publishing the decision on restaurant {} (ID: {}): {}",
+                restaurant.getName(), restaurant.getId(), rejectionReason == null ? "approved" : "rejected");
         kafkaTemplate.append("restaurant-events", null, event);
     }
 }

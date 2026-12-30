@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
  * Distributed Observer Pattern — Kafka Consumer for restaurant lifecycle events.
  *
  * Listens to the "restaurant-events" topic published by restaurant-service.
- * When a restaurant is approved:
+ * When an administrator has approved or refused a restaurant:
  *   1. Persists the notification before attempting its WebSocket publication.
  *   2. Sends email; an SMTP outage must not erase the owner's durable inbox entry.
  *
@@ -67,7 +67,7 @@ public class RestaurantEventListener {
             long ownerId = NotificationRecipient.id(event.getOwnerId());
             event.setOwnerEmail(NotificationRecipient.email(auth, ownerId));
 
-            handleRestaurantApproved(event, NotificationDelivery.key(delivery));
+            tellOwner(event, NotificationDelivery.key(delivery));
 
         } catch (Exception e) {
             log.error("❌ Error processing restaurant event: {}", e.getMessage(), e);
@@ -75,21 +75,27 @@ public class RestaurantEventListener {
         }
     }
 
-    private void handleRestaurantApproved(RestaurantApprovedEvent event, String deliveryKey) {
-        log.info("🎉 Processing restaurant approved event for: {} (ID: {})",
-                event.getRestaurantName(), event.getRestaurantId());
+    private void tellOwner(RestaurantApprovedEvent event, String deliveryKey) {
+        String store = event.getRestaurantName();
+        String reason = event.getRejectionReason();
+        boolean isApproved = reason == null;
+        log.info("Processing the decision on restaurant {} (ID: {}): {}",
+                store, event.getRestaurantId(), isApproved ? "approved" : "rejected");
 
         // Persist first, so users can read the inbox while SMTP is unavailable.
         try {
             SystemNotification notification = notificationFactory.createSystemNotification(
                     event.getOwnerEmail(),
-                    "🎊 Your store is approved!",
-                    event.getRestaurantName() + " is approved. You can start taking orders now!",
-                    "SUCCESS"
+                    isApproved ? "🎊 Your store is approved!" : "Your store was not approved yet",
+                    isApproved
+                            ? store + " is approved. You can start taking orders now!"
+                            : store + ": " + reason,
+                    isApproved ? "SUCCESS" : "WARNING"
             );
             webSocketService.pushNotification(notification, deliveryKey, event.getOwnerId());
             push.tell(event.getOwnerId(), deliveryKey, new PushNews(PushApp.RESTAURANT, "store-" + event.getRestaurantId(),
-                    "Your store was approved", event.getRestaurantName() + " can take orders now.", PushApp.RESTAURANT.home(),
+                    isApproved ? "Your store was approved" : "Your store was not approved yet",
+                    isApproved ? store + " can take orders now." : reason, PushApp.RESTAURANT.home(),
                     java.time.Duration.ofDays(1)));
             log.info("Processed notification for restaurant {}", event.getRestaurantId());
         } catch (Exception e) {
@@ -97,8 +103,9 @@ public class RestaurantEventListener {
                     event.getRestaurantId(), e.getMessage());
             throw new IllegalStateException("Notification persistence/delivery must be retried", e);
         }
-        Email email = EmailFactory.createRestaurantApprovedEmail(
-                event.getOwnerEmail(), event.getRestaurantName());
+        Email email = isApproved
+                ? EmailFactory.createRestaurantApprovedEmail(event.getOwnerEmail(), store)
+                : EmailFactory.createRestaurantRejectedEmail(event.getOwnerEmail(), store, reason);
         emailSenderService.send(email);
     }
 }

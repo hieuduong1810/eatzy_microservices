@@ -25,6 +25,8 @@ public class ResRestaurantDTO {
     private BigDecimal longitude;
     private String contactPhone;
     private String status;
+    /** For the owner only. */
+    private String rejectionReason;
     private BigDecimal commissionRate;
     private BigDecimal averageRating;
     private Integer reviewCount;

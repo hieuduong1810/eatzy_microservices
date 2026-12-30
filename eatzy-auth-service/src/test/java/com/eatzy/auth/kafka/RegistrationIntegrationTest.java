@@ -125,6 +125,23 @@ class RegistrationIntegrationTest {
     }
 
     @Test
+    void aStoreOwnerStartsAsAnInactiveAccountWithTheRestaurantRoleOnly() throws Exception {
+        assertThatIllegalStateException().isThrownBy(() -> registration.registerRestaurantOwner(input()));
+        assertThat(users.count()).isZero();
+        var role = new com.eatzy.auth.domain.Role();
+        role.setName("RESTAURANT");
+        role.setActive(true);
+        roles.saveAndFlush(role);
+        var request = input();
+        request.setIsActive(true);
+        var persisted = users.findById(registration.registerRestaurantOwner(request).getId()).orElseThrow();
+        assertThat(persisted.getRole().getName()).isEqualTo("RESTAURANT");
+        assertThat(persisted.getIsActive()).isFalse();
+        assertThat(challenges.count()).isOne();
+        assertThat(deliveries.findAll().get(0).getPurpose()).isEqualTo(OtpDelivery.VERIFY);
+    }
+
+    @Test
     void initialOtpIsIssuedAndOnlyVerificationActivatesAccount() throws Exception {
         var saved = registration.register(input());
         assertThat(users.findById(saved.getId()).orElseThrow().getIsActive()).isFalse();

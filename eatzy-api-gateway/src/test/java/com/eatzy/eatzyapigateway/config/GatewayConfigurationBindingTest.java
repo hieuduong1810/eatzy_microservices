@@ -45,7 +45,7 @@ class GatewayConfigurationBindingTest {
         var config = new org.springframework.cloud.gateway.handler.predicate.PathRoutePredicateFactory.Config();
         config.setPatterns(new java.util.ArrayList<>(path.getArgs().values()));
         var predicate = new org.springframework.cloud.gateway.handler.predicate.PathRoutePredicateFactory(new org.springframework.boot.webflux.autoconfigure.WebFluxProperties()).apply(config);
-        for (String route : java.util.List.of("/api/v1/driver-kyc-revisions/pending", "/api/v1/driver-profiles/1/kyc-revisions", "/api/v1/driver-profiles/1/kyc-revisions/2/review", "/api/v1/files", "/api/v1/files/12345678-1234-1234-1234-1234567890ab", "/api/v1/auth/password/forgot", "/api/v1/auth/register/driver"))
+        for (String route : java.util.List.of("/api/v1/driver-kyc-revisions/pending", "/api/v1/driver-profiles/1/kyc-revisions", "/api/v1/driver-profiles/1/kyc-revisions/2/review", "/api/v1/files", "/api/v1/files/12345678-1234-1234-1234-1234567890ab", "/api/v1/auth/password/forgot", "/api/v1/auth/register/driver", "/api/v1/auth/register/restaurant"))
             assertThat(predicate.test(org.springframework.mock.web.server.MockServerWebExchange.from(org.springframework.mock.http.server.reactive.MockServerHttpRequest.get(route)))).as(route).isTrue();
         assertThat(predicate.test(org.springframework.mock.web.server.MockServerWebExchange.from(org.springframework.mock.http.server.reactive.MockServerHttpRequest.get("/api/v1/driver-kyc-revisions-forged")))).isFalse();
         assertThat(properties.getDefaultFilters()).isNotEmpty();
