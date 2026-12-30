@@ -34,6 +34,7 @@ public class PaymentParticipantService {
     private final VoucherRepository vouchers;
     private final VoucherReservationRepository reservations;
     private final VNPayIntentService vnpay;
+    private final SepayIntentService sepay;
     private final ObjectMapper json;
     private final TransactionTemplate transaction;
     private final String treasuryUserId;
@@ -41,7 +42,7 @@ public class PaymentParticipantService {
 
     public PaymentParticipantService(PaymentOperationRepository operations, OrderPaymentRepository payments,
             WalletRepository wallets, WalletTransactionRepository ledger, VoucherRepository vouchers,
-            VoucherReservationRepository reservations, VNPayIntentService vnpay, ObjectMapper json,
+            VoucherReservationRepository reservations, VNPayIntentService vnpay, SepayIntentService sepay, ObjectMapper json,
             PlatformTransactionManager manager, EntityManager entityManager,
             @Value("${eatzy.payment.treasury-user-id:}") String treasuryUserId) {
         this.operations = operations;
@@ -51,6 +52,7 @@ public class PaymentParticipantService {
         this.vouchers = vouchers;
         this.reservations = reservations;
         this.vnpay = vnpay;
+        this.sepay = sepay;
         this.json = json;
         this.transaction = new TransactionTemplate(manager);
         // Commands own their receipt/ledger transaction; a caller's older snapshot must not defeat usage limits.
@@ -132,7 +134,7 @@ public class PaymentParticipantService {
         requireUser(req.getCustomerId());
         BigDecimal amount = money(req.getAmount(), false);
         String method = Objects.toString(req.getMethod(), "").toUpperCase(Locale.ROOT);
-        if (!Set.of("COD", "WALLET", "VNPAY").contains(method)) throw new Rejected("Unsupported payment method");
+        if (!Set.of("COD", "WALLET", "VNPAY", "SEPAY").contains(method)) throw new Rejected("Unsupported payment method");
         payment.setCustomerId(req.getCustomerId());
         payment.setAmount(amount);
         payment.setMethod(method);
@@ -145,6 +147,10 @@ public class PaymentParticipantService {
             }
             case "VNPAY" -> {
                 vnpay.initialize(payment, req.getIpAddress());
+                payment.setStatus("WAITING_PAYMENT");
+            }
+            case "SEPAY" -> {
+                sepay.initialize(payment);
                 payment.setStatus("WAITING_PAYMENT");
             }
             default -> payment.setStatus("UNPAID");
@@ -265,11 +271,15 @@ public class PaymentParticipantService {
     }
 
     private void post(OrderPayment payment, Wallet wallet, BigDecimal amount, TransactionType type) {
+        post(payment.getOrderId(), wallet, amount, type, type + " for order #" + payment.getOrderId());
+    }
+
+    private void post(Long orderId, Wallet wallet, BigDecimal amount, TransactionType type, String description) {
         if (amount.signum() == 0) return;
         wallet.setBalance(wallet.getBalance().add(amount));
         ledger.save(WalletTransaction.builder().wallet(wallet).amount(amount).balanceAfter(wallet.getBalance())
-                .transactionType(type).status("SUCCESS").orderId(payment.getOrderId())
-                .description(type + " for order #" + payment.getOrderId())
+                .transactionType(type).status("SUCCESS").orderId(orderId)
+                .description(description)
                 .createdAt(Instant.now()).transactionDate(Instant.now()).build());
     }
 
@@ -322,20 +332,44 @@ public class PaymentParticipantService {
                 // Failed browser returns are not proof that capture cannot complete; keep reconciliation open.
                 return Map.of("success", false, "terminal", false, "status", payment.getStatus(), "message", "Provider has not confirmed payment");
             }
-            // Provider money enters the system exactly once, on a verified durable payment intent.
-            Long treasury = treasuryId();
-            Map<Long, Wallet> locked = lockWallets(payment.isCancelled()
-                    ? List.of(treasury, payment.getCustomerId()) : List.of(treasury));
-            post(payment, locked.get(treasury), payment.getAmount(), TransactionType.PAYMENT_RECEIVED);
-            payment.setProviderTransaction(verified.get("vnp_TransactionNo"));
-            payment.setStatus("PAID");
-            if (payment.isCancelled()) {
-                post(payment, locked.get(treasury), payment.getAmount().negate(), TransactionType.REFUND);
-                post(payment, locked.get(payment.getCustomerId()), payment.getAmount(), TransactionType.REFUND);
-                payment.setStatus("REFUNDED");
-            }
+            capture(payment, verified.get("vnp_TransactionNo"));
             return result(payment);
         });
+    }
+
+    /**
+     * Provider money enters the system exactly once, on a verified durable payment intent. The caller holds
+     * the lock of the payment in its own transaction. After a cancellation it goes on to the customer.
+     */
+    void capture(OrderPayment payment, String providerTransaction) {
+        if (payment.getProviderTransaction() != null) throw new IllegalStateException("Payment was captured before");
+        Long treasury = treasuryId();
+        Map<Long, Wallet> locked = lockWallets(payment.isCancelled()
+                ? List.of(treasury, payment.getCustomerId()) : List.of(treasury));
+        post(payment, locked.get(treasury), payment.getAmount(), TransactionType.PAYMENT_RECEIVED);
+        payment.setProviderTransaction(providerTransaction);
+        payment.setStatus("PAID");
+        if (payment.isCancelled()) {
+            post(payment, locked.get(treasury), payment.getAmount().negate(), TransactionType.REFUND);
+            post(payment, locked.get(payment.getCustomerId()), payment.getAmount(), TransactionType.REFUND);
+            payment.setStatus("REFUNDED");
+        }
+    }
+
+    /** Money that came in for an order but does not pay it. The caller makes sure that it happens once. */
+    void creditCustomer(Long orderId, BigDecimal amount) {
+        OrderPayment payment = payments.findLockedByOrderId(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found"));
+        Long treasury = treasuryId();
+        Map<Long, Wallet> locked = lockWallets(List.of(treasury, payment.getCustomerId()));
+        post(payment, locked.get(treasury), amount, TransactionType.PAYMENT_RECEIVED);
+        post(payment, locked.get(treasury), amount.negate(), TransactionType.REFUND);
+        post(payment, locked.get(payment.getCustomerId()), amount, TransactionType.REFUND);
+    }
+
+    /** Money from outside for a wallet, not for an order. The caller makes sure that it happens once. */
+    void deposit(Long userId, BigDecimal amount, String description) {
+        post(null, lockWallets(List.of(userId)).get(userId), amount, TransactionType.DEPOSIT, description);
     }
 
     public Map<String, Object> status(Long orderId) {

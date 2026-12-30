@@ -59,13 +59,15 @@ public class OrderCleanupService {
     }
 
     @Scheduled(fixedRate = 300000)
-    public void cleanupExpiredVNPayOrders() {
+    public void cleanupUnpaidOrders() {
         long started = monotonic.getAsLong();
         try {
             Instant cutoff = Instant.now().minus(vnpayExpiryMinutes, ChronoUnit.MINUTES);
-            var candidates = orderRepository.findByPaymentMethodAndPaymentStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
-                    "VNPAY", "UNPAID", cutoff, page("createdAt"));
-            cancelBatch(candidates, OrderTimeout.PAYMENT, cutoff, "Payment window expired", started);
+            for (String method : OrderTimeout.PAID_FIRST) {
+                var candidates = orderRepository.findByPaymentMethodAndPaymentStatusAndRequestKeyIsNotNullAndCreatedAtBefore(
+                        method, "UNPAID", cutoff, page("createdAt"));
+                cancelBatch(candidates, OrderTimeout.PAYMENT, cutoff, "Payment window expired", started);
+            }
         } catch (Exception failure) {
             log.warn("Payment timeout scan deferred: failure={}", failure.getClass().getSimpleName());
         }

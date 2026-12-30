@@ -35,9 +35,14 @@ class PaymentParticipantIntegrationTest {
     @Autowired OrderPaymentRepository payments;
     @Autowired VoucherRepository vouchers;
     @Autowired VoucherReservationRepository reservations;
+    @Autowired BankTransferRepository transfers;
+    @Autowired BankTransferService bank;
+    @Autowired SepayIntentService sepay;
+    @Autowired WalletTopUpRepository topUpRows;
+    @Autowired WalletTopUpService topUps;
 
     @BeforeEach void setup() {
-        ledger.deleteAll();operations.deleteAll();reservations.deleteAll();payments.deleteAll();vouchers.deleteAll();wallets.deleteAll();
+        transfers.deleteAll();topUpRows.deleteAll();ledger.deleteAll();operations.deleteAll();reservations.deleteAll();payments.deleteAll();vouchers.deleteAll();wallets.deleteAll();
         for(long id:List.of(1L,7L,3L,99L)) wallets.saveAndFlush(Wallet.builder().userId(id)
                 .balance(new BigDecimal(id==99?"2000":"1000")).build());
     }
@@ -131,6 +136,144 @@ class PaymentParticipantIntegrationTest {
         assertThat(participant.status(10L).get("status")).isEqualTo("REFUNDED");assertThat(ledger.count()).isEqualTo(3);
     }
 
+    // ---- bank transfers through SePay
+    String code() { return payments.findById(10L).orElseThrow().getProviderReference(); }
+    byte[] transfer(long id,long amount,String content,String reference) {
+        return ("{\"id\":"+id+",\"gateway\":\"MBBank\",\"transactionDate\":\"2026-12-30 10:00:00\",\"accountNumber\":\"0000000001\",\"subAccount\":null,"
+                +"\"code\":null,\"content\":\""+content+"\",\"transferType\":\"in\",\"description\":\"\",\"transferAmount\":"+amount
+                +",\"accumulated\":0,\"referenceCode\":\""+reference+"\"}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    void webhook(byte[] body) {
+        long now=Instant.now().getEpochSecond();
+        bank.receiveWebhook(body,"sha256="+SepayIntentService.sign("synthetic-test-webhook-secret",now,body),Long.toString(now));
+    }
+    BankTransfer onlyTransfer() { assertThat(transfers.count()).isOne();return transfers.findAll().get(0); }
+
+    @Test void transferPaysTheOrderOnceHoweverOftenItIsSent() {
+        assertThat(execute("INITIATE","SEPAY").get("status")).isEqualTo("WAITING_PAYMENT");
+        assertThat(code()).matches("EATZY[2-9A-HJ-NP-Z]{10}");
+        var body=transfer(1,110,"MBVCB.123 "+code()+" chuyen tien","FT1");
+        webhook(body);webhook(body);
+        assertThat(participant.status(10L).get("status")).isEqualTo("PAID");
+        assertThat(balance(99)).isEqualByComparingTo("2110");assertThat(ledger.count()).isOne();
+        assertThat(onlyTransfer().getStatus()).isEqualTo(BankTransfer.Status.MATCHED);
+    }
+    @Test void reconciliationKnowsTheTransferOfTheWebhookByItsBankReference() throws Exception {
+        execute("INITIATE","SEPAY");webhook(transfer(1,110,code(),"FT2"));
+        var row=new ObjectMapper().readTree("{\"id\":\"a1b2c3d4-e5f6-7890-abcd-ef1234567890\",\"transaction_date\":\"2026-12-30 10:00:00\",\"account_number\":\"0000000001\","
+                +"\"va\":null,\"transfer_type\":\"in\",\"amount_in\":110,\"amount_out\":0,\"transaction_content\":\""+code()+"\",\"reference_number\":\"FT2\",\"code\":null}");
+        assertThat(bank.receive(SepayTransfer.fromApi(row))).isFalse();
+        assertThat(ledger.count()).isOne();
+    }
+    @Test void reconciliationPaysAnOrderWhoseWebhookWasLost() throws Exception {
+        execute("INITIATE","SEPAY");
+        var row=new ObjectMapper().readTree("{\"id\":\"uuid\",\"transaction_date\":\"2026-12-30 10:00:00\",\"account_number\":\"0000000001\",\"transfer_type\":\"in\","
+                +"\"amount_in\":110,\"transaction_content\":\"x "+code()+"\",\"reference_number\":\"FT3\"}");
+        assertThat(bank.receive(SepayTransfer.fromApi(row))).isTrue();
+        assertThat(participant.status(10L).get("status")).isEqualTo("PAID");
+    }
+    @Test void transferAfterTheOrderWasCancelledGoesToTheWalletOfTheCustomer() {
+        execute("INITIATE","SEPAY");execute("CANCEL","SEPAY");webhook(transfer(1,110,code(),"FT4"));
+        assertThat(balance(1)).isEqualByComparingTo("1110");assertThat(balance(99)).isEqualByComparingTo("2000");
+        assertThat(participant.status(10L).get("status")).isEqualTo("REFUNDED");
+        assertThat(onlyTransfer().getStatus()).isEqualTo(BankTransfer.Status.REFUNDED);
+    }
+    @Test void wrongAmountPaysNothingAndCanBeReturnedToTheCustomerOnce() {
+        execute("INITIATE","SEPAY");webhook(transfer(1,100,code(),"FT5"));
+        assertThat(participant.status(10L).get("status")).isEqualTo("WAITING_PAYMENT");assertThat(ledger.count()).isZero();
+        assertThat(bank.describe(10L,1L).needsReview()).isTrue();
+        long id=onlyTransfer().getId();bank.resolve(id,true,"returned");
+        assertThat(balance(1)).isEqualByComparingTo("1100");assertThat(balance(99)).isEqualByComparingTo("2000");
+        assertThatThrownBy(()->bank.resolve(id,true,null)).hasMessageContaining("409");
+        assertThat(balance(1)).isEqualByComparingTo("1100");
+    }
+    @Test void secondTransferForAPaidOrderIsKeptForAnAdmin() {
+        execute("INITIATE","SEPAY");webhook(transfer(1,110,code(),"FT6"));webhook(transfer(2,110,code(),"FT7"));
+        assertThat(balance(99)).isEqualByComparingTo("2110");
+        assertThat(transfers.findAll()).extracting(BankTransfer::getStatus)
+                .containsExactlyInAnyOrder(BankTransfer.Status.MATCHED,BankTransfer.Status.NEEDS_REVIEW);
+    }
+    @Test void transferWithoutACodeIsStoredButPaysNothing() {
+        execute("INITIATE","SEPAY");webhook(transfer(1,110,"tien an trua","FT8"));
+        assertThat(onlyTransfer().getStatus()).isEqualTo(BankTransfer.Status.UNMATCHED);
+        assertThat(participant.status(10L).get("status")).isEqualTo("WAITING_PAYMENT");
+    }
+    @Test void forgedOldOrChangedWebhooksAreRejected() {
+        execute("INITIATE","SEPAY");var body=transfer(1,110,code(),"FT9");long now=Instant.now().getEpochSecond();
+        var signature="sha256="+SepayIntentService.sign("synthetic-test-webhook-secret",now,body);
+        assertThatThrownBy(()->bank.receiveWebhook(body,"sha256="+"0".repeat(64),Long.toString(now))).hasMessageContaining("401");
+        assertThatThrownBy(()->bank.receiveWebhook(body,null,null)).hasMessageContaining("401");
+        assertThatThrownBy(()->bank.receiveWebhook(transfer(1,110,code(),"FT0"),signature,Long.toString(now))).hasMessageContaining("401");
+        assertThatThrownBy(()->bank.receiveWebhook(body,"sha256="+SepayIntentService.sign("synthetic-test-webhook-secret",now-600,body),Long.toString(now-600))).hasMessageContaining("401");
+        assertThat(transfers.count()).isZero();
+    }
+    @Test void paymentPageIsOnlyForTheCustomerOfTheOrder() {
+        execute("INITIATE","SEPAY");var page=bank.describe(10L,1L);
+        assertThat(page.transfer().content()).isEqualTo(code());assertThat(page.transfer().qrUrl()).contains("acc=0000000001").contains("amount=110").contains("des="+code());
+        assertThatThrownBy(()->bank.describe(10L,2L)).hasMessageContaining("404");
+        webhook(transfer(1,110,code(),"FT10"));assertThat(bank.describe(10L,1L).transfer()).isNull();
+    }
+    @Test void sameTransferAtTheSameMomentIsBookedOnce() throws Exception {
+        execute("INITIATE","SEPAY");var body=transfer(1,110,code(),"FT11");
+        var pool=Executors.newFixedThreadPool(4);var go=new CountDownLatch(1);
+        try {
+            List<Future<?>> all=new ArrayList<>();
+            for(int i=0;i<4;i++) all.add(pool.submit(()->{go.await();webhook(body);return null;}));
+            go.countDown();for(var one:all) one.get(20,TimeUnit.SECONDS);
+        } finally {pool.shutdownNow();}
+        assertThat(balance(99)).isEqualByComparingTo("2110");assertThat(transfers.count()).isOne();
+    }
+
+    // ---- top-ups of a wallet
+    com.eatzy.payment.dto.response.ResTopUpDTO topUp(long user,long amount) { return topUps.start(user,BigDecimal.valueOf(amount)); }
+
+    @Test void topUpGoesToTheWalletOnceHoweverOftenTheTransferIsSent() {
+        var asked=topUp(7,50_000);
+        assertThat(asked.status()).isEqualTo("WAITING_PAYMENT");assertThat(asked.transfer().qrUrl()).contains("amount=50000");
+        var body=transfer(1,50_000,"MBVCB.9 "+asked.transfer().content()+" nap vi","TU1");webhook(body);webhook(body);
+        assertThat(balance(7)).isEqualByComparingTo("51000");assertThat(balance(99)).isEqualByComparingTo("2000");
+        var entry=ledger.findAll().get(0);assertThat(ledger.count()).isOne();
+        assertThat(entry.getTransactionType()).isEqualTo(com.eatzy.payment.domain.enums.TransactionType.DEPOSIT);
+        assertThat(entry.getOrderId()).isNull();assertThat(entry.getBalanceAfter()).isEqualByComparingTo("51000");
+        assertThat(onlyTransfer().getStatus()).isEqualTo(BankTransfer.Status.MATCHED);
+        var paid=topUps.get(asked.id(),7L);assertThat(paid.status()).isEqualTo("PAID");assertThat(paid.transfer()).isNull();
+    }
+    @Test void topUpMakesTheWalletOfSomebodyWhoHasNone() {
+        webhook(transfer(1,20_000,topUp(55,20_000).transfer().content(),"TU2"));assertThat(balance(55)).isEqualByComparingTo("20000");
+    }
+    @Test void topUpThatIsPaidLateStillGoesToTheWallet() {
+        var asked=topUp(7,50_000);var row=topUpRows.findById(asked.id()).orElseThrow();row.setExpiresAt(Instant.now().minusSeconds(1));topUpRows.saveAndFlush(row);
+        assertThat(topUps.get(asked.id(),7L).status()).isEqualTo("EXPIRED");assertThat(topUps.get(asked.id(),7L).transfer()).isNull();
+        webhook(transfer(1,50_000,asked.transfer().content(),"TU3"));
+        assertThat(balance(7)).isEqualByComparingTo("51000");assertThat(topUps.get(asked.id(),7L).status()).isEqualTo("PAID");
+    }
+    @Test void topUpOfAnotherAmountWaitsForAnAdminWhoCanPutItIntoTheWalletOnce() {
+        var asked=topUp(7,50_000);webhook(transfer(1,40_000,asked.transfer().content(),"TU4"));
+        assertThat(balance(7)).isEqualByComparingTo("1000");assertThat(topUps.get(asked.id(),7L).needsReview()).isTrue();
+        var row=onlyTransfer();assertThat(row.getStatus()).isEqualTo(BankTransfer.Status.NEEDS_REVIEW);
+        bank.resolve(row.getId(),true,null);assertThat(balance(7)).isEqualByComparingTo("41000");
+        assertThat(topUps.get(asked.id(),7L).status()).isEqualTo("PAID");assertThat(topUps.get(asked.id(),7L).amount()).isEqualByComparingTo("40000");
+        assertThatThrownBy(()->bank.resolve(row.getId(),true,null)).hasMessageContaining("409");assertThat(balance(7)).isEqualByComparingTo("41000");
+    }
+    @Test void secondTransferForTheSameTopUpIsKeptForAnAdmin() {
+        var content=topUp(7,50_000).transfer().content();webhook(transfer(1,50_000,content,"TU5"));webhook(transfer(2,50_000,content,"TU6"));
+        assertThat(balance(7)).isEqualByComparingTo("51000");
+        assertThat(transfers.findAll()).extracting(BankTransfer::getStatus).containsExactlyInAnyOrder(BankTransfer.Status.MATCHED,BankTransfer.Status.NEEDS_REVIEW);
+    }
+    @Test void sameTopUpIsShownAgainAndOnlyToItsOwner() {
+        var first=topUp(7,50_000);
+        assertThat(topUp(7,50_000).id()).isEqualTo(first.id());assertThat(topUp(7,60_000).id()).isNotEqualTo(first.id());
+        assertThat(topUp(1,50_000).id()).isNotEqualTo(first.id());
+        assertThatThrownBy(()->topUps.get(first.id(),1L)).hasMessageContaining("404");
+    }
+    @Test void topUpsHaveLimits() {
+        for(long amount:new long[]{-50_000,0,9_999,100_000_001}) assertThatThrownBy(()->topUp(7,amount)).hasMessageContaining("400");
+        assertThatThrownBy(()->topUps.start(7L,null)).hasMessageContaining("400");
+        assertThatThrownBy(()->topUps.start(7L,new BigDecimal("10000.5"))).hasMessageContaining("400");
+        for(int i=0;i<10;i++) topUp(7,10_000+i);
+        assertThatThrownBy(()->topUp(7,20_000)).hasMessageContaining("429");
+    }
+
     @Configuration @EnableTransactionManagement
     @EnableJpaRepositories(basePackageClasses=WalletRepository.class)
     static class Config {
@@ -145,10 +288,22 @@ class PaymentParticipantIntegrationTest {
             var c=new VNPayConfiguration();c.setUrl("https://sandbox.example.test/pay");c.setTmnCode("TESTMERCHANT");
             c.setHashSecret("synthetic-test-signing-key");c.setReturnUrl("https://example.test/return");return new VNPayIntentService(c);
         }
+        static SepayIntentService sepay() {
+            var c=new com.eatzy.payment.config.SepayConfiguration();c.setAccountNumber("0000000001");c.setAccountName("EATZY TEST");
+            c.setBankCode("MB");c.setWebhookSecret("synthetic-test-webhook-secret");return new SepayIntentService(c);
+        }
+        @Bean SepayIntentService sepayIntent(){return sepay();}
+        @Bean WalletTopUpService walletTopUps(WalletTopUpRepository topUps,BankTransferRepository transfers,SepayIntentService intents) {
+            return new WalletTopUpService(topUps,transfers,intents);
+        }
+        @Bean BankTransferService bankTransfers(BankTransferRepository transfers,OrderPaymentRepository payments,WalletTopUpRepository topUps,
+                PaymentParticipantService participant,SepayIntentService intents,PlatformTransactionManager manager) {
+            return new BankTransferService(transfers,payments,topUps,participant,intents,new ObjectMapper().findAndRegisterModules(),manager);
+        }
         @Bean PaymentParticipantService participant(PaymentOperationRepository ops,OrderPaymentRepository payments,
                 WalletRepository wallets,WalletTransactionRepository ledger,VoucherRepository vouchers,VoucherReservationRepository reservations,
                 VNPayIntentService provider,PlatformTransactionManager manager,EntityManagerFactory emf) {
-            return new PaymentParticipantService(ops,payments,wallets,ledger,vouchers,reservations,provider,
+            return new PaymentParticipantService(ops,payments,wallets,ledger,vouchers,reservations,provider,sepay(),
                     new ObjectMapper().findAndRegisterModules(),manager,SharedEntityManagerCreator.createSharedEntityManager(emf),"99");
         }
     }

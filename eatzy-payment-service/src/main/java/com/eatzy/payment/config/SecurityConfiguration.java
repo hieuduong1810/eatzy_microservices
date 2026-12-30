@@ -33,6 +33,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/internal/payment/**", "/api/v1/payment/internal/**").hasAuthority("ROLE_INTERNAL_ORDER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/payment/vnpay/callback").permitAll()
+                        // Signed by SePay, checked before anything is read from it.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payment/sepay/webhook").permitAll()
                         .requestMatchers("/api/v1/payment/initiate", "/api/v1/payment/refund", "/api/v1/payment/cod/delivery",
                                 "/api/v1/wallet-transactions/deposit", "/api/v1/wallet-transactions/withdraw").denyAll()
                         // Read-only quotes are not financial commands.

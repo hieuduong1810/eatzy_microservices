@@ -43,6 +43,14 @@ class PaymentSecurityBoundaryTest {
         mvc.perform(post("/api/v1/internal/payment/operations/key").header("X-Eatzy-Service","eatzy-order-service")
                 .header("X-Eatzy-Service-Token","forged")).andExpect(status().isUnauthorized());
     }
+    @Test void sepayReachesItsWebhookWithoutAnAccountButNothingElse() throws Exception {
+        mvc.perform(post("/api/v1/payment/sepay/webhook")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/payment/sepay/orders/10")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/payment/sepay/top-ups")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/payment/sepay/top-ups/1")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/payment/sepay/transfers")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/payment/sepay/transfers/1/resolve")).andExpect(status().isUnauthorized());
+    }
     @Configuration @EnableWebSecurity @EnableWebMvc static class Config {@Bean Endpoint endpoint(){return new Endpoint();}}
     @RestController static class Endpoint {@PostMapping("/**") String command(){return "ok";}}
 }

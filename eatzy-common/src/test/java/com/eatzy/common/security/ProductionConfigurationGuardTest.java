@@ -65,6 +65,24 @@ class ProductionConfigurationGuardTest {
         env.withProperty("VNPAY_TMN_CODE", "sandbox");
         assertThatThrownBy(guard::afterSingletonsInstantiated).hasMessageContaining("VNPAY_HASH_SECRET");
     }
+
+    @Test
+    void bankTransfersAreOptionalButNeverHalfSetUp() {
+        var env = enabled()
+                .withProperty("spring.application.name", "eatzy-payment-service")
+                .withProperty("DB_USERNAME", "audit")
+                .withProperty("DB_PASSWORD", "synthetic-long-password")
+                .withProperty("EATZY_INTERNAL_TOKEN", "s".repeat(32))
+                .withProperty("PAYMENT_TREASURY_USER_ID", "16")
+                .withProperty("eatzy.payment.vnpay-required", "false")
+                .withProperty("SEPAY_ACCOUNT_NUMBER", "0000000000");
+        var guard = new ProductionConfigurationGuard(env);
+        assertThatThrownBy(guard::afterSingletonsInstantiated)
+                .hasMessageContaining("SEPAY_ACCOUNT_NAME").hasMessageContaining("SEPAY_WEBHOOK_SECRET");
+        env.withProperty("SEPAY_ACCOUNT_NAME", "TEST").withProperty("SEPAY_BANK_CODE", "MB")
+                .withProperty("SEPAY_WEBHOOK_SECRET", "synthetic-secret-1234");
+        assertThatCode(guard::afterSingletonsInstantiated).doesNotThrowAnyException();
+    }
     @Test void authCannotUseBundledOrWeakProductionSigningConfiguration(){
         var env=enabled().withProperty("spring.application.name","eatzy-auth-service")
             .withProperty("DB_USERNAME","audit").withProperty("DB_PASSWORD","synthetic-long-password")

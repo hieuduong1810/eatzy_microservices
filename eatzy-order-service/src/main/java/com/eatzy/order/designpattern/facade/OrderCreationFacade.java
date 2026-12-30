@@ -127,7 +127,7 @@ public class OrderCreationFacade {
                         .distanceSnapshot(context.getDistance())
                         .orderItems(context.getOrderItems())
                         .build();
-        if (!Set.of("COD", "WALLET", "VNPAY").contains(order.getPaymentMethod()))
+        if (!Set.of("COD", "WALLET", "VNPAY", "SEPAY").contains(order.getPaymentMethod()))
             throw new IdInvalidException("Unsupported payment method");
         Object owner = context.getRestaurantData().get("ownerId");
         if (owner == null)

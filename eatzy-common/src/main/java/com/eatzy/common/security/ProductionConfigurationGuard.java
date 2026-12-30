@@ -32,6 +32,14 @@ public class ProductionConfigurationGuard implements SmartInitializingSingleton 
                 require("VNPAY_HASH_SECRET", 32, missing);
                 require("VNPAY_TMN_CODE", 1, missing);
             }
+            // Bank transfers are optional, but not half set up: customers would pay with nobody hearing of it
+            if (java.util.stream.Stream.of("SEPAY_ACCOUNT_NUMBER", "SEPAY_ACCOUNT_NAME", "SEPAY_BANK_CODE", "SEPAY_WEBHOOK_SECRET", "SEPAY_API_TOKEN")
+                    .anyMatch(name -> !env.getProperty(name, "").isEmpty())) {
+                require("SEPAY_ACCOUNT_NUMBER", 6, missing);
+                require("SEPAY_ACCOUNT_NAME", 1, missing);
+                require("SEPAY_BANK_CODE", 2, missing);
+                require("SEPAY_WEBHOOK_SECRET", 16, missing);
+            }
             String treasury = env.getProperty("PAYMENT_TREASURY_USER_ID", "");
             try {
                 if (Long.parseLong(treasury) <= 0) missing.add("PAYMENT_TREASURY_USER_ID");

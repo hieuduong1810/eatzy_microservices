@@ -176,10 +176,24 @@ class OrderCleanupConcurrencyIntegrationTest {
         var o = order("PENDING"); o.setPaymentMethod("VNPAY"); orders.saveAndFlush(o);
         afterSelection("CreatedAtBefore", () -> {
             var current = orders.findById(o.getId()).orElseThrow(); current.setPaymentStatus("PAID"); orders.saveAndFlush(current);
-        }, cleanup::cleanupExpiredVNPayOrders);
+        }, cleanup::cleanupUnpaidOrders);
         var current = orders.findById(o.getId()).orElseThrow();
         assertThat(current.getPaymentStatus()).isEqualTo("PAID"); assertThat(current.getOrderStatus()).isEqualTo("PENDING");
         assertThat(operations.count()).isZero(); verifyNoInteractions(payment);
+    }
+    @Test void unpaidTransferExpiresLikeEveryOnlinePayment() {
+        var o = order("PENDING"); o.setPaymentMethod("SEPAY"); orders.saveAndFlush(o);
+        cleanup.cleanupUnpaidOrders();
+        assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
+    }
+    @Test void theTimeToPayDoesNotCountAgainstTheRestaurant() {
+        var o = order("PENDING"); o.setPaymentMethod("SEPAY"); o.setPaymentStatus("PAID");
+        o.setCreatedAt(Instant.now().minusSeconds(20 * 60)); orders.saveAndFlush(o);
+        cleanup.autoCancelStaleOrders();
+        assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("PENDING");
+        o = orders.findById(o.getId()).orElseThrow(); o.setCreatedAt(Instant.now().minusSeconds(31 * 60)); orders.saveAndFlush(o);
+        cleanup.autoCancelStaleOrders();
+        assertThat(orders.findById(o.getId()).orElseThrow().getOrderStatus()).isEqualTo("REJECTED");
     }
     @Test void refreshedPreparingTimeMustNotBeCancelledUsingTheOldSearchDeadline() {
         var o = order("PREPARING");

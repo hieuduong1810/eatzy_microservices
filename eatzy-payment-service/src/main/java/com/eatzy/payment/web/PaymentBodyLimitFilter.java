@@ -17,6 +17,7 @@ public class PaymentBodyLimitFilter extends BoundedJsonBodyFilter {
         return !Set.of("POST", "PUT", "PATCH").contains(request.getMethod())
                 || !(path.equals("/api/v1/vouchers") || path.startsWith("/api/v1/vouchers/")
                 || path.equals("/api/v1/payment/calculate-discount")
+                || path.startsWith("/api/v1/payment/sepay/")
                 || path.startsWith("/api/v1/internal/payment/") || path.startsWith("/api/v1/payment/internal/"));
     }
 }
