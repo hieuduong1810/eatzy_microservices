@@ -18,7 +18,8 @@ class RestaurantApprovalDeliveryTest {
     WebSocketService socket = mock(WebSocketService.class);
     RestaurantEventListener listener =
             new RestaurantEventListener(
-                    mail, socket, mock(NotificationFactory.class), auth);
+                    mail, socket, mock(NotificationFactory.class), auth,
+                    mock(com.eatzy.communication.push.PushService.class));
 
     Map<String, Object> event() {
         return Map.of(

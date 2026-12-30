@@ -1,5 +1,8 @@
 package com.eatzy.communication.kafka;
 
+import com.eatzy.communication.push.PushApp;
+import com.eatzy.communication.push.PushNews;
+import com.eatzy.communication.push.PushService;
 import com.eatzy.common.email.Email;
 import com.eatzy.common.email.EmailFactory;
 import com.eatzy.common.event.RestaurantApprovedEvent;
@@ -32,15 +35,17 @@ public class RestaurantEventListener {
     private final WebSocketService webSocketService;
     private final NotificationFactory notificationFactory;
     private final com.eatzy.communication.designpattern.adapter.AuthServiceClient auth;
+    private final PushService push;
 
     public RestaurantEventListener(EmailSenderService emailSenderService,
                                     WebSocketService webSocketService,
                                     NotificationFactory notificationFactory,
-                                    com.eatzy.communication.designpattern.adapter.AuthServiceClient auth) {
+                                    com.eatzy.communication.designpattern.adapter.AuthServiceClient auth, PushService push) {
         this.emailSenderService = emailSenderService;
         this.webSocketService = webSocketService;
         this.notificationFactory = notificationFactory;
         this.auth=auth;
+        this.push=push;
     }
 
     @KafkaListener(topics = "restaurant-events", groupId = "communication-group",
@@ -83,6 +88,9 @@ public class RestaurantEventListener {
                     "SUCCESS"
             );
             webSocketService.pushNotification(notification, deliveryKey, event.getOwnerId());
+            push.tell(event.getOwnerId(), deliveryKey, new PushNews(PushApp.RESTAURANT, "store-" + event.getRestaurantId(),
+                    "Your store was approved", event.getRestaurantName() + " can take orders now.", PushApp.RESTAURANT.home(),
+                    java.time.Duration.ofDays(1)));
             log.info("Processed notification for restaurant {}", event.getRestaurantId());
         } catch (Exception e) {
             log.warn("⚠️ Failed to push WebSocket notification for restaurant {}: {}",

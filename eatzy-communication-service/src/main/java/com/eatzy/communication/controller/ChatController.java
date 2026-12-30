@@ -1,5 +1,8 @@
 package com.eatzy.communication.controller;
 
+import com.eatzy.communication.push.OrderNews;
+import com.eatzy.communication.push.PushApp;
+import com.eatzy.communication.push.PushService;
 import com.eatzy.communication.designpattern.adapter.OrderServiceClient;
 import com.eatzy.communication.designpattern.factory.ChatNotification;
 import com.eatzy.communication.designpattern.factory.NotificationFactory;
@@ -31,13 +34,15 @@ public class ChatController {
     private final OrderServiceClient orderServiceClient;
 
     private final NotificationFactory notificationFactory;
+    private final PushService push;
 
     public ChatController(WebSocketService webSocketService, ChatMessageService chatMessageService,
-            OrderServiceClient orderServiceClient, NotificationFactory notificationFactory) {
+            OrderServiceClient orderServiceClient, NotificationFactory notificationFactory, PushService push) {
         this.webSocketService = webSocketService;
         this.chatMessageService = chatMessageService;
         this.orderServiceClient = orderServiceClient;
         this.notificationFactory = notificationFactory;
+        this.push = push;
     }
 
     @MessageMapping("/chat/{orderId}")
@@ -90,6 +95,10 @@ public class ChatController {
 
         // Persist before realtime delivery. A storage failure must never be acknowledged as a sent message.
         chatMessageService.saveMessage(message);
+
+        // For a phone on which the app is closed. Before the live delivery, which may fail
+        push.tell(message.getRecipientId(), "chat:" + java.util.UUID.randomUUID(), OrderNews.forMessage(
+                isCustomer ? PushApp.DRIVER : PushApp.CUSTOMER, orderId, message.getSenderName(), message.getMessage()));
 
         // Push via Factory
         if (customerEmail != null && message.getSenderType().equals("DRIVER")) {

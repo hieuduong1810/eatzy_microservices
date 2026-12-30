@@ -1,5 +1,8 @@
 package com.eatzy.communication.kafka;
 
+import com.eatzy.communication.push.OrderNews;
+import com.eatzy.communication.push.PushApp;
+import com.eatzy.communication.push.PushService;
 import com.eatzy.common.event.OrderDeliveredEvent;
 import com.eatzy.communication.designpattern.adapter.AuthServiceClient;
 import com.eatzy.communication.designpattern.factory.NotificationFactory;
@@ -27,13 +30,15 @@ public class OrderEventListener {
     private final com.eatzy.communication.service.RedisChatService redisChatService;
 
     private final NotificationFactory notificationFactory;
+    private final PushService push;
 
-    public OrderEventListener(WebSocketService webSocketService, AuthServiceClient authServiceClient, com.eatzy.communication.designpattern.adapter.RestaurantServiceClient restaurantServiceClient, com.eatzy.communication.service.RedisChatService redisChatService, NotificationFactory notificationFactory) {
+    public OrderEventListener(WebSocketService webSocketService, AuthServiceClient authServiceClient, com.eatzy.communication.designpattern.adapter.RestaurantServiceClient restaurantServiceClient, com.eatzy.communication.service.RedisChatService redisChatService, NotificationFactory notificationFactory, PushService push) {
         this.webSocketService = webSocketService;
         this.authServiceClient = authServiceClient;
         this.restaurantServiceClient = restaurantServiceClient;
         this.redisChatService = redisChatService;
         this.notificationFactory = notificationFactory;
+        this.push = push;
     }
 
     @KafkaListener(topics = "order-events", groupId = "communication-group", containerFactory = "kafkaListenerContainerFactory")
@@ -74,21 +79,29 @@ public class OrderEventListener {
 
             var recipients = new java.util.HashSet<Long>();
             var failures = new java.util.ArrayList<RuntimeException>();
+            // The names in it are only for the words of the pushes
+            var pushed = new java.util.LinkedHashMap<PushApp, Long>();
+            Map<String, Object> restaurant = null;
             notifyUser(customerId, orderId, status, message, record, deliveryKey, recipients, failures);
+            pushed.put(PushApp.CUSTOMER, customerId);
 
             // A missing owner must reach DLT, but must not erase delivery to known recipients.
             if (restaurantId != null) {
                 try {
                     Map<String, Object> restData = restaurantServiceClient.getRestaurantById(restaurantId);
+                    restaurant = restData;
                     Long ownerId = restData == null ? null : getLongValue(restData, "ownerId");
                     if (ownerId == null)
                         throw new IllegalStateException("Restaurant owner identity unavailable");
+                    pushed.put(PushApp.RESTAURANT, ownerId);
                     notifyUser(ownerId, orderId, status, message, record, deliveryKey, recipients, failures);
                 } catch (RuntimeException e) {
                     failures.add(e);
                 }
             }
             notifyUser(driverId, orderId, status, message, record, deliveryKey, recipients, failures);
+            pushed.put(PushApp.DRIVER, driverId);
+            push(pushed, orderId, status, record, restaurant, deliveryKey);
             if (!failures.isEmpty()) {
                 var unavailable = new IllegalStateException("One or more notification recipients unavailable");
                 failures.forEach(unavailable::addSuppressed);
@@ -104,6 +117,31 @@ public class OrderEventListener {
             log.error("Error processing order event: {}", e.getMessage(), e);
             throw new IllegalStateException("Notification processing must be retried",e);
         }
+    }
+
+    /** Never fails the event: at worst a phone stays silent. */
+    private void push(Map<PushApp, Long> users, long orderId, String status, Map<String, Object> record,
+            Map<String, Object> restaurant, String deliveryKey) {
+        try {
+            var change = new OrderNews.Change(orderId, text(record, "action"), text(record, "previousStatus"), status,
+                    text(restaurant, "name"), driverName(users.get(PushApp.DRIVER), status),
+                    record.get("totalAmount") == null ? null : new java.math.BigDecimal(record.get("totalAmount").toString()),
+                    Boolean.TRUE.equals(record.get("paidOnline")));
+            push.tell(users.get(PushApp.CUSTOMER), deliveryKey, OrderNews.forCustomer(change));
+            push.tell(users.get(PushApp.RESTAURANT), deliveryKey, OrderNews.forRestaurant(change));
+            push.tell(users.get(PushApp.DRIVER), deliveryKey, OrderNews.forDriver(change));
+        } catch (RuntimeException failure) {
+            log.warn("Order push skipped: orderId={}, failure={}", orderId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private String driverName(Long driverId, String status) {
+        if (driverId == null || !java.util.Set.of("DRIVER_ASSIGNED", "PICKED_UP", "ARRIVED").contains(status)) return null;
+        return text(authServiceClient.getUserById(driverId), "name");
+    }
+
+    private static String text(Map<String, Object> map, String key) {
+        return map != null && map.get(key) instanceof String value ? value : null;
     }
 
     private void notifyUser(Long userId, Long orderId, String status, String message,

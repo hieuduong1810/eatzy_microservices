@@ -472,13 +472,16 @@ public class OrderSagaService {
                                 return;
                             }
                             order.setPaymentStatus(paymentStatus);
-                            events.publishOrderCreated(
+                            var created =
                                     new OrderCreatedEvent(
                                             order.getId(),
                                             order.getCustomerId(),
                                             order.getRestaurantId(),
                                             order.getTotalAmount(),
-                                            order.getOrderStatus()));
+                                            order.getOrderStatus());
+                            created.setPaidOnline(
+                                    OrderTimeout.PAID_FIRST.contains(order.getPaymentMethod()));
+                            events.publishOrderCreated(created);
                             events.publishTrackPlaceOrder(
                                     order.getCustomerId(), order.getRestaurantId());
                         }
@@ -536,8 +539,8 @@ public class OrderSagaService {
                                 OrderStatusEvents.record(
                                         order, "CANCEL".equals(op.getAction()) ? null : previous));
                     boolean isTimeout = "TIMEOUT_DRIVER".equals(op.getAction());
-                    if (!"INITIATE".equals(op.getAction()))
-                        events.publishOrderStatusChanged(
+                    if (!"INITIATE".equals(op.getAction())) {
+                        var changed =
                                 new OrderStatusChangedEvent(
                                         order.getId(),
                                         previous,
@@ -548,7 +551,10 @@ public class OrderSagaService {
                                         isTimeout ? command(claim, "driverId") : order.getDriverId(),
                                         isTimeout
                                                 ? "Tài xế không trả lời, hệ thống đang tìm tài xế khác"
-                                                : "Order operation completed"));
+                                                : "Order operation completed");
+                        changed.setAction(op.getAction());
+                        events.publishOrderStatusChanged(changed);
+                    }
                 });
     }
 }

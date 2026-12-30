@@ -63,3 +63,7 @@ app:
   services:
     auth-service-url: http://eatzy-auth-service
     order-service-url: http://eatzy-order-service
+
+# Push notifications while an app is closed: docs/PUSH_NOTIFICATIONS.md. Empty turns them off.
+fcm:
+  service-account-base64: ${FCM_SERVICE_ACCOUNT_BASE64:}

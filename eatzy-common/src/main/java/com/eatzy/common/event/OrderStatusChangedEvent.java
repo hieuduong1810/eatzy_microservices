@@ -12,6 +12,8 @@ public class OrderStatusChangedEvent implements Serializable {
     private Long restaurantId;
     private Long driverId;
     private String message;
+    /** What was done to the order, such as RESERVE_DRIVER: the status stays the same while a driver is asked. */
+    private String action;
 
     public OrderStatusChangedEvent() {
     }
@@ -41,6 +43,8 @@ public class OrderStatusChangedEvent implements Serializable {
     public void setDriverId(Long driverId) { this.driverId = driverId; }
     public String getMessage() { return message; }
     public void setMessage(String message) { this.message = message; }
+    public String getAction() { return action; }
+    public void setAction(String action) { this.action = action; }
 
     @Override
     public String toString() {

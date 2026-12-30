@@ -11,6 +11,8 @@ public class OrderCreatedEvent implements Serializable {
     private Long restaurantId;
     private BigDecimal totalAmount;
     private String orderStatus;
+    /** The customer paid at a bank before the restaurant heard of the order. */
+    private boolean paidOnline;
 
     public OrderCreatedEvent() {
     }
@@ -33,6 +35,8 @@ public class OrderCreatedEvent implements Serializable {
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
     public String getOrderStatus() { return orderStatus; }
     public void setOrderStatus(String orderStatus) { this.orderStatus = orderStatus; }
+    public boolean isPaidOnline() { return paidOnline; }
+    public void setPaidOnline(boolean paidOnline) { this.paidOnline = paidOnline; }
 
     @Override
     public String toString() {

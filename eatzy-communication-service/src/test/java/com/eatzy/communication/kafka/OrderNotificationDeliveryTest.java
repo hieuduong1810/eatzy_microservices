@@ -14,8 +14,9 @@ class OrderNotificationDeliveryTest {
     AuthServiceClient auth = mock(AuthServiceClient.class);
     RestaurantServiceClient restaurants = mock(RestaurantServiceClient.class);
     WebSocketService socket = mock(WebSocketService.class);
+    com.eatzy.communication.push.PushService push = mock(com.eatzy.communication.push.PushService.class);
     OrderEventListener listener = new OrderEventListener(socket, auth, restaurants,
-            mock(RedisChatService.class), new NotificationFactory(List.of(new OrderNotificationCreator())));
+            mock(RedisChatService.class), new NotificationFactory(List.of(new OrderNotificationCreator())), push);
     ConsumerRecord<String, Object> delivery() {
         return new ConsumerRecord<>("order-events", 0, 42, "order:1", Map.of(
                 "orderId", 1, "customerId", 10, "restaurantId", 20, "driverId", 30, "newStatus", "DRIVER_ASSIGNED"));
@@ -74,6 +75,22 @@ class OrderNotificationDeliveryTest {
         verify(socket, times(2)).pushNotification(notifications.capture(), eq("kafka:order-events:0:42"), anyLong());
         assertThat(notifications.getAllValues()).allSatisfy(notification ->
                 assertThat(((OrderNotification) notification).getOrderStatus()).isEqualTo("DELIVERED"));
+    }
+    @Test
+    void aPhoneHearsOfTheOrderInTheWordsOfItsApp() {
+        when(auth.getUserById(10L)).thenReturn(Map.of("id", 10L, "email", "customer@example.test"));
+        when(auth.getUserById(30L)).thenReturn(Map.of("id", 30L, "email", "driver@example.test", "name", "An"));
+        when(auth.getUserById(40L)).thenReturn(Map.of("id", 40L, "email", "owner@example.test"));
+        when(restaurants.getRestaurantById(20L)).thenReturn(Map.of("ownerId", 40, "name", "Phở Lý"));
+        listener.handleOrderEvents(new ConsumerRecord<>("order-events", 0, 42, "order:1", Map.of("orderId", 1, "customerId", 10,
+                "restaurantId", 20, "driverId", 30, "previousStatus", "PREPARING", "newStatus", "DRIVER_ASSIGNED", "action", "ACCEPT_DRIVER")));
+        var news = org.mockito.ArgumentCaptor.forClass(com.eatzy.communication.push.PushNews.class);
+        verify(push).tell(eq(10L), eq("kafka:order-events:0:42"), news.capture());
+        assertThat(news.getValue().title()).isEqualTo("Đã có tài xế");
+        assertThat(news.getValue().body()).isEqualTo("An đang tới Phở Lý lấy món.");
+        assertThat(news.getValue().url()).isEqualTo("eatzy-customer://home?order=1");
+        verify(push).tell(eq(40L), anyString(), argThat(told -> told.title().equals("Driver found for order #1")));
+        verify(push).tell(30L, "kafka:order-events:0:42", null);
     }
     @Test
     void sameAccountInMultipleOrderRolesReceivesOnlyOneNotification() {

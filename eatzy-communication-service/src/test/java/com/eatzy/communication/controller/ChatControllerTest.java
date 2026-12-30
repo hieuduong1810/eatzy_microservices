@@ -17,7 +17,8 @@ class ChatControllerTest {
     ChatMessageService messages = mock(ChatMessageService.class);
     OrderServiceClient orders = mock(OrderServiceClient.class);
     NotificationFactory factory = mock(NotificationFactory.class);
-    ChatController controller = new ChatController(sockets, messages, orders, factory);
+    com.eatzy.communication.push.PushService push = mock(com.eatzy.communication.push.PushService.class);
+    ChatController controller = new ChatController(sockets, messages, orders, factory, push);
     ChatMessageDTO message;
 
     @BeforeEach
@@ -47,7 +48,7 @@ class ChatControllerTest {
         doThrow(new IllegalStateException("Redis unavailable")).when(messages).saveMessage(any());
         assertThatThrownBy(() -> controller.handleChatMessage(10L, message, () -> "a@example.test"))
                 .isInstanceOf(IllegalStateException.class);
-        verifyNoInteractions(sockets, factory);
+        verifyNoInteractions(sockets, factory, push);
     }
 
     @Test
