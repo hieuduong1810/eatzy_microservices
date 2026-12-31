@@ -1,0 +1,63 @@
+{
+  "sets": {
+    "com": [{ "name": "Món thêm", "max": 3, "options": { "Cơm thêm": 5000, "Chả trứng": 10000, "Bì heo": 8000, "Lạp xưởng": 12000 } }],
+    "bun": [{ "name": "Món thêm", "max": 3, "options": { "Bún thêm": 5000, "Bò thêm": 15000, "Chả cua": 12000, "Huyết": 5000 } }],
+    "pho": [{ "name": "Món thêm", "max": 3, "options": { "Bánh phở thêm": 5000, "Bò tái thêm": 15000, "Bò viên": 10000, "Trứng chần": 7000 } }],
+    "ga": [
+      { "name": "Nước chấm", "max": 2, "options": { "Tương ớt Hàn Quốc": 5000, "Sốt mayonnaise": 5000, "Sốt phô mai": 8000 } },
+      { "name": "Món thêm", "max": 2, "options": { "Cơm trắng": 8000, "Salad bắp cải": 12000 } }
+    ],
+    "khoai": [{ "name": "Nước chấm", "max": 2, "options": { "Tương ớt Hàn Quốc": 5000, "Sốt mayonnaise": 5000, "Sốt phô mai": 8000 } }],
+    "pizza": [
+      { "name": "Viền bánh", "max": 1, "options": { "Viền phô mai": 20000, "Viền xúc xích": 18000 } },
+      { "name": "Món thêm", "max": 3, "options": { "Thêm phô mai": 15000, "Nấm": 10000, "Xúc xích": 12000 } }
+    ],
+    "banhtrang": [{ "name": "Món thêm", "max": 3, "options": { "Trứng cút": 5000, "Khô bò": 8000, "Xúc xích": 7000 } }],
+    "xien": [{ "name": "Món thêm", "max": 3, "options": { "Cá viên": 5000, "Xúc xích": 7000, "Đậu bắp": 4000, "Sốt phô mai": 8000 } }],
+    "lau": [{ "name": "Món thêm", "max": 3, "options": { "Mì gói": 6000, "Bún tươi": 6000, "Rau nấm": 15000, "Viên thả lẩu": 18000 } }],
+    "lauchay": [{ "name": "Món thêm", "max": 3, "options": { "Mì gói": 6000, "Bún tươi": 6000, "Rau nấm": 15000, "Đậu hũ": 8000 } }],
+    "chay": [{ "name": "Món thêm", "max": 3, "options": { "Cơm thêm": 5000, "Đậu hũ chiên": 8000, "Chả chay": 10000, "Nấm kho": 12000 } }],
+    "bunchay": [{ "name": "Món thêm", "max": 3, "options": { "Bún thêm": 5000, "Đậu hũ chiên": 8000, "Chả chay": 10000 } }],
+    "banhmi": [{ "name": "Món thêm", "max": 3, "options": { "Trứng ốp la": 7000, "Pa tê": 5000, "Chả lụa": 8000, "Phô mai": 7000 } }],
+    "xoi": [{ "name": "Món thêm", "max": 3, "options": { "Xôi thêm": 5000, "Trứng cút kho": 6000, "Chà bông": 7000, "Lạp xưởng": 8000 } }]
+  },
+  "dishes": {
+    "Cơm sườn nướng": "com",
+    "Cơm sườn bì chả": "com",
+    "Cơm gà xối mỡ": "com",
+    "Cơm gà nướng": "com",
+    "Cơm cá kho": "com",
+    "Cơm trứng chiên": "com",
+    "Bún bò Huế đặc biệt": "bun",
+    "Bún bò Huế thường": "bun",
+    "Bún giò heo": "bun",
+    "Phở bò tái": "pho",
+    "Phở bò chín": "pho",
+    "Phở đặc biệt": "pho",
+    "Gà sốt cay": "ga",
+    "Gà rán truyền thống": "ga",
+    "Gà phô mai": "ga",
+    "Combo gà 3 miếng + khoai": "ga",
+    "Khoai tây chiên": "khoai",
+    "Pizza cá nhân phô mai": "pizza",
+    "Pizza cá nhân hải sản": "pizza",
+    "Bánh tráng trộn": "banhtrang",
+    "Bánh tráng nướng": "banhtrang",
+    "Khoai lắc phô mai": "khoai",
+    "Cá viên chiên": "xien",
+    "Xiên que mix": "xien",
+    "Xiên bò viên chiên": "xien",
+    "Lẩu Thái hải sản (1 người)": "lau",
+    "Lẩu Thái bò (1 người)": "lau",
+    "Lẩu nấm chay (1 người)": "lauchay",
+    "Cơm chay thập cẩm": "chay",
+    "Cơm chay đậu hũ sả ớt": "chay",
+    "Bún chay": "bunchay",
+    "Nấm xào chay": "chay",
+    "Bánh mì thịt nguội": "banhmi",
+    "Bánh mì ốp la": "banhmi",
+    "Bánh mì chả": "banhmi",
+    "Xôi mặn": "xoi",
+    "Xôi gà": "xoi"
+  }
+}
