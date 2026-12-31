@@ -16,6 +16,7 @@ import com.eatzy.common.exception.IdInvalidException;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -61,7 +62,7 @@ public class DriverProfileController {
     @ApiMessage("Get all driver profiles")
     @PreAuthorize("hasAuthority('AREA_DRIVERS')")
     public ResponseEntity<ResultPaginationDTO> getAllDriverProfiles(
-            @Filter Specification<DriverProfile> spec, Pageable pageable) {
+            @Filter Specification<DriverProfile> spec, @PageableDefault(size = 5) Pageable pageable) {
         ResultPaginationDTO result = driverProfileService.getAllDriverProfiles(spec, pageable);
         return ResponseEntity.ok(result);
     }
