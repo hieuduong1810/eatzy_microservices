@@ -76,6 +76,12 @@ class EnglishTests(unittest.TestCase):
         self.assertEqual({"Star", "Plowhorse", "Puzzle", "Dog"}, set(english.TIPS))
         self.assertTrue(callable(menu.matrix))
 
+    def test_nguyen_lieu_chua_mon_nao_ban_thi_khong_ghi_so_ngay(self):
+        new = dict(ORDER, name="Nam", days_left=None, suggest_order_qty=0.0)
+        with mock.patch.object(chat.inventory, "purchasing", return_value=dict(items=[new])):
+            self.assertEqual("- Nam: tồn 1.500 g", chat.answer(5, "Q", "tồn kho Nam")["answer"])
+            self.assertNotIn("None", chat.answer(5, "Q", "How much Nam is in stock?", lang="en")["answer"])
+
 
 if __name__ == "__main__":
     unittest.main()

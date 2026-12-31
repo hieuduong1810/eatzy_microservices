@@ -331,6 +331,14 @@ class AgentTests(unittest.TestCase):
             out = agents.tools.TOOLS["opening_hours"].run(2)
         self.assertEqual([dict(day="Thứ Sáu", hour=21, views_per_week=38.2, est_orders_per_week=2.2, est_profit_per_week=101825)], out["missed"])
 
+    def test_kho_co_nguyen_lieu_chua_mon_nao_ban(self):
+        from advisor import inventory
+        row = lambda name, on_hand, days_left: dict(name=name, unit="g", on_hand=on_hand, days_left=days_left, suggest_order_qty=0.0, supplier="A")
+        plan = dict(items=[row("Bún", 900.0, 1.4), row("Nạm", 1500.0, None), row("Sụn", 0.0, None), row("Rau", 300.0, 0.6)])
+        with mock.patch.object(inventory, "purchasing", return_value=plan):
+            out = agents.tools.TOOLS["inventory_plan"].run(5)
+        self.assertEqual(["Sụn", "Rau", "Bún", "Nạm"], [i["name"] for i in out])
+
     def test_cau_hoi_rong_goi_du_moi_cong_cu(self):
         names = list(agents.tools.TOOLS)
 

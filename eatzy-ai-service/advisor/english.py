@@ -126,7 +126,7 @@ def answer(r: dict) -> dict:
     """Câu trả lời theo quy tắc của chat.answer, viết lại bằng tiếng Anh từ `data` của nó."""
     kind, d = r["intent"], r["data"]
     if kind == "inventory":
-        text = "\n".join(f"- {i['name']}: {_n(i['on_hand'])} {i['unit']} left, about {i['days_left']} days" + (f", order {_n(i['suggest_order_qty'])} {i['unit']}" if i["suggest_order_qty"] else "") for i in d) or "There is nothing to order now."
+        text = "\n".join(f"- {i['name']}: {_n(i['on_hand'])} {i['unit']} left" + ("" if i["days_left"] is None else f", about {i['days_left']} days") + (f", order {_n(i['suggest_order_qty'])} {i['unit']}" if i["suggest_order_qty"] else "") for i in d) or "There is nothing to order now."
     elif kind == "reviews":
         s, al = d["summary"], [alert(a) for a in d["alerts"]]
         d = dict(d, alerts=al)

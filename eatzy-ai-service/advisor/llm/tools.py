@@ -68,7 +68,9 @@ def _inventory(rid):
     from .. import inventory
     items = inventory.purchasing(rid)["items"]
     keep = ("name", "unit", "on_hand", "days_left", "suggest_order_qty", "supplier")
-    return [{k: i.get(k) for k in keep} for i in sorted(items, key=lambda i: i.get("days_left", 99))[:8]]
+    # Chưa món nào dùng tới thì không có days_left: hết sạch thì xếp đầu, còn hàng thì xếp cuối
+    order = lambda i: 0 if i["on_hand"] <= 0 else 99 if i.get("days_left") is None else i["days_left"]
+    return [{k: i.get(k) for k in keep} for i in sorted(items, key=order)[:8]]
 
 
 def _review_summary(rid):

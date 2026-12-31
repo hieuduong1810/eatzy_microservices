@@ -37,7 +37,7 @@ def answer(rid: int, name: str, message: str, lang: str = "vi") -> dict:
         plan = inventory.purchasing(rid)["items"]
         hit = [i for i in plan if norm(i["name"]) in t]
         items = hit or [i for i in plan if i["suggest_order_qty"] > 0][:5]
-        text = "\n".join(f"- {i['name']}: tồn {_n(i['on_hand'])} {i['unit']}, đủ ~{i['days_left']} ngày" + (f", nên đặt {_n(i['suggest_order_qty'])} {i['unit']}" if i["suggest_order_qty"] else "") for i in items) or "Chưa có nguyên liệu cần đặt."
+        text = "\n".join(f"- {i['name']}: tồn {_n(i['on_hand'])} {i['unit']}" + ("" if i["days_left"] is None else f", đủ ~{i['days_left']} ngày") + (f", nên đặt {_n(i['suggest_order_qty'])} {i['unit']}" if i["suggest_order_qty"] else "") for i in items) or "Chưa có nguyên liệu cần đặt."
         return dict(answer=text, intent="inventory", data=items, sources=["ingredient_stock", "dish_ingredients", "forecast"])
     if any(k in t for k in ("danh gia", "review", "phan nan", "khach che", "khach khen")):
         al, s = reviews.alerts(rid), reviews.summary(rid)
